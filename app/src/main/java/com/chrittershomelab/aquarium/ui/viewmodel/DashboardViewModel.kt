@@ -12,6 +12,7 @@ import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
 import com.chrittershomelab.aquarium.domain.OverstockingCoverageEvaluator
 import com.chrittershomelab.aquarium.domain.OverstockingCoverageResult
+import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
 import com.chrittershomelab.aquarium.domain.TankSummaryFormatter
@@ -33,6 +34,7 @@ data class DashboardUiState(
     val bioload: BioloadBreakdown? = null,
     val overstockingCoverage: OverstockingCoverageResult? = null,
     val isExperiencedKeeper: Boolean = false,
+    val waterChangeBannerDismissedForTier: String? = null,
     val recommendations: TankParameterRecommendations? = null,
     val latestWaterLog: WaterLogEntity? = null,
     val upcomingReminders: List<MaintenanceReminderEntity> = emptyList(),
@@ -44,7 +46,8 @@ data class DashboardUiState(
 class DashboardViewModel(
     private val repository: AquaTrackRepository,
     selectedTankIdFlow: StateFlow<Long?>,
-    isExperiencedKeeperFlow: StateFlow<Boolean>
+    isExperiencedKeeperFlow: StateFlow<Boolean>,
+    tankBannerStatesFlow: StateFlow<Map<Long, TankBioloadBannerState>>
 ) : ViewModel() {
 
     private val tankDataFlow = selectedTankIdFlow
@@ -65,7 +68,7 @@ class DashboardViewModel(
                     val bioload = BioloadCalculator.calculate(tank, stock, filtrations)
                     val recommendations = TankParameterCalculator.calculate(stock)
                     val coverage = OverstockingCoverageEvaluator.evaluate(
-                        bioloadPercent = bioload.netBioloadPercent,
+                        bioloadPercent = bioload.fishLoadPercent,
                         reminders = reminders,
                         latestNitratePpm = latestLog?.nitratePpm,
                         maxNitrateTargetPpm = recommendations.maxNitratePpm,
@@ -89,9 +92,14 @@ class DashboardViewModel(
 
     val uiState: StateFlow<DashboardUiState> = combine(
         tankDataFlow,
-        isExperiencedKeeperFlow
-    ) { state, experienced ->
-        state.copy(isExperiencedKeeper = experienced)
+        isExperiencedKeeperFlow,
+        tankBannerStatesFlow
+    ) { state, isExperiencedKeeper, bannerStates ->
+        val tankBanner = state.tank?.id?.let { bannerStates[it] } ?: TankBioloadBannerState()
+        state.copy(
+            isExperiencedKeeper = isExperiencedKeeper,
+            waterChangeBannerDismissedForTier = tankBanner.waterChangeBannerDismissedForTier
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
 
     fun markReminderComplete(reminderId: Long) {

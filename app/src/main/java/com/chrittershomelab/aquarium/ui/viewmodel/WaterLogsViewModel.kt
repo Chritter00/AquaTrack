@@ -8,6 +8,7 @@ import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
 import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -28,7 +29,8 @@ data class WaterLogsUiState(
     val logs: List<WaterLogEntity> = emptyList(),
     val latestLog: WaterLogEntity? = null,
     val healthStatus: WaterHealthStatus = WaterHealthStatus.NO_DATA,
-    val recommendations: TankParameterRecommendations? = null
+    val recommendations: TankParameterRecommendations? = null,
+    val snackbarMessage: String? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -36,6 +38,8 @@ class WaterLogsViewModel(
     private val repository: AquaTrackRepository,
     selectedTankIdFlow: StateFlow<Long?>
 ) : ViewModel() {
+
+    private val snackbarMessageFlow = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<WaterLogsUiState> = selectedTankIdFlow
         .flatMapLatest { tankId ->
@@ -45,15 +49,18 @@ class WaterLogsViewModel(
                 combine(
                     repository.observeTank(tankId),
                     repository.observeWaterLogsForTank(tankId),
-                    repository.observeStockForTank(tankId)
-                ) { tank, logs, stock ->
-                    val latest = logs.firstOrNull()
+                    repository.observeStockForTank(tankId),
+                    snackbarMessageFlow
+                ) { tank, logs, stock, snackbar ->
+                    val sortedLogs = logs.sortedByDescending { it.timestampMillis }
+                    val latest = sortedLogs.firstOrNull()
                     WaterLogsUiState(
                         tank = tank,
-                        logs = logs,
+                        logs = sortedLogs,
                         latestLog = latest,
                         healthStatus = evaluateHealth(latest),
-                        recommendations = TankParameterCalculator.calculate(stock)
+                        recommendations = TankParameterCalculator.calculate(stock),
+                        snackbarMessage = snackbar
                     )
                 }
             }
@@ -93,10 +100,49 @@ class WaterLogsViewModel(
         }
     }
 
+    fun updateWaterLog(
+        original: WaterLogEntity,
+        timestampMillis: Long,
+        ph: Double,
+        tempF: Double,
+        ammoniaPpm: Double,
+        nitritePpm: Double,
+        nitratePpm: Double,
+        notes: String,
+        ghDgh: Double? = null,
+        khDkh: Double? = null,
+        tdsPpm: Double? = null,
+        phosphatePpm: Double? = null
+    ) {
+        viewModelScope.launch {
+            repository.updateWaterLog(
+                original.copy(
+                    timestampMillis = timestampMillis,
+                    ph = ph,
+                    tempF = tempF,
+                    ammoniaPpm = ammoniaPpm.coerceAtLeast(0.0),
+                    nitritePpm = nitritePpm.coerceAtLeast(0.0),
+                    nitratePpm = nitratePpm.coerceAtLeast(0.0),
+                    notes = notes.trim(),
+                    ghDgh = ghDgh?.coerceAtLeast(0.0),
+                    khDkh = khDkh?.coerceAtLeast(0.0),
+                    tdsPpm = tdsPpm?.coerceAtLeast(0.0),
+                    phosphatePpm = phosphatePpm?.coerceAtLeast(0.0),
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+            snackbarMessageFlow.value = "Test updated"
+        }
+    }
+
     fun deleteWaterLog(log: WaterLogEntity) {
         viewModelScope.launch {
             repository.deleteWaterLog(log)
         }
+    }
+
+    fun consumeSnackbar() {
+        snackbarMessageFlow.value = null
     }
 
     companion object {

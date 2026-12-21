@@ -94,7 +94,10 @@ class AquaTrackDatabaseMigrationAndSeedTest {
                 AquaTrackDatabase.MIGRATION_5_6,
                 AquaTrackDatabase.MIGRATION_6_7,
                 AquaTrackDatabase.MIGRATION_7_8,
-                AquaTrackDatabase.MIGRATION_8_9
+                AquaTrackDatabase.MIGRATION_8_9,
+                AquaTrackDatabase.MIGRATION_9_10,
+                AquaTrackDatabase.MIGRATION_10_11,
+                AquaTrackDatabase.MIGRATION_11_12
             )
             .build()
 

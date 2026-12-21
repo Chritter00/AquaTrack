@@ -1,5 +1,6 @@
 package com.chrittershomelab.aquarium.domain.model
 
+import com.chrittershomelab.aquarium.domain.WalstadBalanceStatus
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -145,6 +146,55 @@ enum class TankSizePreset(
     }
 }
 
+enum class TankProfile(val displayName: String) {
+    WIDE_SHALLOW("Wide / Shallow"),
+    STANDARD("Standard"),
+    TALL("Tall"),
+    COLUMN("Column")
+}
+
+private const val CM_PER_INCH = 2.54
+const val DEEP_TANK_HEIGHT_THRESHOLD_IN = 24.0
+
+/**
+ * Classifies an aquarium's geometric shape profile using normalized footprint orientation
+ * and both silhouette (`H / L`) and cross-section (`H / W`) ratios.
+ * Scale-invariant: produces identical results for inches and centimeters.
+ */
+fun classifyTankProfile(
+    rawLength: Double,
+    rawWidth: Double,
+    height: Double
+): TankProfile {
+    if (!rawLength.isFinite() || !rawWidth.isFinite() || !height.isFinite() ||
+        rawLength <= 0.0 || rawWidth <= 0.0 || height <= 0.0
+    ) {
+        return TankProfile.STANDARD
+    }
+
+    val length = maxOf(rawLength, rawWidth)
+    val width = minOf(rawLength, rawWidth)
+    val hToL = height / length
+    val hToW = height / width
+
+    return when {
+        hToL >= 0.90 || hToW >= 2.0 -> TankProfile.COLUMN
+        hToL >= 0.65 || (hToW >= 1.50 && hToL >= 0.55) -> TankProfile.TALL
+        hToL <= 0.45 && hToW <= 1.0 -> TankProfile.WIDE_SHALLOW
+        else -> TankProfile.STANDARD
+    }
+}
+
+/**
+ * Dedicated depth check for lighting/PAR drop-off or substrate reach warnings,
+ * decoupled from geometric [TankProfile] classification.
+ */
+fun isDeepTankDepth(height: Double, inCentimeters: Boolean = false): Boolean {
+    if (!height.isFinite() || height <= 0.0) return false
+    val heightInInches = if (inCentimeters) height / CM_PER_INCH else height
+    return heightInInches >= DEEP_TANK_HEIGHT_THRESHOLD_IN
+}
+
 enum class FilterType(
     val shortLabel: String,
     val displayName: String,
@@ -196,7 +246,27 @@ data class BioloadBreakdown(
     val hasBiologicalCoverage: Boolean = false,
     val hasChemicalCoverage: Boolean = false,
     val filtrationStatus: FiltrationStatus = FiltrationStatus.NONE,
-    val filtrationWarningSummary: String? = null
+    val filtrationWarningSummary: String? = null,
+    // v2 Bioload, Filtration & Plant Offset fields
+    val grossStockingPct: Double = fishLoadPercent.toDouble(),
+    val effectiveNitrogenLoadPct: Double = netBioloadPercent.toDouble(),
+    val turnoverTank: Double = turnoverRate,
+    val turnoverEffectiveVol: Double = turnoverRate,
+    val isUnderFiltered: Boolean = false,
+    val isFlowEstimated: Boolean = false,
+    val turnoverCreditPct: Double = 0.0,
+    val volumeCreditPct: Double = 0.0,
+    val baseFilterOffsetPct: Double = filtrationOffsetPercent.toDouble(),
+    val chemicalBonusPct: Double = 0.0,
+    val hasOverdueChemicalMedia: Boolean = false,
+    val rawReductionPct: Double = 0.0,
+    val effectiveReductionPct: Double = 0.0,
+    val combinedCapPct: Double = 50.0,
+    val trackMaxPct: Double = 100.0,
+    val filterBarWidthPct: Double = 0.0,
+    val plantBarWidthPct: Double = 0.0,
+    val walstadBalanceStatus: WalstadBalanceStatus? = null,
+    val walstadBalanceMessage: String? = null
 )
 
 data class SpeciesPhotoCandidate(

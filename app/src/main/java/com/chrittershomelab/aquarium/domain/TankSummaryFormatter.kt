@@ -38,11 +38,18 @@ object TankSummaryFormatter {
                     "(${preset.shortLabel}) • ${formatDim(tank.gallons)} gal • Footprint: ${breakdown.footprintAreaSqIn.toInt()} sq in"
             )
             appendLine(
-                "Water: ${tank.waterType.displayName} • CO₂: ${if (tank.hasCo2) "Yes" else "No"}"
+                "Water: ${tank.waterType.displayName} • CO₂: ${if (tank.hasCo2) "Yes" else "No"}" +
+                    if (tank.isWalstadMethod) " • Walstad Method: Yes" else ""
             )
 
             if (enabledFilters.isEmpty()) {
-                appendLine("Filtration: None configured")
+                appendLine(
+                    if (tank.isWalstadMethod) {
+                        "Filtration: None configured (Walstad Mode: Low/No-Filter Active)"
+                    } else {
+                        "Filtration: None configured"
+                    }
+                )
             } else {
                 val filterDesc = enabledFilters.joinToString(", ") { filter ->
                     val name = filter.label.ifBlank { filter.filterType.displayName }
@@ -64,17 +71,32 @@ object TankSummaryFormatter {
                 appendLine(
                     "Filtration: $filterDesc • ${breakdown.turnoverRate}x real turnover$effVolSuffix [${breakdown.filtrationStatus.label}]"
                 )
+                if (tank.isWalstadMethod && breakdown.turnoverRate < BioloadCalculator.MIN_TURNOVER_TARGET) {
+                    appendLine("  i Walstad Mode: Low/No-Filter Active")
+                }
                 breakdown.filtrationWarningSummary?.let { warning ->
                     appendLine("  ! $warning")
                 }
             }
 
+            val visualState = resolveBioloadVisualState(
+                netPct = breakdown.effectiveNitrogenLoadPct,
+                grossPct = breakdown.grossStockingPct,
+                effectiveReductionPct = breakdown.effectiveReductionPct,
+                isExperiencedAcknowledged = false,
+                plantBarWidthPct = breakdown.plantBarWidthPct,
+                filterBarWidthPct = breakdown.filterBarWidthPct,
+                trackMaxPct = breakdown.trackMaxPct
+            )
             appendLine()
-            appendLine("Bioload Breakdown (${breakdown.statusLabel}):")
-            appendLine("• Fish/Invert Load: ${breakdown.fishLoadPercent}%")
+            appendLine("Bioload Breakdown (${visualState.statusLabel}):")
+            appendLine("• Gross Stocking: ${breakdown.fishLoadPercent}%")
             appendLine("• Plant Offset: -${breakdown.plantOffsetPercent}%")
             appendLine("• Filtration Offset: -${breakdown.filtrationOffsetPercent}%")
-            appendLine("• Net Bioload: ${breakdown.netBioloadPercent}% (${breakdown.remainingBufferPercent}% buffer left)")
+            if (breakdown.effectiveReductionPct > 0.0) {
+                appendLine("• Combined Offset: -${"%.1f".format(Locale.US, breakdown.effectiveReductionPct)}%")
+            }
+            appendLine("• Effective Nitrogen Load: ${breakdown.netBioloadPercent}% (${visualState.subtitleText})")
 
             if (breakdown.advisories.isNotEmpty()) {
                 appendLine("Advisories:")

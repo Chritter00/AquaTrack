@@ -186,7 +186,9 @@ fun AquaTrackRoot(
                         dashboardViewModel.updateStockQuantity(item.stock, qty)
                     },
                     onRemoveStock = dashboardViewModel::removeStock,
-                    onEnableExperiencedKeeper = { mainViewModel.setExperiencedKeeper(true) },
+                    onDismissWaterChangeBanner = { tier ->
+                        uiState.tank?.id?.let { mainViewModel.dismissWaterChangeBannerForTank(it, tier) }
+                    },
                     contentPadding = innerPadding,
                     hardnessUnit = hardnessUnit
                 )
@@ -197,13 +199,13 @@ fun AquaTrackRoot(
                 BioloadScreen(
                     uiState = uiState,
                     tanks = tanks,
-                    onEnterBioloadTab = bioloadViewModel::onEnterBioloadTab,
                     onSelectTank = mainViewModel::selectTank,
                     onAddTankClick = { showCreateTankDialog = true },
                     onEditTankClick = { tankBeingEdited = it },
                     onSelectSizePreset = bioloadViewModel::selectSizePreset,
                     onUpdateDimensions = bioloadViewModel::updateTankParameters,
                     onToggleCo2 = bioloadViewModel::toggleCo2,
+                    onToggleWalstadMethod = bioloadViewModel::toggleWalstadMethod,
                     onAddFilter = bioloadViewModel::addSandboxFilter,
                     onReplaceFilter = bioloadViewModel::replaceSandboxFilter,
                     onToggleFilter = bioloadViewModel::toggleSandboxFilter,
@@ -212,9 +214,11 @@ fun AquaTrackRoot(
                     onBuildTankSummary = bioloadViewModel::formatWorkingTankSummary,
                     onAdjustStockQuantity = bioloadViewModel::adjustStockQuantity,
                     onAddSandboxSpecies = bioloadViewModel::addSandboxSpecies,
-                    onResetSandbox = bioloadViewModel::resetSandbox,
-                    onApplySandboxToTank = bioloadViewModel::applySandboxToTank,
-                    onEnableExperiencedKeeper = { mainViewModel.setExperiencedKeeper(true) },
+                    onDismissWaterChangeBanner = { tier ->
+                        (uiState.workingTank?.id ?: uiState.savedTank?.id)?.let {
+                            mainViewModel.dismissWaterChangeBannerForTank(it, tier)
+                        }
+                    },
                     computeItemImpactLabel = bioloadViewModel::computeItemImpactLabel,
                     contentPadding = innerPadding
                 )
@@ -284,7 +288,24 @@ fun AquaTrackRoot(
                             phosphatePpm = po4
                         )
                     },
+                    onUpdateWaterLog = { original, timestampMillis, ph, tempF, nh3, no2, no3, notes, gh, kh, tds, po4 ->
+                        waterLogsViewModel.updateWaterLog(
+                            original = original,
+                            timestampMillis = timestampMillis,
+                            ph = ph,
+                            tempF = tempF,
+                            ammoniaPpm = nh3,
+                            nitritePpm = no2,
+                            nitratePpm = no3,
+                            notes = notes,
+                            ghDgh = gh,
+                            khDkh = kh,
+                            tdsPpm = tds,
+                            phosphatePpm = po4
+                        )
+                    },
                     onDeleteWaterLog = waterLogsViewModel::deleteWaterLog,
+                    onConsumeSnackbar = waterLogsViewModel::consumeSnackbar,
                     contentPadding = innerPadding,
                     hardnessUnit = hardnessUnit
                 )

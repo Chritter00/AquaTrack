@@ -106,7 +106,8 @@ data class OverstockingCoverageResult(
     val recommendedWeeklyPercent: Int,
     val recommendedScheduleLabel: String,
     val standardRecommendationMessage: String?,
-    val managedAdvisoryMessage: String?
+    val managedAdvisoryMessage: String?,
+    val tierKey: String? = null
 ) {
     val needsAttention: Boolean
         get() = state == OverstockingCoverageState.NITRATE_ELEVATED ||
@@ -165,20 +166,24 @@ object OverstockingCoverageEvaluator {
         val recommendedWeeklyPct: Int
         val recommendedScheduleLabel: String
         val increaseTargetText: String
+        val tierKey: String
         when {
             bioloadPercent <= TIER_1_MAX_BIOLOAD -> {
+                tierKey = "TIER_1"
                 requiredWeeklyPct = TIER_1_REQUIRED_WEEKLY_PCT
                 recommendedWeeklyPct = 30
                 recommendedScheduleLabel = "1x weekly (25–30%)"
                 increaseTargetText = "30% weekly"
             }
             bioloadPercent <= TIER_2_MAX_BIOLOAD -> {
+                tierKey = "TIER_2"
                 requiredWeeklyPct = TIER_2_REQUIRED_WEEKLY_PCT
                 recommendedWeeklyPct = 45
                 recommendedScheduleLabel = "1x weekly (40–50%) or 2x weekly (25%)"
                 increaseTargetText = "45% weekly"
             }
             else -> {
+                tierKey = "TIER_3"
                 requiredWeeklyPct = TIER_3_REQUIRED_WEEKLY_PCT
                 recommendedWeeklyPct = 80
                 recommendedScheduleLabel = "2x weekly (40%+) or every few days"
@@ -260,7 +265,8 @@ object OverstockingCoverageEvaluator {
             recommendedWeeklyPercent = recommendedWeeklyPct,
             recommendedScheduleLabel = recommendedScheduleLabel,
             standardRecommendationMessage = standardMessage,
-            managedAdvisoryMessage = managedMessage
+            managedAdvisoryMessage = managedMessage,
+            tierKey = tierKey
         )
     }
 

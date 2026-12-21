@@ -18,7 +18,8 @@ object AquaTrackViewModelFactories {
                 photoRepository = container.speciesPhotoRepository,
                 selectedTankIdFlow = container.selectedTankId,
                 hardnessUnitFlow = container.hardnessUnit,
-                isExperiencedKeeperFlow = container.isExperiencedKeeper
+                isExperiencedKeeperFlow = container.isExperiencedKeeper,
+                tankBannerStatesFlow = container.tankBannerStates
             )
         }
     }
@@ -28,7 +29,8 @@ object AquaTrackViewModelFactories {
             DashboardViewModel(
                 repository = container.repository,
                 selectedTankIdFlow = container.selectedTankId,
-                isExperiencedKeeperFlow = container.isExperiencedKeeper
+                isExperiencedKeeperFlow = container.isExperiencedKeeper,
+                tankBannerStatesFlow = container.tankBannerStates
             )
         }
     }
@@ -39,7 +41,8 @@ object AquaTrackViewModelFactories {
                 repository = container.repository,
                 filterCatalogRepository = container.filterCatalogRepository,
                 selectedTankIdFlow = container.selectedTankId,
-                isExperiencedKeeperFlow = container.isExperiencedKeeper
+                isExperiencedKeeperFlow = container.isExperiencedKeeper,
+                tankBannerStatesFlow = container.tankBannerStates
             )
         }
     }

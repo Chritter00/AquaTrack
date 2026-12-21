@@ -18,10 +18,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
@@ -90,26 +93,19 @@ fun TankEditorDialog(
         mutableStateOf((initialTank?.gallons ?: initialPreset.gallons ?: 20.0).toString())
     }
     var hasCo2 by remember(initialTank) { mutableStateOf(initialTank?.hasCo2 ?: false) }
+    var isWalstadMethod by remember(initialTank) { mutableStateOf(initialTank?.isWalstadMethod ?: false) }
+    var showWalstadConfirmDialog by remember { mutableStateOf(false) }
+    var showWalstadInfoDialog by remember { mutableStateOf(false) }
     var waterType by remember(initialTank) {
         mutableStateOf(initialTank?.waterType ?: WaterType.PLANTED_FRESHWATER)
     }
     var notes by remember(initialTank) { mutableStateOf(initialTank?.notes ?: "") }
     var filtrations by remember(initialTank, initialFiltrations) {
         mutableStateOf(
-            if (initialTank == null && initialFiltrations.isEmpty()) {
-                listOf(
-                    TankFiltrationEntity(
-                        id = -1L,
-                        tankId = 0L,
-                        filterType = FilterType.HOB,
-                        mediaRating = FilterMediaRating.STANDARD,
-                        label = FilterType.HOB.displayName,
-                        enabled = true
-                    )
-                )
-            } else {
-                initialFiltrations
-            }
+            BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
+                isWalstadMethod = initialTank?.isWalstadMethod ?: false,
+                filtrations = initialFiltrations
+            )
         )
     }
     var nextTempFilterId by remember { mutableLongStateOf(-10L) }
@@ -407,6 +403,54 @@ fun TankEditorDialog(
                     )
                 }
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Walstad Method (Dirted / Natural Planted Tank)",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            IconButton(
+                                onClick = { showWalstadInfoDialog = true },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = "About Walstad Method",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            "Suppresses <3x turnover warning and raises plant offset cap",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = isWalstadMethod,
+                        onCheckedChange = { wantEnabled ->
+                            if (wantEnabled && !isWalstadMethod) {
+                                showWalstadConfirmDialog = true
+                            } else if (!wantEnabled) {
+                                isWalstadMethod = false
+                            }
+                        }
+                    )
+                }
+
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -459,7 +503,8 @@ fun TankEditorDialog(
                                 hasCo2 = hasCo2,
                                 waterType = waterType,
                                 notes = notes.trim(),
-                                sizePreset = selectedPreset.name
+                                sizePreset = selectedPreset.name,
+                                isWalstadMethod = isWalstadMethod
                             ),
                             filtrations
                         )
@@ -506,4 +551,108 @@ fun TankEditorDialog(
             }
         )
     }
+
+    if (showWalstadConfirmDialog) {
+        WalstadMethodConfirmationDialog(
+            readOnly = false,
+            onConfirm = {
+                isWalstadMethod = true
+                filtrations = BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
+                    isWalstadMethod = true,
+                    filtrations = filtrations
+                )
+                showWalstadConfirmDialog = false
+            },
+            onDismiss = { showWalstadConfirmDialog = false }
+        )
+    }
+
+    if (showWalstadInfoDialog) {
+        WalstadMethodConfirmationDialog(
+            readOnly = true,
+            onConfirm = { showWalstadInfoDialog = false },
+            onDismiss = { showWalstadInfoDialog = false }
+        )
+    }
+}
+
+@Composable
+fun WalstadMethodConfirmationDialog(
+    readOnly: Boolean = false,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var acknowledged by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("What is the Walstad Method?") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "The Walstad Method is a natural, low-tech aquarium approach developed by Diana Walstad. It uses organic soil capped with sand or fine gravel and dense, fast-growing live plants to handle biological filtration naturally—often with little to no mechanical filter, low-to-moderate lighting, and minimal water changes once balanced.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "A Proper Walstad Setup Requires:",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "• Soil Substrate + Cap: 1 inch of organic potting soil (no synthetic fertilizers or perlite) capped with 1–2 inches of inert sand or fine gravel to prevent leaching.\n" +
+                        "• Heavy Planting from Day One: At least 70% of the substrate should be densely planted—prioritizing fast-growing stem plants and floating plants that absorb ammonia, nitrite, and nitrate directly.\n" +
+                        "• Light Bioload & Patience: Stock slowly and lightly. The tank must be balanced and showing active plant growth before adding fish.\n" +
+                        "• Surface Movement: Even without a filter, mild surface agitation (e.g., an airstone or gentle powerhead) is often needed for oxygen exchange at night.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "Warning: Enabling this mode disables the under-3x filtration warning and adjusts plant bioload offsets. Do not enable this for standard gravel/bare-bottom tanks or lightly planted aquariums—doing so can hide dangerous filtration deficits and lead to ammonia spikes or fish loss.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium
+                )
+                if (!readOnly) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = acknowledged,
+                            onCheckedChange = { acknowledged = it }
+                        )
+                        Text(
+                            text = "I understand this tank uses a soil substrate and heavy planting to replace standard mechanical filtration.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (readOnly) {
+                TextButton(onClick = onDismiss) {
+                    Text("Close")
+                }
+            } else {
+                TextButton(
+                    onClick = onConfirm,
+                    enabled = acknowledged
+                ) {
+                    Text("Enable Walstad Method")
+                }
+            }
+        },
+        dismissButton = {
+            if (!readOnly) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        }
+    )
 }

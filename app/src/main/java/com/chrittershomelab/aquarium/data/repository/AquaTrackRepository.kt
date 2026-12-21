@@ -292,6 +292,8 @@ class AquaTrackRepository(
 
     suspend fun addWaterLog(log: WaterLogEntity): Long = waterLogDao.insert(log)
 
+    suspend fun updateWaterLog(log: WaterLogEntity) = waterLogDao.update(log)
+
     suspend fun deleteWaterLog(log: WaterLogEntity) = waterLogDao.delete(log)
 
     // Reminders & Completion Logs

@@ -30,7 +30,8 @@ data class TankEntity(
     val hasCo2: Boolean,
     val waterType: WaterType,
     val notes: String = "",
-    val sizePreset: String? = null
+    val sizePreset: String? = null,
+    val isWalstadMethod: Boolean = false
 )
 
 @Entity(
@@ -174,7 +175,8 @@ data class WaterLogEntity(
     val ghDgh: Double? = null,
     val khDkh: Double? = null,
     val tdsPpm: Double? = null,
-    val phosphatePpm: Double? = null
+    val phosphatePpm: Double? = null,
+    val updatedAtMillis: Long? = null
 )
 
 @Entity(

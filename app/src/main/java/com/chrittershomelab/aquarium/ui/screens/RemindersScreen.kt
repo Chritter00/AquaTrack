@@ -98,6 +98,7 @@ import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
+import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.model.ReminderType
 import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
 import com.chrittershomelab.aquarium.reminders.DeviceCalendar
@@ -801,7 +802,7 @@ private fun ReminderItemCard(
                     val tankPrefix = if (showTankName) "$tankName • " else ""
                     val wcSuffix = if (reminder.type == ReminderType.WATER_CHANGE) {
                         val rangeLabel = WaterChangeVolumeRange.resolve(reminder).format()
-                        val adjustTag = if (reminder.adjustForNitrates) " (NO₃-scaled)" else ""
+                        val adjustTag = if (reminder.adjustForNitrates) " (${WaterChemistryLabels.NITRATE}-scaled)" else ""
                         " • $rangeLabel WC$adjustTag"
                     } else {
                         ""

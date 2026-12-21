@@ -15,6 +15,7 @@ import com.chrittershomelab.aquarium.data.repository.FishBaseRepository
 import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
 import com.chrittershomelab.aquarium.data.repository.PlantRepository
 import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.reminders.ReminderScheduler
@@ -60,6 +61,8 @@ class AppContainer(context: Context) {
     val selectedTankId: MutableStateFlow<Long?> = MutableStateFlow(preferences.getSelectedTankId())
     val hardnessUnit: MutableStateFlow<HardnessUnit> = MutableStateFlow(preferences.getHardnessUnit())
     val isExperiencedKeeper: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isExperiencedKeeper())
+    val tankBannerStates: MutableStateFlow<Map<Long, TankBioloadBannerState>> =
+        MutableStateFlow(preferences.loadAllTankBannerStates())
 }
 
 class AquaTrackApp : Application(), ImageLoaderFactory {

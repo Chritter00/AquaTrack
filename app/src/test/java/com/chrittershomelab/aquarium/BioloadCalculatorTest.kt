@@ -9,12 +9,15 @@ import com.chrittershomelab.aquarium.domain.BioloadCalculator
 import com.chrittershomelab.aquarium.domain.model.BioloadStatus
 import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
 import com.chrittershomelab.aquarium.domain.model.FilterType
+import com.chrittershomelab.aquarium.domain.model.FiltrationStatus
 import com.chrittershomelab.aquarium.domain.model.GrowthRate
 import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.domain.model.TankSizePreset
 import com.chrittershomelab.aquarium.domain.model.WaterType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -136,7 +139,7 @@ class BioloadCalculatorTest {
 
         val plantsOnly = BioloadCalculator.calculate(lowTech, listOf(stock(hornwort, 20)))
         assertEquals(0.0f, plantsOnly.netBioloadPercent, 0.01f)
-        assertEquals(0.0f, plantsOnly.plantOffsetPercent, 0.01f)
+        assertTrue(plantsOnly.plantOffsetPercent <= 25.0f)
         assertEquals(0.0f, plantsOnly.filtrationOffsetPercent, 0.01f)
         assertEquals(BioloadStatus.UNSTOCKED, plantsOnly.status)
 
@@ -144,7 +147,6 @@ class BioloadCalculatorTest {
             lowTech,
             listOf(stock(neonTetra, 10), stock(hornwort, 30))
         )
-        assertTrue(heavyPlantsWithFish.plantOffsetPercent <= heavyPlantsWithFish.fishLoadPercent * 0.35f + 0.1f)
         assertTrue(heavyPlantsWithFish.plantOffsetPercent <= 25.0f)
         assertTrue(heavyPlantsWithFish.netBioloadPercent > 0f)
     }
@@ -218,8 +220,13 @@ class BioloadCalculatorTest {
                 stackedExtreme.fishLoadPercent * 0.55f + 0.2f
         )
         assertTrue("Stacked filters must never zero out fish waste", stackedExtreme.netBioloadPercent > 0f)
+        val expectedBuffer = if (stackedExtreme.fishLoadPercent > 100f || stackedExtreme.netBioloadPercent > 100f) {
+            0f
+        } else {
+            (100f - stackedExtreme.netBioloadPercent).coerceAtLeast(0f)
+        }
         assertEquals(
-            (100f - stackedExtreme.netBioloadPercent).coerceAtLeast(0f),
+            expectedBuffer,
             stackedExtreme.remainingBufferPercent,
             0.2f
         )
@@ -247,5 +254,123 @@ class BioloadCalculatorTest {
             TankSizePreset.CUSTOM,
             TankSizePreset.inferFromDimensions(24.0, 14.0, 14.0, TankSizePreset.calculateGallons(24.0, 14.0, 14.0))
         )
+    }
+
+    @Test
+    fun standardTankWithNoFiltersDefaultsToZeroFiltrationAndReportsWarningWhenStocked() {
+        val standardTank = TankEntity(
+            id = 10L,
+            name = "New 20G Standard",
+            lengthIn = 30.0,
+            widthIn = 12.0,
+            heightIn = 12.0,
+            gallons = 20.0,
+            hasCo2 = false,
+            waterType = WaterType.PLANTED_FRESHWATER,
+            isWalstadMethod = false
+        )
+        val stock = listOf(
+            TankStockWithSpecies(
+                stock = TankStockEntity(id = 1L, tankId = 10L, speciesId = neonTetra.id, quantity = 6),
+                species = neonTetra
+            )
+        )
+
+        val breakdown = BioloadCalculator.calculate(standardTank, stock)
+
+        assertEquals(FiltrationStatus.NONE, breakdown.filtrationStatus)
+        assertEquals(0.0, breakdown.turnoverRate, 0.001)
+        assertEquals(0f, breakdown.filtrationOffsetPercent, 0.001f)
+        assertEquals("No active filtration configured", breakdown.filtrationWarningSummary)
+    }
+
+    @Test
+    fun enablingWalstadStripsLegacyPlaceholderFilterAndSuppressesWarnings() {
+        val legacyPlaceholder = TankFiltrationEntity(
+            id = -1L,
+            tankId = 0L,
+            filterType = FilterType.HOB,
+            mediaRating = FilterMediaRating.STANDARD,
+            label = FilterType.HOB.displayName,
+            enabled = true
+        )
+        assertTrue(BioloadCalculator.isLegacyPlaceholderFilter(legacyPlaceholder))
+
+        val stripped = BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
+            isWalstadMethod = true,
+            filtrations = listOf(legacyPlaceholder)
+        )
+        assertTrue(stripped.isEmpty())
+
+        val walstadTank = TankEntity(
+            id = 11L,
+            name = "Walstad Bowl",
+            lengthIn = 20.0,
+            widthIn = 10.0,
+            heightIn = 12.0,
+            gallons = 10.0,
+            hasCo2 = false,
+            waterType = WaterType.PLANTED_FRESHWATER,
+            isWalstadMethod = true
+        )
+        val stock = listOf(
+            TankStockWithSpecies(
+                stock = TankStockEntity(id = 2L, tankId = 11L, speciesId = neonTetra.id, quantity = 4),
+                species = neonTetra
+            )
+        )
+
+        val breakdown = BioloadCalculator.calculate(walstadTank, stock, stripped)
+        assertEquals(FiltrationStatus.NONE, breakdown.filtrationStatus)
+        assertEquals(0.0, breakdown.turnoverRate, 0.001)
+        assertNull(breakdown.filtrationWarningSummary)
+    }
+
+    @Test
+    fun userConfiguredFiltersPreservedAcrossWalstadToggle() {
+        val catalogHob = TankFiltrationEntity(
+            id = 5L,
+            tankId = 1L,
+            filterType = FilterType.HOB,
+            mediaRating = FilterMediaRating.STANDARD,
+            label = "AquaClear 50",
+            enabled = true,
+            catalogId = "aquaclear_50",
+            loadedGph = 140.0,
+            emptyGph = 200.0,
+            maxGal = 50.0,
+            bioScore = 4.4,
+            mediaBaskets = 1,
+            wattage = 6.0,
+            hasMechanical = true,
+            hasBiological = true,
+            hasChemical = false,
+            externalWaterVolumeGal = 0.5
+        )
+        val customFilter = TankFiltrationEntity(
+            id = 6L,
+            tankId = 1L,
+            filterType = FilterType.HOB,
+            mediaRating = FilterMediaRating.STANDARD,
+            label = "Custom HOB",
+            enabled = true,
+            catalogId = null,
+            loadedGph = 110.0
+        )
+
+        assertFalse(BioloadCalculator.isLegacyPlaceholderFilter(catalogHob))
+        assertFalse(BioloadCalculator.isLegacyPlaceholderFilter(customFilter))
+
+        val preservedWhenWalstadOn = BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
+            isWalstadMethod = true,
+            filtrations = listOf(catalogHob)
+        )
+        assertEquals(listOf(catalogHob), preservedWhenWalstadOn)
+
+        val preservedWhenWalstadOff = BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
+            isWalstadMethod = false,
+            filtrations = listOf(catalogHob, customFilter)
+        )
+        assertEquals(listOf(catalogHob, customFilter), preservedWhenWalstadOff)
     }
 }

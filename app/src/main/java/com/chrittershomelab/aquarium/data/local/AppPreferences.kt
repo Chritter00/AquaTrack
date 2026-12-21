@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 
 /**
  * Lightweight persistent preference store for idempotent starter seeding,
@@ -57,6 +58,39 @@ class AppPreferences(context: Context) {
         prefs.edit { putBoolean(KEY_EXPERIENCED_KEEPER, enabled) }
     }
 
+    fun getWaterChangeBannerDismissedTier(tankId: Long): String? =
+        prefs.getString("$KEY_WC_BANNER_DISMISSED_PREFIX$tankId", null)
+
+    fun setWaterChangeBannerDismissedTier(tankId: Long, tier: String?) {
+        prefs.edit {
+            if (tier.isNullOrBlank()) {
+                remove("$KEY_WC_BANNER_DISMISSED_PREFIX$tankId")
+            } else {
+                putString("$KEY_WC_BANNER_DISMISSED_PREFIX$tankId", tier)
+            }
+        }
+    }
+
+    fun clearTankBannerState(tankId: Long) {
+        prefs.edit {
+            remove("$KEY_EXPERIENCED_KEEPER_TANK_PREFIX$tankId")
+            remove("$KEY_WC_BANNER_DISMISSED_PREFIX$tankId")
+        }
+    }
+
+    fun loadAllTankBannerStates(): Map<Long, TankBioloadBannerState> {
+        val result = mutableMapOf<Long, TankBioloadBannerState>()
+        for ((key, value) in prefs.all) {
+            if (key.startsWith(KEY_WC_BANNER_DISMISSED_PREFIX)) {
+                val tankId = key.removePrefix(KEY_WC_BANNER_DISMISSED_PREFIX).toLongOrNull() ?: continue
+                val tier = value as? String
+                val prev = result[tankId] ?: TankBioloadBannerState()
+                result[tankId] = prev.copy(waterChangeBannerDismissedForTier = tier)
+            }
+        }
+        return result
+    }
+
     fun isPostRestoreSyncNeeded(): Boolean =
         prefs.getBoolean(KEY_POST_RESTORE_SYNC_NEEDED, false)
 
@@ -103,6 +137,8 @@ class AppPreferences(context: Context) {
         const val KEY_AUTO_PREFETCH_PHOTOS = "auto_prefetch_photos"
         const val KEY_HARDNESS_UNIT = "hardness_unit"
         const val KEY_EXPERIENCED_KEEPER = "experienced_keeper"
+        const val KEY_EXPERIENCED_KEEPER_TANK_PREFIX = "experienced_keeper_tank_"
+        const val KEY_WC_BANNER_DISMISSED_PREFIX = "wc_banner_dismissed_tier_tank_"
         const val KEY_POST_RESTORE_SYNC_NEEDED = "post_restore_sync_needed"
         const val KEY_LAST_RESTORE_TIMESTAMP_MILLIS = "last_restore_timestamp_millis"
         const val KEY_BACKUP_QUOTA_EXCEEDED = "backup_quota_exceeded"

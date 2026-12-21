@@ -176,16 +176,24 @@ class AquaTrackBackupManager(
                 }
 
                 val tankIdMap = mutableMapOf<Long, Long>()
+                val tankWalstadByOldId = mutableMapOf<Long, Boolean>()
                 for (tank in parsed.tanks) {
                     val newTankId = tankDao.insert(tank.copy(id = 0L))
                     tankIdMap[tank.id] = newTankId
+                    tankWalstadByOldId[tank.id] = tank.isWalstadMethod
                 }
 
                 var filtrationsImported = 0
-                for (filter in parsed.filtrations) {
-                    val mappedTankId = tankIdMap[filter.tankId] ?: continue
-                    filtrationDao.insert(filter.copy(id = 0L, tankId = mappedTankId))
-                    filtrationsImported++
+                val filtrationsByOldTankId = parsed.filtrations.groupBy { it.tankId }
+                for ((oldTankId, tankFilters) in filtrationsByOldTankId) {
+                    val mappedTankId = tankIdMap[oldTankId] ?: continue
+                    val isWalstad = tankWalstadByOldId[oldTankId] ?: false
+                    val sanitized = com.chrittershomelab.aquarium.domain.BioloadCalculator
+                        .stripLegacyPlaceholderFiltersForWalstad(isWalstad, tankFilters)
+                    for (filter in sanitized) {
+                        filtrationDao.insert(filter.copy(id = 0L, tankId = mappedTankId))
+                        filtrationsImported++
+                    }
                 }
 
                 var stockImported = 0
@@ -322,6 +330,7 @@ class AquaTrackBackupManager(
                                     put("waterType", t.waterType.name)
                                     put("notes", t.notes)
                                     put("sizePreset", t.sizePreset)
+                                    put("isWalstadMethod", t.isWalstadMethod)
                                 }
                             )
                         }
@@ -439,6 +448,7 @@ class AquaTrackBackupManager(
                                     w.khDkh?.let { put("khDkh", it) }
                                     w.tdsPpm?.let { put("tdsPpm", it) }
                                     w.phosphatePpm?.let { put("phosphatePpm", it) }
+                                    w.updatedAtMillis?.let { put("updatedAtMillis", it) }
                                 }
                             )
                         }
@@ -510,7 +520,8 @@ class AquaTrackBackupManager(
                     hasCo2 = obj.booleanOrDefault("hasCo2", false),
                     waterType = parseEnum(obj.stringOrNull("waterType"), WaterType.FRESHWATER),
                     notes = obj.stringOrNull("notes").orEmpty(),
-                    sizePreset = obj.stringOrNull("sizePreset")
+                    sizePreset = obj.stringOrNull("sizePreset"),
+                    isWalstadMethod = obj.booleanOrDefault("isWalstadMethod", false)
                 )
             }
 
@@ -613,7 +624,8 @@ class AquaTrackBackupManager(
                     ghDgh = obj.doubleOrNull("ghDgh")?.coerceAtLeast(0.0),
                     khDkh = obj.doubleOrNull("khDkh")?.coerceAtLeast(0.0),
                     tdsPpm = obj.doubleOrNull("tdsPpm")?.coerceAtLeast(0.0),
-                    phosphatePpm = obj.doubleOrNull("phosphatePpm")?.coerceAtLeast(0.0)
+                    phosphatePpm = obj.doubleOrNull("phosphatePpm")?.coerceAtLeast(0.0),
+                    updatedAtMillis = obj.longOrNull("updatedAtMillis")
                 )
             }
 

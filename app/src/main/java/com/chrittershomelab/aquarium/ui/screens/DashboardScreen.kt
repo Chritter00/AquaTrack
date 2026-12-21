@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +42,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SetMeal
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -68,19 +68,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -103,19 +100,21 @@ import com.chrittershomelab.aquarium.domain.ParameterConflict
 import com.chrittershomelab.aquarium.domain.ParameterReadingStatus
 import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
+import com.chrittershomelab.aquarium.domain.WalstadBalanceStatus
+import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.model.BioloadBreakdown
 import com.chrittershomelab.aquarium.domain.model.FiltrationStatus
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
+import com.chrittershomelab.aquarium.ui.components.BioloadSegmentedBar
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
-import com.chrittershomelab.aquarium.ui.components.ExperiencedKeeperConfirmDialog
 import com.chrittershomelab.aquarium.ui.components.OverstockingCoverageBanner
 import com.chrittershomelab.aquarium.ui.components.RecommendedParametersCard
 import com.chrittershomelab.aquarium.ui.components.SpeciesThumbnail
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
 import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
-import com.chrittershomelab.aquarium.ui.components.bioloadStatusBadgeText
-import com.chrittershomelab.aquarium.ui.components.bioloadStatusPalette
+import com.chrittershomelab.aquarium.ui.components.bioloadVisualStatePalette
+import com.chrittershomelab.aquarium.ui.components.toVisualState
 import com.chrittershomelab.aquarium.ui.components.copyToClipboard
 import com.chrittershomelab.aquarium.ui.components.formatEffectiveVolumeLabel
 import com.chrittershomelab.aquarium.ui.components.formatShortDateTime
@@ -123,6 +122,7 @@ import com.chrittershomelab.aquarium.ui.components.formatSpecNumber
 import com.chrittershomelab.aquarium.ui.components.waterHealthPalette
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.theme.BioloadFilterOffset
+import com.chrittershomelab.aquarium.ui.theme.BioloadPlantOffset
 import com.chrittershomelab.aquarium.ui.viewmodel.DashboardUiState
 import com.chrittershomelab.aquarium.ui.viewmodel.WaterLogsViewModel
 import kotlinx.coroutines.launch
@@ -148,7 +148,7 @@ fun DashboardScreen(
     @Suppress("UNUSED_PARAMETER") onCompleteReminder: (Long) -> Unit,
     onUpdateStockQuantity: (TankStockWithSpecies, Int) -> Unit,
     onRemoveStock: (Long) -> Unit,
-    onEnableExperiencedKeeper: () -> Unit,
+    onDismissWaterChangeBanner: (String?) -> Unit,
     contentPadding: PaddingValues,
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D
 ) {
@@ -156,8 +156,6 @@ fun DashboardScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
-    var showExperiencedKeeperDialog by remember { mutableStateOf(false) }
-    var dismissedOverrideForTankId by rememberSaveable { mutableStateOf<Long?>(null) }
     var highlightedConflictNames by remember(uiState.tank?.id) { mutableStateOf<Set<String>>(emptySet()) }
     var conflictHighlightLabel by remember(uiState.tank?.id) { mutableStateOf<String?>(null) }
     var selectedResidentForEdit by remember { mutableStateOf<TankStockWithSpecies?>(null) }
@@ -264,9 +262,8 @@ fun DashboardScreen(
                                 bioload = bioload,
                                 overstockingCoverage = uiState.overstockingCoverage,
                                 isExperiencedKeeper = uiState.isExperiencedKeeper,
-                                showOverrideButton = dismissedOverrideForTankId != tank.id,
-                                onRequestEnableExperiencedKeeper = { showExperiencedKeeperDialog = true },
-                                onDismissOverrideButton = { dismissedOverrideForTankId = tank.id },
+                                waterChangeBannerDismissedForTier = uiState.waterChangeBannerDismissedForTier,
+                                onDismissWaterChangeTip = onDismissWaterChangeBanner,
                                 onCopySummary = {
                                     val text = onBuildTankSummary()
                                     if (text != null) {
@@ -334,16 +331,6 @@ fun DashboardScreen(
         )
     }
 
-    if (showExperiencedKeeperDialog) {
-        ExperiencedKeeperConfirmDialog(
-            onDismiss = { showExperiencedKeeperDialog = false },
-            onConfirm = {
-                showExperiencedKeeperDialog = false
-                onEnableExperiencedKeeper()
-            }
-        )
-    }
-
     selectedResidentForEdit?.let { editing ->
         // Keep quantity in sync with live Room stock list while dialog is open
         val liveItem = uiState.stockItems.firstOrNull { it.stock.id == editing.stock.id }
@@ -374,28 +361,19 @@ private fun DashboardTopHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
+        Text(
+            text = "AquaTrack",
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "AquaTrack",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "Offline aquarium monitor • Zero ads",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -446,22 +424,23 @@ private fun BioloadSnapshotCard(
     bioload: BioloadBreakdown,
     overstockingCoverage: OverstockingCoverageResult?,
     isExperiencedKeeper: Boolean,
-    showOverrideButton: Boolean,
-    onRequestEnableExperiencedKeeper: () -> Unit,
-    onDismissOverrideButton: () -> Unit,
+    waterChangeBannerDismissedForTier: String?,
+    onDismissWaterChangeTip: (String?) -> Unit,
     onCopySummary: () -> Unit,
     onOpenBioloadTab: () -> Unit
 ) {
-    val palette = bioloadStatusPalette(
-        status = bioload.status,
-        isExperiencedKeeper = isExperiencedKeeper,
-        overstockingCoverage = overstockingCoverage
-    )
-    val badgeText = bioloadStatusBadgeText(bioload, isExperiencedKeeper)
+    val visualState = remember(bioload, isExperiencedKeeper) {
+        bioload.toVisualState(isExperiencedAcknowledged = isExperiencedKeeper)
+    }
+    val palette = bioloadVisualStatePalette(visualState)
+    val badgeText = visualState.statusLabel
     val statuses = AquaTrackThemeTokens.statusColors
     val enabledFilters = filtrations.filter { it.enabled }
-    val isUnderFiltered = bioload.filtrationStatus == FiltrationStatus.UNDER_FILTERED ||
-        (enabledFilters.isNotEmpty() && bioload.turnoverRate < BioloadCalculator.MIN_TURNOVER_TARGET)
+    val isUnderFiltered = !tank.isWalstadMethod && (
+        bioload.filtrationStatus == FiltrationStatus.UNDER_FILTERED ||
+            (enabledFilters.isNotEmpty() && bioload.turnoverRate < BioloadCalculator.MIN_TURNOVER_TARGET)
+        )
+    val walstadStatus = if (tank.isWalstadMethod) bioload.walstadBalanceStatus else null
     val filterSummary = if (enabledFilters.isEmpty()) {
         "Filter: None configured"
     } else {
@@ -480,11 +459,7 @@ private fun BioloadSnapshotCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
             1.dp,
-            if (isUnderFiltered) {
-                statuses.danger.accent.copy(alpha = 0.55f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
+            palette.accent.copy(alpha = 0.55f)
         )
     ) {
         Column(
@@ -549,23 +524,69 @@ private fun BioloadSnapshotCard(
                         color = palette.accent
                     )
                     Text(
-                        text = badgeText,
+                        text = visualState.headlineLabel,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.content,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
                 Text(
-                    text = "${formatOneDecimal(bioload.remainingBufferPercent)}% net buffer remaining",
+                    text = visualState.subtitleText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                visualState.secondaryClarityText?.let { clarity ->
+                    Text(
+                        text = clarity,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
+                    )
+                }
             }
 
-            // Under-filtration warning banner (< 3x turnover threshold)
+            // Under-filtration warning banner (< 3x turnover threshold) or dynamic Walstad balance banner
             val warningSummary = bioload.filtrationWarningSummary
-            if (warningSummary != null &&
+            if (walstadStatus != null) {
+                val walstadPalette = when (walstadStatus) {
+                    WalstadBalanceStatus.BALANCED -> statuses.neutral
+                    WalstadBalanceStatus.WATCH_OXYGEN -> statuses.caution
+                    WalstadBalanceStatus.OUT_OF_SYNC_UNDERPLANTED,
+                    WalstadBalanceStatus.OUT_OF_SYNC_OVERSTOCKED -> statuses.danger
+                }
+                val walstadIcon = if (walstadStatus == WalstadBalanceStatus.BALANCED) {
+                    Icons.Rounded.Info
+                } else {
+                    Icons.Rounded.WarningAmber
+                }
+                val walstadText = bioload.walstadBalanceMessage ?: walstadStatus.message
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = walstadPalette.container.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, walstadPalette.accent.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = walstadIcon,
+                            contentDescription = null,
+                            tint = walstadPalette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = walstadText,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = walstadPalette.content
+                        )
+                    }
+                }
+            } else if (!tank.isWalstadMethod &&
+                warningSummary != null &&
                 (isUnderFiltered ||
                     (bioload.filtrationStatus == FiltrationStatus.NONE && bioload.fishLoadPercent > 0.01f))
             ) {
@@ -597,60 +618,68 @@ private fun BioloadSnapshotCard(
                 }
             }
 
-            overstockingCoverage?.let { coverage ->
-                OverstockingCoverageBanner(
-                    coverage = coverage,
-                    isExperiencedKeeper = isExperiencedKeeper,
-                    showOverrideButton = showOverrideButton,
-                    onRequestEnableExperiencedKeeper = onRequestEnableExperiencedKeeper,
-                    onDismissOverrideButton = onDismissOverrideButton
-                )
-            }
+            OverstockingCoverageBanner(
+                visualState = visualState,
+                coverage = overstockingCoverage,
+                isExperiencedKeeper = isExperiencedKeeper,
+                waterChangeBannerDismissedForTier = waterChangeBannerDismissedForTier,
+                onDismissWaterChangeTip = onDismissWaterChangeTip
+            )
 
-            // Segmented horizontal zone progress bar (teal/green -> amber -> red)
-            BioloadZoneProgressBar(
-                netLoadPercent = bioload.netBioloadPercent,
-                markerColor = palette.accent,
+            // Shared stacked bioload progress bar (10%-rounded scale from BioloadMathEngine)
+            BioloadSegmentedBar(
+                breakdown = bioload,
+                visualState = visualState,
                 hasCo2 = tank.hasCo2
             )
 
-            // Row of 4 compact rounded stat pills
-            Row(
+            // 2×2 stat grid so full labels display cleanly with zero truncation
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                BioloadStatPill(
-                    label = "Net Load",
-                    value = "${formatOneDecimal(bioload.netBioloadPercent)}%",
-                    valueColor = palette.accent,
-                    modifier = Modifier.weight(1f)
-                )
-                BioloadStatPill(
-                    label = "Plant Offset",
-                    value = "-${formatOneDecimal(bioload.plantOffsetPercent)}%",
-                    valueColor = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.weight(1f)
-                )
-                BioloadStatPill(
-                    label = "Filtration",
-                    value = "-${formatOneDecimal(bioload.filtrationOffsetPercent)}%",
-                    valueColor = BioloadFilterOffset,
-                    modifier = Modifier.weight(1f)
-                )
-                BioloadStatPill(
-                    label = "Gross Stock",
-                    value = "${formatOneDecimal(bioload.fishLoadPercent)}%",
-                    valueColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BioloadStatPill(
+                        label = "Net Bioload",
+                        value = "${formatOneDecimal(bioload.netBioloadPercent)}%",
+                        valueColor = palette.accent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    BioloadStatPill(
+                        label = "Plant Offset",
+                        value = "-${formatOneDecimal(bioload.plantOffsetPercent)}%",
+                        valueColor = BioloadPlantOffset,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BioloadStatPill(
+                        label = "Filtration",
+                        value = "-${formatOneDecimal(bioload.filtrationOffsetPercent)}%",
+                        valueColor = BioloadFilterOffset,
+                        modifier = Modifier.weight(1f)
+                    )
+                    BioloadStatPill(
+                        label = "Gross Stocking",
+                        value = "${formatOneDecimal(bioload.fishLoadPercent)}%",
+                        valueColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
-            // Single-line filter summary
+            // Filter summary (wraps up to 2 lines to avoid truncating specs)
             Text(
                 text = filterSummary,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isUnderFiltered) statuses.danger.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
@@ -677,119 +706,6 @@ private fun BioloadSnapshotCard(
 }
 
 @Composable
-private fun BioloadZoneProgressBar(
-    netLoadPercent: Float,
-    markerColor: Color,
-    hasCo2: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val statuses = AquaTrackThemeTokens.statusColors
-    val optimalZoneColor = statuses.optimal.accent
-    val cautionZoneColor = statuses.caution.accent
-    val dangerZoneColor = statuses.danger.accent
-    val markerBgColor = MaterialTheme.colorScheme.surfaceContainer
-    val clamped = netLoadPercent.coerceIn(0f, 120f)
-    val maxScale = maxOf(100f, clamped)
-    val description = buildString {
-        append("Bioload gauge at ${formatOneDecimal(netLoadPercent)} percent")
-        if (hasCo2) append(" with CO2 plant boost")
-    }
-
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .semantics { contentDescription = description }
-    ) {
-        val barHeight = 8.dp.toPx()
-        val barTop = (size.height - barHeight) / 2f
-        val gap = 3.dp.toPx()
-        val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
-
-        val optimalEnd = ((60f / maxScale) * size.width).coerceAtMost(size.width)
-        val cautionEnd = ((85f / maxScale) * size.width).coerceAtMost(size.width)
-
-        val fillX = ((clamped / maxScale) * size.width).coerceIn(0f, size.width)
-
-        // Zone 1: Optimal (teal/green 0-60%)
-        val z1Width = (optimalEnd - gap / 2f).coerceAtLeast(0f)
-        if (z1Width > 0f) {
-            drawRoundRect(
-                color = optimalZoneColor.copy(alpha = 0.25f),
-                topLeft = Offset(0f, barTop),
-                size = Size(z1Width, barHeight),
-                cornerRadius = corner
-            )
-            val activeW = fillX.coerceAtMost(z1Width)
-            if (activeW > 0f) {
-                drawRoundRect(
-                    color = optimalZoneColor,
-                    topLeft = Offset(0f, barTop),
-                    size = Size(activeW, barHeight),
-                    cornerRadius = corner
-                )
-            }
-        }
-
-        // Zone 2: Moderate/Caution (amber 60-85%)
-        val z2Start = (optimalEnd + gap / 2f).coerceAtMost(size.width)
-        val z2Width = (cautionEnd - gap / 2f - z2Start).coerceAtLeast(0f)
-        if (z2Width > 0f) {
-            drawRoundRect(
-                color = cautionZoneColor.copy(alpha = 0.25f),
-                topLeft = Offset(z2Start, barTop),
-                size = Size(z2Width, barHeight),
-                cornerRadius = corner
-            )
-            if (fillX > z2Start) {
-                val activeW = (fillX - z2Start).coerceAtMost(z2Width)
-                drawRoundRect(
-                    color = cautionZoneColor,
-                    topLeft = Offset(z2Start, barTop),
-                    size = Size(activeW, barHeight),
-                    cornerRadius = corner
-                )
-            }
-        }
-
-        // Zone 3: Overstocked/Danger (red 85%+)
-        val z3Start = (cautionEnd + gap / 2f).coerceAtMost(size.width)
-        val z3Width = (size.width - z3Start).coerceAtLeast(0f)
-        if (z3Width > 0f) {
-            drawRoundRect(
-                color = dangerZoneColor.copy(alpha = 0.25f),
-                topLeft = Offset(z3Start, barTop),
-                size = Size(z3Width, barHeight),
-                cornerRadius = corner
-            )
-            if (fillX > z3Start) {
-                val activeW = (fillX - z3Start).coerceAtMost(z3Width)
-                drawRoundRect(
-                    color = dangerZoneColor,
-                    topLeft = Offset(z3Start, barTop),
-                    size = Size(activeW, barHeight),
-                    cornerRadius = corner
-                )
-            }
-        }
-
-        // Crisp thumb indicator at current bioload level
-        val thumbRadius = 6.dp.toPx()
-        val thumbX = fillX.coerceIn(thumbRadius, size.width - thumbRadius)
-        drawCircle(
-            color = markerBgColor,
-            radius = thumbRadius + 1.5.dp.toPx(),
-            center = Offset(thumbX, size.height / 2f)
-        )
-        drawCircle(
-            color = markerColor,
-            radius = thumbRadius,
-            center = Offset(thumbX, size.height / 2f)
-        )
-    }
-}
-
-@Composable
 private fun BioloadStatPill(
     label: String,
     value: String,
@@ -805,7 +721,7 @@ private fun BioloadStatPill(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 9.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -885,14 +801,17 @@ private fun WaterChemistrySnapshotCard(
             if (latestLog != null) {
                 val phDotColor = when (
                     TankParameterCalculator.evaluateReading(
-                        WaterParameterKey.PH,
-                        latestLog.ph,
-                        recommendations?.ph
+                        parameter = WaterParameterKey.PH,
+                        value = latestLog.ph,
+                        range = recommendations?.ph,
+                        ammoniaPpm = latestLog.ammoniaPpm,
+                        nitritePpm = latestLog.nitritePpm
                     )
                 ) {
                     ParameterReadingStatus.OUT_OF_RANGE -> statuses.danger.accent
                     ParameterReadingStatus.BORDERLINE -> statuses.caution.accent
-                    ParameterReadingStatus.IN_RANGE -> statuses.optimal.accent
+                    ParameterReadingStatus.IN_RANGE,
+                    ParameterReadingStatus.STABLE_MINOR_VARIANCE -> statuses.optimal.accent
                     else -> if (latestLog.ph < 6.0 || latestLog.ph > 8.4) statuses.caution.accent else statuses.optimal.accent
                 }
 
@@ -905,7 +824,8 @@ private fun WaterChemistrySnapshotCard(
                 ) {
                     ParameterReadingStatus.OUT_OF_RANGE -> statuses.danger.accent
                     ParameterReadingStatus.BORDERLINE -> statuses.caution.accent
-                    ParameterReadingStatus.IN_RANGE -> statuses.optimal.accent
+                    ParameterReadingStatus.IN_RANGE,
+                    ParameterReadingStatus.STABLE_MINOR_VARIANCE -> statuses.optimal.accent
                     else -> statuses.optimal.accent
                 }
 
@@ -933,11 +853,11 @@ private fun WaterChemistrySnapshotCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    WaterMetricDotPill("pH", "%.1f".format(latestLog.ph), phDotColor)
-                    WaterMetricDotPill("Temp", "%.1f°F".format(latestLog.tempF), tempDotColor)
-                    WaterMetricDotPill("NH₃", "%.2f".format(latestLog.ammoniaPpm), nh3DotColor)
-                    WaterMetricDotPill("NO₂", "%.2f".format(latestLog.nitritePpm), no2DotColor)
-                    WaterMetricDotPill("NO₃", "%.0f".format(latestLog.nitratePpm), no3DotColor)
+                    WaterMetricDotPill(WaterChemistryLabels.PH, "%.1f".format(latestLog.ph), phDotColor)
+                    WaterMetricDotPill(WaterChemistryLabels.TEMP, "%.1f°F".format(latestLog.tempF), tempDotColor)
+                    WaterMetricDotPill(WaterChemistryLabels.AMMONIA, "%.2f".format(latestLog.ammoniaPpm), nh3DotColor)
+                    WaterMetricDotPill(WaterChemistryLabels.NITRITE, "%.2f".format(latestLog.nitritePpm), no2DotColor)
+                    WaterMetricDotPill(WaterChemistryLabels.NITRATE, "%.0f".format(latestLog.nitratePpm), no3DotColor)
                 }
             }
 
@@ -1163,6 +1083,48 @@ internal fun computeResidentCarouselState(
 }
 
 @Composable
+internal fun ResidentFilterChipRow(
+    carouselState: ResidentCarouselState,
+    onSelectFilter: (ResidentFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(end = 4.dp)
+    ) {
+        items(carouselState.visibleFilters, key = { it.name }) { filter ->
+            val selected = carouselState.effectiveFilter == filter
+            FilterChip(
+                selected = selected,
+                onClick = { onSelectFilter(filter) },
+                shape = PillShape,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                    selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                ),
+                label = {
+                    Text(
+                        text = "${filter.label} (${carouselState.countFor(filter)})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
 private fun ResidentsCarouselSection(
     carouselState: ResidentCarouselState,
     onSelectFilter: (ResidentFilter) -> Unit,
@@ -1208,39 +1170,10 @@ private fun ResidentsCarouselSection(
         }
 
         if (carouselState.totalCount > 0) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 4.dp)
-            ) {
-                items(carouselState.visibleFilters, key = { it.name }) { filter ->
-                    val selected = carouselState.effectiveFilter == filter
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectFilter(filter) },
-                        shape = PillShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                        ),
-                        label = {
-                            Text(
-                                text = "${filter.label} (${carouselState.countFor(filter)})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    )
-                }
-            }
+            ResidentFilterChipRow(
+                carouselState = carouselState,
+                onSelectFilter = onSelectFilter
+            )
         }
 
         AnimatedVisibility(

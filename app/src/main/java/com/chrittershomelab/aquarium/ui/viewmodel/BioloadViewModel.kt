@@ -6,7 +6,6 @@ import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
-import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
@@ -62,6 +61,7 @@ data class TankLiveSnapshot(
     val heightIn: Double,
     val gallons: Double,
     val hasCo2: Boolean,
+    val isWalstadMethod: Boolean,
     val waterType: WaterType,
     val sizePreset: String?,
     val filters: List<FilterSnapshotKey>,
@@ -80,6 +80,7 @@ data class TankLiveSnapshot(
                 heightIn = tank.heightIn,
                 gallons = tank.gallons,
                 hasCo2 = tank.hasCo2,
+                isWalstadMethod = tank.isWalstadMethod,
                 waterType = tank.waterType,
                 sizePreset = tank.sizePreset,
                 filters = normalizeFilters(filtrations),
@@ -131,6 +132,7 @@ data class TankLiveSnapshot(
                 abs(heightIn - workingTank.heightIn) > 0.001 ||
                 abs(gallons - workingTank.gallons) > 0.001 ||
                 hasCo2 != workingTank.hasCo2 ||
+                isWalstadMethod != workingTank.isWalstadMethod ||
                 waterType != workingTank.waterType
         if (geometryDiff) return true
         if (filters != normalizeFilters(workingFiltrations)) return true
@@ -138,20 +140,6 @@ data class TankLiveSnapshot(
         return false
     }
 }
-
-data class BioloadSandboxOverride(
-    val tankId: Long,
-    val lengthIn: Double,
-    val widthIn: Double,
-    val heightIn: Double,
-    val gallons: Double,
-    val hasCo2: Boolean,
-    val waterType: WaterType,
-    val sizePreset: String? = null,
-    val filtrationsOverride: List<TankFiltrationEntity>? = null,
-    val quantityOverrides: Map<Long, Int> = emptyMap(),
-    val addedSpecies: List<TankStockWithSpecies> = emptyList()
-)
 
 data class BioloadUiState(
     val savedTank: TankEntity? = null,
@@ -161,10 +149,9 @@ data class BioloadUiState(
     val breakdown: BioloadBreakdown? = null,
     val overstockingCoverage: OverstockingCoverageResult? = null,
     val isExperiencedKeeper: Boolean = false,
+    val waterChangeBannerDismissedForTier: String? = null,
     val allSpecies: List<SpeciesEntity> = emptyList(),
-    val filterCatalog: List<FilterCatalogItem> = emptyList(),
-    val liveSnapshot: TankLiveSnapshot? = null,
-    val isSandboxModified: Boolean = false
+    val filterCatalog: List<FilterCatalogItem> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -172,13 +159,11 @@ class BioloadViewModel(
     private val repository: AquaTrackRepository,
     private val filterCatalogRepository: FilterCatalogRepository,
     selectedTankIdFlow: StateFlow<Long?>,
-    isExperiencedKeeperFlow: StateFlow<Boolean>
+    isExperiencedKeeperFlow: StateFlow<Boolean>,
+    tankBannerStatesFlow: StateFlow<Map<Long, com.chrittershomelab.aquarium.domain.TankBioloadBannerState>>
 ) : ViewModel() {
 
-    private val sandboxOverride = MutableStateFlow<BioloadSandboxOverride?>(null)
-    private val liveSnapshotFlow = MutableStateFlow<TankLiveSnapshot?>(null)
     private val filterCatalogFlow = MutableStateFlow<List<FilterCatalogItem>>(emptyList())
-    private var nextSandboxFilterTempId = -1L
 
     private data class SavedTankBundle(
         val tank: TankEntity?,
@@ -214,138 +199,54 @@ class BioloadViewModel(
     private val computedStateFlow = combine(
         activeTankAndStockFlow,
         repository.observeAllSpecies(),
-        sandboxOverride,
-        filterCatalogFlow,
-        liveSnapshotFlow
-    ) { bundle, allSpecies, override, catalog, capturedSnapshot ->
+        filterCatalogFlow
+    ) { bundle, allSpecies, catalog ->
         val tank = bundle.tank
         if (tank == null) {
             BioloadUiState(allSpecies = allSpecies, filterCatalog = catalog)
         } else {
-            val activeOverride = override?.takeIf { it.tankId == tank.id }
-            val workingTank = if (activeOverride != null) {
-                tank.copy(
-                    lengthIn = activeOverride.lengthIn,
-                    widthIn = activeOverride.widthIn,
-                    heightIn = activeOverride.heightIn,
-                    gallons = activeOverride.gallons,
-                    hasCo2 = activeOverride.hasCo2,
-                    waterType = activeOverride.waterType,
-                    sizePreset = activeOverride.sizePreset
-                )
-            } else {
-                tank
-            }
-
-            val workingFiltrations = activeOverride?.filtrationsOverride ?: bundle.filtrations
-
-            val baseAdjusted = bundle.stock.mapNotNull { item ->
-                val overriddenQty = activeOverride?.quantityOverrides?.get(item.stock.id)
-                val finalQty = overriddenQty ?: item.stock.quantity
-                if (finalQty <= 0 && activeOverride == null) {
-                    null
-                } else {
-                    item.copy(stock = item.stock.copy(quantity = finalQty.coerceAtLeast(0)))
-                }
-            }
-            val speciesById = allSpecies.associateBy { it.id }
-            val refreshedAdded = activeOverride?.addedSpecies.orEmpty().map { item ->
-                val latestSpecies = speciesById[item.species.id]
-                if (latestSpecies != null) item.copy(species = latestSpecies) else item
-            }
-            val workingStock = baseAdjusted + refreshedAdded
-            val breakdown = BioloadCalculator.calculate(workingTank, workingStock, workingFiltrations)
+            val workingStock = bundle.stock.filter { it.stock.quantity > 0 }
+            val breakdown = BioloadCalculator.calculate(tank, workingStock, bundle.filtrations)
             val recommendations = TankParameterCalculator.calculate(workingStock)
             val coverage = OverstockingCoverageEvaluator.evaluate(
-                bioloadPercent = breakdown.netBioloadPercent,
+                bioloadPercent = breakdown.fishLoadPercent,
                 reminders = bundle.reminders,
                 latestNitratePpm = bundle.latestWaterLog?.nitratePpm,
                 maxNitrateTargetPpm = recommendations.maxNitratePpm,
                 maxNitrateDriverName = recommendations.maxNitrateDriverName
             )
 
-            // Compare against the captured snapshot (when entering the Bioload tab) or the latest live tank bundle
-            val referenceSnapshot = if (activeOverride != null && capturedSnapshot?.tankId == tank.id) {
-                capturedSnapshot
-            } else {
-                TankLiveSnapshot.from(tank, bundle.filtrations, bundle.stock)
-            }
-            val actuallyModified = referenceSnapshot.differsFrom(
-                workingTank = workingTank,
-                workingFiltrations = workingFiltrations,
-                workingStock = workingStock
-            )
-
             BioloadUiState(
                 savedTank = tank,
-                workingTank = workingTank,
-                workingFiltrations = workingFiltrations,
+                workingTank = tank,
+                workingFiltrations = bundle.filtrations,
                 workingStock = workingStock,
                 breakdown = breakdown,
                 overstockingCoverage = coverage,
                 allSpecies = allSpecies,
-                filterCatalog = catalog,
-                liveSnapshot = referenceSnapshot,
-                isSandboxModified = actuallyModified
+                filterCatalog = catalog
             )
         }
     }
 
     val uiState: StateFlow<BioloadUiState> = combine(
         computedStateFlow,
-        isExperiencedKeeperFlow
-    ) { state, experienced ->
-        state.copy(isExperiencedKeeper = experienced)
+        isExperiencedKeeperFlow,
+        tankBannerStatesFlow
+    ) { state, isExperiencedKeeper, bannerStates ->
+        val tankId = state.workingTank?.id ?: state.savedTank?.id
+        val tankBanner = tankId?.let { bannerStates[it] }
+            ?: com.chrittershomelab.aquarium.domain.TankBioloadBannerState()
+        state.copy(
+            isExperiencedKeeper = isExperiencedKeeper,
+            waterChangeBannerDismissedForTier = tankBanner.waterChangeBannerDismissedForTier
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BioloadUiState())
 
-    /**
-     * Captures a fresh snapshot of the live tank's geometry, CO2 flag, filters, and resident counts
-     * when entering the Bioload tab (unless the user already has unsaved simulation edits).
-     */
-    fun onEnterBioloadTab() {
-        val state = uiState.value
-        val saved = state.savedTank ?: return
-        if (!state.isSandboxModified) {
-            liveSnapshotFlow.value = TankLiveSnapshot.from(
-                tank = saved,
-                filtrations = state.workingFiltrations,
-                stock = state.workingStock
-            )
-        }
-    }
-
-    private fun ensureOverrideFor(tank: TankEntity): BioloadSandboxOverride {
-        val state = uiState.value
-        if (liveSnapshotFlow.value?.tankId != tank.id) {
-            liveSnapshotFlow.value = TankLiveSnapshot.from(
-                tank = tank,
-                filtrations = state.workingFiltrations,
-                stock = state.workingStock
-            )
-        }
-        val current = sandboxOverride.value
-        return if (current != null && current.tankId == tank.id) {
-            current
-        } else {
-            BioloadSandboxOverride(
-                tankId = tank.id,
-                lengthIn = tank.lengthIn,
-                widthIn = tank.widthIn,
-                heightIn = tank.heightIn,
-                gallons = tank.gallons,
-                hasCo2 = tank.hasCo2,
-                waterType = tank.waterType,
-                sizePreset = tank.sizePreset
-            )
-        }
-    }
-
     fun selectSizePreset(preset: TankSizePreset) {
-        val saved = uiState.value.savedTank ?: return
-        val working = uiState.value.workingTank ?: saved
-        val current = ensureOverrideFor(saved)
-        if (!preset.isCustom && preset.lengthIn != null && preset.widthIn != null && preset.heightIn != null && preset.gallons != null) {
-            sandboxOverride.value = current.copy(
+        val tank = uiState.value.savedTank ?: return
+        val updated = if (!preset.isCustom && preset.lengthIn != null && preset.widthIn != null && preset.heightIn != null && preset.gallons != null) {
+            tank.copy(
                 lengthIn = preset.lengthIn,
                 widthIn = preset.widthIn,
                 heightIn = preset.heightIn,
@@ -354,15 +255,18 @@ class BioloadViewModel(
             )
         } else {
             val nextGallons = if (!preset.isVolumeOverride) {
-                TankSizePreset.calculateGallons(working.lengthIn, working.widthIn, working.heightIn)
-                    .takeIf { it > 0.0 } ?: working.gallons
+                TankSizePreset.calculateGallons(tank.lengthIn, tank.widthIn, tank.heightIn)
+                    .takeIf { it > 0.0 } ?: tank.gallons
             } else {
-                working.gallons
+                tank.gallons
             }
-            sandboxOverride.value = current.copy(
+            tank.copy(
                 gallons = nextGallons,
                 sizePreset = preset.name
             )
+        }
+        viewModelScope.launch {
+            repository.saveTank(updated)
         }
     }
 
@@ -375,76 +279,86 @@ class BioloadViewModel(
         waterType: WaterType,
         sizePreset: String? = null
     ) {
-        val saved = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(saved)
-        sandboxOverride.value = current.copy(
+        val tank = uiState.value.savedTank ?: return
+        val updated = tank.copy(
             lengthIn = lengthIn.coerceAtLeast(1.0),
             widthIn = widthIn.coerceAtLeast(1.0),
             heightIn = heightIn.coerceAtLeast(1.0),
             gallons = gallons.coerceAtLeast(0.5),
             hasCo2 = hasCo2,
             waterType = waterType,
-            sizePreset = sizePreset ?: current.sizePreset
+            sizePreset = sizePreset ?: tank.sizePreset
         )
+        viewModelScope.launch {
+            repository.saveTank(updated)
+        }
     }
 
     fun toggleCo2(hasCo2: Boolean) {
-        val saved = uiState.value.savedTank ?: return
-        val working = uiState.value.workingTank ?: saved
-        val current = ensureOverrideFor(saved)
-        sandboxOverride.value = current.copy(
-            lengthIn = working.lengthIn,
-            widthIn = working.widthIn,
-            heightIn = working.heightIn,
-            gallons = working.gallons,
-            hasCo2 = hasCo2,
-            waterType = working.waterType,
-            sizePreset = working.sizePreset
-        )
+        val tank = uiState.value.savedTank ?: return
+        viewModelScope.launch {
+            repository.saveTank(tank.copy(hasCo2 = hasCo2))
+        }
+    }
+
+    fun toggleWalstadMethod(isWalstadMethod: Boolean) {
+        val tank = uiState.value.savedTank ?: return
+        val currentFiltrations = uiState.value.workingFiltrations
+        viewModelScope.launch {
+            repository.saveTank(tank.copy(isWalstadMethod = isWalstadMethod))
+            if (isWalstadMethod) {
+                val filtered = BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
+                    isWalstadMethod = true,
+                    filtrations = currentFiltrations
+                )
+                if (filtered.size != currentFiltrations.size) {
+                    repository.replaceFiltrationsForTank(tank.id, filtered)
+                }
+            }
+        }
     }
 
     fun addSandboxFilter(filter: TankFiltrationEntity) {
-        val saved = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(saved)
-        val baseFilters = current.filtrationsOverride ?: uiState.value.workingFiltrations
-        val newFilter = filter.copy(
-            id = nextSandboxFilterTempId--,
-            tankId = saved.id,
-            enabled = true
-        )
-        sandboxOverride.value = current.copy(
-            filtrationsOverride = baseFilters + newFilter
-        )
+        val tank = uiState.value.savedTank ?: return
+        viewModelScope.launch {
+            repository.addFiltration(
+                tankId = tank.id,
+                filterType = filter.filterType,
+                label = filter.label,
+                enabled = true,
+                catalogId = filter.catalogId,
+                loadedGph = filter.loadedGph,
+                emptyGph = filter.emptyGph,
+                maxGal = filter.maxGal,
+                bioScore = filter.bioScore,
+                mediaBaskets = filter.mediaBaskets,
+                wattage = filter.wattage,
+                hasMechanical = filter.hasMechanical,
+                hasBiological = filter.hasBiological,
+                hasChemical = filter.hasChemical,
+                externalWaterVolumeGal = filter.externalWaterVolumeGal
+            )
+        }
     }
 
     fun replaceSandboxFilter(filterId: Long, updated: TankFiltrationEntity) {
-        val saved = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(saved)
-        val baseFilters = current.filtrationsOverride ?: uiState.value.workingFiltrations
-        sandboxOverride.value = current.copy(
-            filtrationsOverride = baseFilters.map { existing ->
-                if (existing.id == filterId) {
-                    updated.copy(
-                        id = existing.id,
-                        tankId = saved.id,
-                        enabled = existing.enabled
-                    )
-                } else {
-                    existing
-                }
-            }
-        )
+        val existing = uiState.value.workingFiltrations.firstOrNull { it.id == filterId } ?: return
+        viewModelScope.launch {
+            repository.updateFiltration(
+                updated.copy(
+                    id = existing.id,
+                    tankId = existing.tankId,
+                    enabled = existing.enabled
+                )
+            )
+        }
     }
 
     fun toggleSandboxFilter(filterId: Long, enabled: Boolean) {
-        val saved = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(saved)
-        val baseFilters = current.filtrationsOverride ?: uiState.value.workingFiltrations
-        sandboxOverride.value = current.copy(
-            filtrationsOverride = baseFilters.map {
-                if (it.id == filterId) it.copy(enabled = enabled) else it
-            }
-        )
+        val existing = uiState.value.workingFiltrations.firstOrNull { it.id == filterId } ?: return
+        viewModelScope.launch {
+            repository.updateFiltration(existing.copy(enabled = enabled))
+        }
     }
 
     fun updateSandboxFilterStages(
@@ -453,130 +367,41 @@ class BioloadViewModel(
         hasBiological: Boolean? = null,
         hasChemical: Boolean? = null
     ) {
-        val saved = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(saved)
-        val baseFilters = current.filtrationsOverride ?: uiState.value.workingFiltrations
-        sandboxOverride.value = current.copy(
-            filtrationsOverride = baseFilters.map { existing ->
-                if (existing.id == filterId) {
-                    existing.copy(
-                        hasMechanical = hasMechanical ?: existing.hasMechanical,
-                        hasBiological = hasBiological ?: existing.hasBiological,
-                        hasChemical = hasChemical ?: existing.hasChemical
-                    )
-                } else {
-                    existing
-                }
-            }
-        )
+        val existing = uiState.value.workingFiltrations.firstOrNull { it.id == filterId } ?: return
+        viewModelScope.launch {
+            repository.updateFiltration(
+                existing.copy(
+                    hasMechanical = hasMechanical ?: existing.hasMechanical,
+                    hasBiological = hasBiological ?: existing.hasBiological,
+                    hasChemical = hasChemical ?: existing.hasChemical
+                )
+            )
+        }
     }
 
     fun removeSandboxFilter(filterId: Long) {
-        val saved = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(saved)
-        val baseFilters = current.filtrationsOverride ?: uiState.value.workingFiltrations
-        sandboxOverride.value = current.copy(
-            filtrationsOverride = baseFilters.filterNot { it.id == filterId }
-        )
+        viewModelScope.launch {
+            repository.deleteFiltration(filterId)
+        }
     }
 
     fun adjustStockQuantity(item: TankStockWithSpecies, delta: Int) {
-        val tank = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(tank)
-        if (item.stock.id > 0L) {
-            val baseQty = current.quantityOverrides[item.stock.id] ?: item.stock.quantity
-            val nextQty = (baseQty + delta).coerceAtLeast(0)
-            sandboxOverride.value = current.copy(
-                quantityOverrides = current.quantityOverrides + (item.stock.id to nextQty)
-            )
-        } else {
-            val updatedAdded = current.addedSpecies.mapNotNull { added ->
-                if (added.species.id == item.species.id && added.stock.sizeStage == item.stock.sizeStage) {
-                    val nextQty = added.stock.quantity + delta
-                    if (nextQty <= 0) null else added.copy(stock = added.stock.copy(quantity = nextQty))
-                } else {
-                    added
-                }
-            }
-            sandboxOverride.value = current.copy(addedSpecies = updatedAdded)
+        val nextQty = (item.stock.quantity + delta).coerceAtLeast(0)
+        viewModelScope.launch {
+            repository.updateStockQuantity(item.stock, nextQty)
         }
     }
 
     fun addSandboxSpecies(species: SpeciesEntity, quantity: Int, sizeStage: SizeStage) {
         if (quantity <= 0) return
         val tank = uiState.value.savedTank ?: return
-        val current = ensureOverrideFor(tank)
-
-        val matchingSaved = uiState.value.workingStock.firstOrNull {
-            it.stock.id > 0L && it.species.id == species.id && it.stock.sizeStage == sizeStage
-        }
-        if (matchingSaved != null) {
-            adjustStockQuantity(matchingSaved, quantity)
-            return
-        }
-
-        val existingSandbox = current.addedSpecies.indexOfFirst {
-            it.species.id == species.id && it.stock.sizeStage == sizeStage
-        }
-        val updatedAdded = if (existingSandbox >= 0) {
-            current.addedSpecies.toMutableList().apply {
-                val existing = this[existingSandbox]
-                this[existingSandbox] = existing.copy(
-                    stock = existing.stock.copy(quantity = existing.stock.quantity + quantity)
-                )
-            }
-        } else {
-            current.addedSpecies + TankStockWithSpecies(
-                stock = TankStockEntity(
-                    id = -(current.addedSpecies.size + 1L),
-                    tankId = tank.id,
-                    speciesId = species.id,
-                    quantity = quantity,
-                    sizeStage = sizeStage
-                ),
-                species = species
-            )
-        }
-        sandboxOverride.value = current.copy(addedSpecies = updatedAdded)
-    }
-
-    fun resetSandbox() {
-        sandboxOverride.value = null
-        liveSnapshotFlow.value = null
-    }
-
-    fun applySandboxToTank() {
-        val state = uiState.value
-        val saved = state.savedTank ?: return
-        val working = state.workingTank ?: return
-        val override = sandboxOverride.value?.takeIf { it.tankId == saved.id } ?: return
-
         viewModelScope.launch {
-            if (override.filtrationsOverride != null) {
-                repository.saveTankWithFiltrations(working, override.filtrationsOverride)
-            } else {
-                repository.saveTank(working)
-            }
-            override.quantityOverrides.forEach { (stockId, qty) ->
-                val item = state.workingStock.firstOrNull { it.stock.id == stockId }
-                if (item != null) {
-                    repository.updateStockQuantity(item.stock, qty)
-                } else if (qty <= 0) {
-                    repository.removeStock(stockId)
-                }
-            }
-            override.addedSpecies.forEach { added ->
-                if (added.stock.quantity > 0) {
-                    repository.addSpeciesToTank(
-                        tankId = saved.id,
-                        speciesId = added.species.id,
-                        quantity = added.stock.quantity,
-                        sizeStage = added.stock.sizeStage
-                    )
-                }
-            }
-            sandboxOverride.value = null
-            liveSnapshotFlow.value = null
+            repository.addSpeciesToTank(
+                tankId = tank.id,
+                speciesId = species.id,
+                quantity = quantity,
+                sizeStage = sizeStage
+            )
         }
     }
 

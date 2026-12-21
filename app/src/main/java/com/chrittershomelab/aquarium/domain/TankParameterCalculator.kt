@@ -103,10 +103,41 @@ enum class WaterParameterKey(
 
 enum class ParameterReadingStatus(val label: String) {
     IN_RANGE("In Range"),
+    STABLE_MINOR_VARIANCE("Stable (Minor Variance)"),
     BORDERLINE("Borderline"),
     OUT_OF_RANGE("Out of Range"),
     NO_DATA("Not Logged"),
     NO_TARGET("No Target")
+}
+
+enum class CardSummarySeverity {
+    NEUTRAL,
+    OPTIMAL,
+    MODERATE,
+    CAUTION,
+    DANGER
+}
+
+data class CardStatusSummary(
+    val label: String,
+    val severity: CardSummarySeverity
+)
+
+data class ParameterSwingWarning(
+    val parameter: WaterParameterKey,
+    val previousValue: Double,
+    val latestValue: Double,
+    val delta: Double,
+    val previousTimestampMillis: Long,
+    val latestTimestampMillis: Long
+) {
+    fun describe(hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
+        val prev = parameter.formatValue(previousValue, hardnessUnit)
+        val curr = parameter.formatValue(latestValue, hardnessUnit)
+        val direction = if (delta >= 0) "rose" else "dropped"
+        val deltaStr = parameter.formatValue(abs(delta), hardnessUnit)
+        return "${parameter.label} $direction by $deltaStr ($prev → $curr)"
+    }
 }
 
 data class SpeciesBoundDriver(
@@ -264,6 +295,20 @@ object TankParameterCalculator {
         )
     }
 
+    const val PH_STABILITY_BUFFER = 0.4
+    const val PH_SWING_DELTA_THRESHOLD = 0.5
+    const val HARDNESS_MIN_TOLERANCE_PPM = 20.0
+    const val HARDNESS_TOLERANCE_PERCENT = 0.15
+    private const val TOXIC_SAFE_THRESHOLD_PPM = 0.05
+    private const val NITRATE_SAFE_THRESHOLD_PPM = 40.0
+    private const val PH_CHEMISTRY_SAFE_MIN = 6.0
+    private const val PH_CHEMISTRY_SAFE_MAX = 8.4
+
+    private fun hardnessToleranceDegrees(targetBoundDegrees: Double): Double {
+        val minDegrees = HARDNESS_MIN_TOLERANCE_PPM / HardnessUnit.PPM_PER_DEGREE
+        return maxOf(minDegrees, targetBoundDegrees * HARDNESS_TOLERANCE_PERCENT)
+    }
+
     fun evaluateLog(
         recommendations: TankParameterRecommendations?,
         log: WaterLogEntity?
@@ -274,25 +319,49 @@ object TankParameterCalculator {
                 parameter = WaterParameterKey.TEMP_F,
                 range = recommendations.temperature,
                 loggedValue = log?.tempF,
-                status = evaluateReading(WaterParameterKey.TEMP_F, log?.tempF, recommendations.temperature)
+                status = evaluateReading(
+                    parameter = WaterParameterKey.TEMP_F,
+                    value = log?.tempF,
+                    range = recommendations.temperature,
+                    ammoniaPpm = log?.ammoniaPpm,
+                    nitritePpm = log?.nitritePpm
+                )
             ),
             EvaluatedParameter(
                 parameter = WaterParameterKey.PH,
                 range = recommendations.ph,
                 loggedValue = log?.ph,
-                status = evaluateReading(WaterParameterKey.PH, log?.ph, recommendations.ph)
+                status = evaluateReading(
+                    parameter = WaterParameterKey.PH,
+                    value = log?.ph,
+                    range = recommendations.ph,
+                    ammoniaPpm = log?.ammoniaPpm,
+                    nitritePpm = log?.nitritePpm
+                )
             ),
             EvaluatedParameter(
                 parameter = WaterParameterKey.GH,
                 range = recommendations.gh,
                 loggedValue = log?.ghDgh,
-                status = evaluateReading(WaterParameterKey.GH, log?.ghDgh, recommendations.gh)
+                status = evaluateReading(
+                    parameter = WaterParameterKey.GH,
+                    value = log?.ghDgh,
+                    range = recommendations.gh,
+                    ammoniaPpm = log?.ammoniaPpm,
+                    nitritePpm = log?.nitritePpm
+                )
             ),
             EvaluatedParameter(
                 parameter = WaterParameterKey.KH,
                 range = recommendations.kh,
                 loggedValue = log?.khDkh,
-                status = evaluateReading(WaterParameterKey.KH, log?.khDkh, recommendations.kh)
+                status = evaluateReading(
+                    parameter = WaterParameterKey.KH,
+                    value = log?.khDkh,
+                    range = recommendations.kh,
+                    ammoniaPpm = log?.ammoniaPpm,
+                    nitritePpm = log?.nitritePpm
+                )
             )
         ).filter { it.range != null }
     }
@@ -300,17 +369,128 @@ object TankParameterCalculator {
     fun evaluateReading(
         parameter: WaterParameterKey,
         value: Double?,
-        range: SweetSpotRange?
+        range: SweetSpotRange?,
+        ammoniaPpm: Double? = null,
+        nitritePpm: Double? = null
     ): ParameterReadingStatus {
         if (range == null) return ParameterReadingStatus.NO_TARGET
         if (range.hasConflict) return ParameterReadingStatus.OUT_OF_RANGE
         if (value == null) return ParameterReadingStatus.NO_DATA
+        if (value in range.min..range.max) return ParameterReadingStatus.IN_RANGE
+
         val tol = parameter.borderlineTolerance
-        return when {
-            value in range.min..range.max -> ParameterReadingStatus.IN_RANGE
-            value in (range.min - tol)..(range.max + tol) -> ParameterReadingStatus.BORDERLINE
-            else -> ParameterReadingStatus.OUT_OF_RANGE
+        return when (parameter) {
+            WaterParameterKey.PH -> {
+                val toxicFree = ammoniaPpm != null && nitritePpm != null &&
+                    ammoniaPpm == 0.0 && nitritePpm == 0.0
+                if (toxicFree) {
+                    when {
+                        value in (range.min - PH_STABILITY_BUFFER)..(range.max + PH_STABILITY_BUFFER) ->
+                            ParameterReadingStatus.STABLE_MINOR_VARIANCE
+                        value in (range.min - PH_STABILITY_BUFFER - tol)..(range.max + PH_STABILITY_BUFFER + tol) ->
+                            ParameterReadingStatus.BORDERLINE
+                        else -> ParameterReadingStatus.OUT_OF_RANGE
+                    }
+                } else {
+                    if (value in (range.min - tol)..(range.max + tol)) {
+                        ParameterReadingStatus.BORDERLINE
+                    } else {
+                        ParameterReadingStatus.OUT_OF_RANGE
+                    }
+                }
+            }
+            WaterParameterKey.GH, WaterParameterKey.KH -> {
+                val lowTol = hardnessToleranceDegrees(range.min)
+                val highTol = hardnessToleranceDegrees(range.max)
+                when {
+                    value in (range.min - lowTol)..(range.max + highTol) ->
+                        ParameterReadingStatus.IN_RANGE
+                    value in (range.min - lowTol - tol)..(range.max + highTol + tol) ->
+                        ParameterReadingStatus.BORDERLINE
+                    else -> ParameterReadingStatus.OUT_OF_RANGE
+                }
+            }
+            else -> {
+                if (value in (range.min - tol)..(range.max + tol)) {
+                    ParameterReadingStatus.BORDERLINE
+                } else {
+                    ParameterReadingStatus.OUT_OF_RANGE
+                }
+            }
         }
+    }
+
+    fun detectSwings(logs: List<WaterLogEntity>): List<ParameterSwingWarning> {
+        if (logs.size < 2) return emptyList()
+        val sorted = logs.sortedByDescending { it.timestampMillis }
+        val latest = sorted[0]
+        val previous = sorted[1]
+        val warnings = mutableListOf<ParameterSwingWarning>()
+        val phDelta = latest.ph - previous.ph
+        if (abs(phDelta) >= PH_SWING_DELTA_THRESHOLD) {
+            warnings += ParameterSwingWarning(
+                parameter = WaterParameterKey.PH,
+                previousValue = previous.ph,
+                latestValue = latest.ph,
+                delta = phDelta,
+                previousTimestampMillis = previous.timestampMillis,
+                latestTimestampMillis = latest.timestampMillis
+            )
+        }
+        return warnings
+    }
+
+    fun summarizeCardStatus(
+        recommendations: TankParameterRecommendations?,
+        evaluated: List<EvaluatedParameter>,
+        latestLog: WaterLogEntity?,
+        swingWarnings: List<ParameterSwingWarning> = emptyList()
+    ): CardStatusSummary {
+        if (recommendations == null || recommendations.totalActiveSpeciesCount == 0) {
+            return CardStatusSummary("No Stock", CardSummarySeverity.NEUTRAL)
+        }
+        if (recommendations.hasConflicts) {
+            val count = recommendations.conflicts.size
+            return CardStatusSummary(
+                label = "$count Conflict${if (count == 1) "" else "s"}",
+                severity = CardSummarySeverity.DANGER
+            )
+        }
+        if (!recommendations.hasAnyRanges) {
+            return CardStatusSummary("Add Range Data", CardSummarySeverity.NEUTRAL)
+        }
+        if (evaluated.any { it.status == ParameterReadingStatus.OUT_OF_RANGE }) {
+            return CardStatusSummary("Out of Range", CardSummarySeverity.DANGER)
+        }
+        if (swingWarnings.isNotEmpty()) {
+            return CardStatusSummary("Swing Detected", CardSummarySeverity.CAUTION)
+        }
+
+        val currentChemistrySafe = latestLog == null || (
+            latestLog.ammoniaPpm <= TOXIC_SAFE_THRESHOLD_PPM &&
+                latestLog.nitritePpm <= TOXIC_SAFE_THRESHOLD_PPM &&
+                latestLog.nitratePpm <= NITRATE_SAFE_THRESHOLD_PPM &&
+                latestLog.ph in PH_CHEMISTRY_SAFE_MIN..PH_CHEMISTRY_SAFE_MAX
+            )
+        val borderlineItems = evaluated.filter { it.status == ParameterReadingStatus.BORDERLINE }
+        val hasSingleChemistryMinorBorderline = borderlineItems.size == 1 &&
+            borderlineItems.first().parameter in setOf(
+                WaterParameterKey.PH,
+                WaterParameterKey.GH,
+                WaterParameterKey.KH
+            )
+        if (borderlineItems.isNotEmpty() && !(currentChemistrySafe && hasSingleChemistryMinorBorderline)) {
+            return CardStatusSummary("Out of Range", CardSummarySeverity.CAUTION)
+        }
+
+        val hasMinorVariance = evaluated.any { it.status == ParameterReadingStatus.STABLE_MINOR_VARIANCE }
+        if (hasMinorVariance || (currentChemistrySafe && hasSingleChemistryMinorBorderline)) {
+            return CardStatusSummary("Stable", CardSummarySeverity.OPTIMAL)
+        }
+        if (evaluated.any { it.status == ParameterReadingStatus.IN_RANGE }) {
+            return CardStatusSummary("In Range", CardSummarySeverity.OPTIMAL)
+        }
+        return CardStatusSummary("Sweet Spot", CardSummarySeverity.MODERATE)
     }
 
     fun evaluateSpeciesCompatibility(

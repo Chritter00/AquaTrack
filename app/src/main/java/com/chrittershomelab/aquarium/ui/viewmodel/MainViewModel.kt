@@ -15,6 +15,8 @@ import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
 import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
 import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
+import com.chrittershomelab.aquarium.domain.dismissWaterChangeBanner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +45,8 @@ class MainViewModel(
     private val photoRepository: SpeciesPhotoRepository,
     private val selectedTankIdFlow: MutableStateFlow<Long?>,
     private val hardnessUnitFlow: MutableStateFlow<HardnessUnit>,
-    private val isExperiencedKeeperFlow: MutableStateFlow<Boolean>
+    private val isExperiencedKeeperFlow: MutableStateFlow<Boolean>,
+    private val tankBannerStatesFlow: MutableStateFlow<Map<Long, TankBioloadBannerState>>
 ) : ViewModel() {
 
     val tanks: StateFlow<List<TankEntity>> = repository.observeAllTanks()
@@ -107,6 +110,8 @@ class MainViewModel(
     fun deleteTank(tank: TankEntity) {
         viewModelScope.launch {
             repository.deleteTank(tank)
+            preferences.clearTankBannerState(tank.id)
+            tankBannerStatesFlow.update { it - tank.id }
             if (selectedTankIdFlow.value == tank.id) {
                 selectedTankIdFlow.value = null
                 preferences.setSelectedTankId(null)
@@ -151,6 +156,14 @@ class MainViewModel(
         preferences.setExperiencedKeeper(enabled)
         isExperiencedKeeperFlow.value = enabled
         _backupSettingsState.update { it.copy(isExperiencedKeeper = enabled) }
+    }
+
+    fun dismissWaterChangeBannerForTank(tankId: Long, tier: String?) {
+        preferences.setWaterChangeBannerDismissedTier(tankId, tier)
+        tankBannerStatesFlow.update { current ->
+            val prev = current[tankId] ?: TankBioloadBannerState()
+            current + (tankId to dismissWaterChangeBanner(prev, tier))
+        }
     }
 
     fun setAutoPrefetchEnabled(enabled: Boolean) {

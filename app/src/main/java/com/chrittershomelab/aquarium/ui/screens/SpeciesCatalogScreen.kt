@@ -107,6 +107,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.remote.ImportedSpeciesDraft
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.SpeciesCompatibility
+import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.model.FishBaseSpecies
 import com.chrittershomelab.aquarium.domain.model.GrowthRate
 import com.chrittershomelab.aquarium.domain.model.PlantCatalogItem
@@ -2548,19 +2549,6 @@ private fun DraftPhotoPreviewCard(
     }
 }
 
-private fun formatNutrientLabel(key: String): String = when (key.lowercase(Locale.ROOT)) {
-    "no3" -> "NO₃"
-    "po4" -> "PO₄"
-    "k" -> "K"
-    "fe" -> "Fe"
-    "mg" -> "Mg"
-    "ca" -> "Ca"
-    "b" -> "B"
-    "cu" -> "Cu"
-    "mn" -> "Mn"
-    "mo" -> "Mo"
-    "zn" -> "Zn"
-    else -> key.replaceFirstChar { it.uppercase() }
-}
+private fun formatNutrientLabel(key: String): String = WaterChemistryLabels.forKey(key)
 
 private fun formatOneDecimal(value: Double): String = String.format(Locale.US, "%.1f", value)

@@ -262,6 +262,9 @@ interface WaterLogDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(logs: List<WaterLogEntity>)
 
+    @Update
+    suspend fun update(log: WaterLogEntity)
+
     @Delete
     suspend fun delete(log: WaterLogEntity)
 

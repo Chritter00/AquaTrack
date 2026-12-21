@@ -7,6 +7,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
+import com.chrittershomelab.aquarium.domain.CardSummarySeverity
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.ParameterReadingStatus
 import com.chrittershomelab.aquarium.domain.SpeciesCompatibilityStatus
@@ -268,19 +269,162 @@ class TankParameterCalculatorTest {
         val log = WaterLogEntity(
             tankId = 1L,
             timestampMillis = 1000L,
-            ph = 7.2,      // borderline above 7.0 (tol 0.3)
+            ph = 7.2,      // within +0.4 stability buffer above 7.0 when NH3/NO2 are 0
             tempF = 75.0,  // in range 70..78
             ammoniaPpm = 0.0,
             nitritePpm = 0.0,
             nitratePpm = 10.0,
-            ghDgh = 15.0,  // out of range above 10 (tol 2.0)
+            ghDgh = 15.0,  // out of range above 10 (tol max(1.12, 1.5) + 2.0)
             khDkh = null   // not logged
         )
         val evaluated = TankParameterCalculator.evaluateLog(recs, log).associateBy { it.parameter }
         assertEquals(ParameterReadingStatus.IN_RANGE, evaluated[WaterParameterKey.TEMP_F]?.status)
-        assertEquals(ParameterReadingStatus.BORDERLINE, evaluated[WaterParameterKey.PH]?.status)
+        assertEquals(ParameterReadingStatus.STABLE_MINOR_VARIANCE, evaluated[WaterParameterKey.PH]?.status)
         assertEquals(ParameterReadingStatus.OUT_OF_RANGE, evaluated[WaterParameterKey.GH]?.status)
         assertEquals(ParameterReadingStatus.NO_DATA, evaluated[WaterParameterKey.KH]?.status)
+    }
+
+    @Test
+    fun phStabilityBufferAppliesOnlyWhenAmmoniaAndNitriteAreZero() {
+        val recs = TankParameterCalculator.calculate(listOf(stock(neonTetra), stock(amanoShrimp)))
+        // Overlap pH is 6.5..7.0
+        assertEquals(
+            ParameterReadingStatus.IN_RANGE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.PH, 6.8, recs.ph, ammoniaPpm = 0.0, nitritePpm = 0.0)
+        )
+        assertEquals(
+            ParameterReadingStatus.STABLE_MINOR_VARIANCE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.PH, 7.4, recs.ph, ammoniaPpm = 0.0, nitritePpm = 0.0)
+        )
+        assertEquals(
+            ParameterReadingStatus.STABLE_MINOR_VARIANCE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.PH, 6.1, recs.ph, ammoniaPpm = 0.0, nitritePpm = 0.0)
+        )
+        assertEquals(
+            ParameterReadingStatus.BORDERLINE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.PH, 7.6, recs.ph, ammoniaPpm = 0.0, nitritePpm = 0.0)
+        )
+        assertEquals(
+            ParameterReadingStatus.OUT_OF_RANGE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.PH, 7.9, recs.ph, ammoniaPpm = 0.0, nitritePpm = 0.0)
+        )
+        // Non-zero ammonia disables the soft stability buffer
+        assertEquals(
+            ParameterReadingStatus.BORDERLINE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.PH, 7.2, recs.ph, ammoniaPpm = 0.25, nitritePpm = 0.0)
+        )
+    }
+
+    @Test
+    fun ghAndKhApplyPracticalToleranceBandForNearMatches() {
+        val target90Ppm = HardnessUnit.PPM.toDegrees(90.0)
+        val species90 = neonTetra.copy(
+            id = 50L,
+            ghMin = target90Ppm,
+            ghMax = target90Ppm,
+            khMin = target90Ppm,
+            khMax = target90Ppm
+        )
+        val recs = TankParameterCalculator.calculate(listOf(stock(species90)))
+        val reading89Ppm = HardnessUnit.PPM.toDegrees(89.0)
+        assertEquals(
+            ParameterReadingStatus.IN_RANGE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.GH, reading89Ppm, recs.gh)
+        )
+        assertEquals(
+            ParameterReadingStatus.IN_RANGE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.KH, reading89Ppm, recs.kh)
+        )
+        // Within 20 ppm floor (90 - 18 = 72 ppm) still stays In Range
+        val reading72Ppm = HardnessUnit.PPM.toDegrees(72.0)
+        assertEquals(
+            ParameterReadingStatus.IN_RANGE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.GH, reading72Ppm, recs.gh)
+        )
+        // Higher target uses 15% band (200 ppm -> 30 ppm tolerance -> 225 ppm stays In Range)
+        val target200Ppm = HardnessUnit.PPM.toDegrees(200.0)
+        val species200 = neonTetra.copy(id = 51L, ghMin = target200Ppm, ghMax = target200Ppm)
+        val recs200 = TankParameterCalculator.calculate(listOf(stock(species200)))
+        assertEquals(
+            ParameterReadingStatus.IN_RANGE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.GH, HardnessUnit.PPM.toDegrees(225.0), recs200.gh)
+        )
+        // Far above tolerance is Out of Range
+        assertEquals(
+            ParameterReadingStatus.OUT_OF_RANGE,
+            TankParameterCalculator.evaluateReading(WaterParameterKey.GH, HardnessUnit.PPM.toDegrees(290.0), recs200.gh)
+        )
+    }
+
+    @Test
+    fun detectsSuddenPhSwingsFromRecentTestHistory() {
+        val older = WaterLogEntity(
+            tankId = 1L,
+            timestampMillis = 1000L,
+            ph = 7.0,
+            tempF = 75.0,
+            ammoniaPpm = 0.0,
+            nitritePpm = 0.0,
+            nitratePpm = 10.0
+        )
+        val latestSwing = older.copy(timestampMillis = 2000L, ph = 7.6)
+        val warnings = TankParameterCalculator.detectSwings(listOf(older, latestSwing))
+        assertEquals(1, warnings.size)
+        assertEquals(WaterParameterKey.PH, warnings.first().parameter)
+        assertTrue(warnings.first().describe().contains("rose by 0.6"))
+
+        val latestMinor = older.copy(timestampMillis = 2000L, ph = 7.2)
+        assertTrue(TankParameterCalculator.detectSwings(listOf(older, latestMinor)).isEmpty())
+        assertTrue(TankParameterCalculator.detectSwings(listOf(older)).isEmpty())
+    }
+
+    @Test
+    fun cardStatusRollupAlignsWithCurrentChemistrySafety() {
+        val recs = TankParameterCalculator.calculate(listOf(stock(neonTetra), stock(amanoShrimp)))
+        // Single minor pH variance in a safe tank should read Stable (OPTIMAL), not Borderline
+        val minorPhLog = WaterLogEntity(
+            tankId = 1L,
+            timestampMillis = 1000L,
+            ph = 7.2,
+            tempF = 75.0,
+            ammoniaPpm = 0.0,
+            nitritePpm = 0.0,
+            nitratePpm = 10.0,
+            ghDgh = 6.0,
+            khDkh = 3.0
+        )
+        val minorEvaluated = TankParameterCalculator.evaluateLog(recs, minorPhLog)
+        val minorSummary = TankParameterCalculator.summarizeCardStatus(recs, minorEvaluated, minorPhLog)
+        assertEquals("Stable", minorSummary.label)
+        assertEquals(CardSummarySeverity.OPTIMAL, minorSummary.severity)
+
+        // Swing warning elevates to caution
+        val swingLogPrev = minorPhLog.copy(timestampMillis = 500L, ph = 6.6)
+        val swings = TankParameterCalculator.detectSwings(listOf(swingLogPrev, minorPhLog))
+        val swingSummary = TankParameterCalculator.summarizeCardStatus(recs, minorEvaluated, minorPhLog, swings)
+        assertEquals("Swing Detected", swingSummary.label)
+        assertEquals(CardSummarySeverity.CAUTION, swingSummary.severity)
+
+        // Elevated ammonia no longer escalates the recommended-parameters card to "Toxic Spike";
+        // instead, chemistry safety falls back to parameter range evaluation (minor pH variance becomes Out of Range / CAUTION).
+        val toxicLog = minorPhLog.copy(ammoniaPpm = 0.5)
+        val toxicSummary = TankParameterCalculator.summarizeCardStatus(
+            recs,
+            TankParameterCalculator.evaluateLog(recs, toxicLog),
+            toxicLog
+        )
+        assertEquals("Out of Range", toxicSummary.label)
+        assertEquals(CardSummarySeverity.CAUTION, toxicSummary.severity)
+
+        // Out-of-range reading triggers Out of Range (DANGER)
+        val outOfRangeLog = minorPhLog.copy(ghDgh = 15.0)
+        val oorSummary = TankParameterCalculator.summarizeCardStatus(
+            recs,
+            TankParameterCalculator.evaluateLog(recs, outOfRangeLog),
+            outOfRangeLog
+        )
+        assertEquals("Out of Range", oorSummary.label)
+        assertEquals(CardSummarySeverity.DANGER, oorSummary.severity)
     }
 
     @Test

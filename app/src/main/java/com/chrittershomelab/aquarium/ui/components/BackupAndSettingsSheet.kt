@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
 import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.BackupSettingsUiState
 import kotlinx.coroutines.launch
@@ -189,7 +190,7 @@ fun BackupAndSettingsSheet(
                     ) {
                         Text(EXPERIENCED_KEEPER_LABEL, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Softens overstocking alerts to managed notes tied to your Water Change reminders and logged NO₃. Compatibility conflicts and under-filtered alerts stay active.",
+                            text = "Softens overstocking alerts to managed notes tied to your Water Change reminders and logged ${WaterChemistryLabels.NITRATE}. Compatibility conflicts and under-filtered alerts stay active.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,25 +15,37 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
+import com.chrittershomelab.aquarium.domain.CardSummarySeverity
 import com.chrittershomelab.aquarium.domain.EvaluatedParameter
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.ParameterConflict
@@ -49,6 +63,7 @@ import com.chrittershomelab.aquarium.domain.SpeciesCompatibility
 import com.chrittershomelab.aquarium.domain.SpeciesCompatibilityStatus
 import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
+import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.model.DemandLevel
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
@@ -59,7 +74,8 @@ import com.chrittershomelab.aquarium.ui.theme.StatusPalette
 fun parameterReadingPalette(status: ParameterReadingStatus): StatusPalette {
     val statuses = AquaTrackThemeTokens.statusColors
     return when (status) {
-        ParameterReadingStatus.IN_RANGE -> statuses.optimal
+        ParameterReadingStatus.IN_RANGE,
+        ParameterReadingStatus.STABLE_MINOR_VARIANCE -> statuses.optimal
         ParameterReadingStatus.BORDERLINE -> statuses.caution
         ParameterReadingStatus.OUT_OF_RANGE -> statuses.danger
         ParameterReadingStatus.NO_DATA,
@@ -88,48 +104,49 @@ fun speciesCompatibilityPalette(status: SpeciesCompatibilityStatus): StatusPalet
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun RecommendedParametersCard(
     recommendations: TankParameterRecommendations?,
     latestLog: WaterLogEntity?,
     modifier: Modifier = Modifier,
+    recentLogs: List<WaterLogEntity> = emptyList(),
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
     useCompactGrid: Boolean = false,
     cornerRadius: Dp = 12.dp,
     onConflictClick: ((List<ParameterConflict>) -> Unit)? = null
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
+    var showStabilityInfoSheet by remember { mutableStateOf(false) }
+    var selectedTipItem by remember { mutableStateOf<EvaluatedParameter?>(null) }
+
     val evaluated = remember(recommendations, latestLog) {
         TankParameterCalculator.evaluateLog(recommendations, latestLog)
     }
-
-    val hasConflicts = recommendations?.hasConflicts == true
-    val headerBadge = when {
-        recommendations == null || recommendations.totalActiveSpeciesCount == 0 ->
-            "No Stock" to statuses.neutral
-        hasConflicts ->
-            "${recommendations.conflicts.size} Conflict${if (recommendations.conflicts.size == 1) "" else "s"}" to statuses.danger
-        !recommendations.hasAnyRanges ->
-            "Add Range Data" to statuses.neutral
-        evaluated.any { it.status == ParameterReadingStatus.OUT_OF_RANGE } ->
-            "Out of Range" to statuses.danger
-        evaluated.any { it.status == ParameterReadingStatus.BORDERLINE } ->
-            "Borderline" to statuses.caution
-        evaluated.any { it.status == ParameterReadingStatus.IN_RANGE } ->
-            "In Range" to statuses.optimal
-        else ->
-            "Sweet Spot" to statuses.moderate
+    val swingWarnings = remember(recentLogs) {
+        TankParameterCalculator.detectSwings(recentLogs)
+    }
+    val cardSummary = remember(recommendations, evaluated, latestLog, swingWarnings) {
+        TankParameterCalculator.summarizeCardStatus(
+            recommendations = recommendations,
+            evaluated = evaluated,
+            latestLog = latestLog,
+            swingWarnings = swingWarnings
+        )
     }
 
-    val borderColor = if (hasConflicts ||
-        evaluated.any { it.status == ParameterReadingStatus.OUT_OF_RANGE }
-    ) {
-        statuses.danger.accent.copy(alpha = 0.50f)
-    } else if (evaluated.any { it.status == ParameterReadingStatus.BORDERLINE }) {
-        statuses.caution.accent.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
+    val badgePalette = when (cardSummary.severity) {
+        CardSummarySeverity.NEUTRAL -> statuses.neutral
+        CardSummarySeverity.OPTIMAL -> statuses.optimal
+        CardSummarySeverity.MODERATE -> statuses.moderate
+        CardSummarySeverity.CAUTION -> statuses.caution
+        CardSummarySeverity.DANGER -> statuses.danger
+    }
+
+    val borderColor = when (cardSummary.severity) {
+        CardSummarySeverity.DANGER -> statuses.danger.accent.copy(alpha = 0.50f)
+        CardSummarySeverity.CAUTION -> statuses.caution.accent.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant
     }
 
     val conflictClickModifier = if (recommendations != null && recommendations.hasConflicts && onConflictClick != null) {
@@ -146,51 +163,177 @@ fun RecommendedParametersCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderColor)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(if (useCompactGrid) 16.dp else 14.dp),
-            verticalArrangement = Arrangement.spacedBy(if (useCompactGrid) 12.dp else 10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val fontScale = LocalDensity.current.fontScale
+            val isTightWidth = maxWidth / fontScale < 260.dp
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(if (useCompactGrid) 16.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (useCompactGrid) 12.dp else 10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(if (isTightWidth) 6.dp else 2.dp)
                 ) {
-                    if (!useCompactGrid) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Column {
-                        Text(
-                            text = "Recommended Parameters",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (recommendations != null && recommendations.totalActiveSpeciesCount > 0) {
+                    if (isTightWidth) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (!useCompactGrid) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
                             Text(
-                                text = "Overlap across ${recommendations.speciesWithDataCount}/${recommendations.totalActiveSpeciesCount} residents & plants",
-                                style = if (useCompactGrid) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Recommended Parameters",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                softWrap = true,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            IconButton(
+                                onClick = { showStabilityInfoSheet = true },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = "About water parameter stability",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        StatusBadge(
+                            text = cardSummary.label,
+                            palette = badgePalette,
+                            modifier = Modifier
+                                .wrapContentWidth()
+                                .then(conflictClickModifier)
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (!useCompactGrid) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(
+                                    text = "Recommended Parameters",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                IconButton(
+                                    onClick = { showStabilityInfoSheet = true },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = "About water parameter stability",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            StatusBadge(
+                                text = cardSummary.label,
+                                palette = badgePalette,
+                                modifier = Modifier
+                                    .wrapContentWidth()
+                                    .then(conflictClickModifier)
                             )
                         }
                     }
+                    if (recommendations != null && recommendations.totalActiveSpeciesCount > 0) {
+                        Text(
+                            text = "Comfortable overlap across ${recommendations.speciesWithDataCount}/${recommendations.totalActiveSpeciesCount} species (not a strict target)",
+                            style = if (useCompactGrid) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                StatusBadge(
-                    text = headerBadge.first,
-                    palette = headerBadge.second,
-                    modifier = conflictClickModifier
+
+            // Stability note banner
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Stability beats perfection — avoid chemical swings unless livestock show distress.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                 )
+            }
+
+            // Recent swing warning banner
+            if (swingWarnings.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(if (useCompactGrid) 12.dp else 8.dp),
+                    color = statuses.caution.container.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, statuses.caution.accent.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = statuses.caution.accent,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .padding(top = 1.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Recent Parameter Swing",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = statuses.caution.content
+                            )
+                            swingWarnings.forEach { warning ->
+                                Text(
+                                    text = "${warning.describe(hardnessUnit)}. Check recent water changes or tap baseline before adding adjusters.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = statuses.caution.content
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (recommendations == null || recommendations.totalActiveSpeciesCount == 0) {
@@ -221,6 +364,15 @@ fun RecommendedParametersCard(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 pair.forEach { item ->
+                                    val isNonIdealChemistry = item.parameter in setOf(
+                                        WaterParameterKey.PH,
+                                        WaterParameterKey.GH,
+                                        WaterParameterKey.KH
+                                    ) && item.status in setOf(
+                                        ParameterReadingStatus.STABLE_MINOR_VARIANCE,
+                                        ParameterReadingStatus.BORDERLINE,
+                                        ParameterReadingStatus.OUT_OF_RANGE
+                                    )
                                     CompactParameterGridCell(
                                         item = item,
                                         hardnessUnit = hardnessUnit,
@@ -230,6 +382,8 @@ fun RecommendedParametersCard(
                                                 val matching = recommendations.conflicts.filter { it.parameter == item.parameter }
                                                 onConflictClick(matching.ifEmpty { recommendations.conflicts })
                                             }
+                                        } else if (isNonIdealChemistry) {
+                                            { selectedTipItem = item }
                                         } else null
                                     )
                                 }
@@ -242,7 +396,23 @@ fun RecommendedParametersCard(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         evaluated.forEach { item ->
-                            EvaluatedParameterRow(item = item, hardnessUnit = hardnessUnit)
+                            val isNonIdealChemistry = item.parameter in setOf(
+                                WaterParameterKey.PH,
+                                WaterParameterKey.GH,
+                                WaterParameterKey.KH
+                            ) && item.status in setOf(
+                                ParameterReadingStatus.STABLE_MINOR_VARIANCE,
+                                ParameterReadingStatus.BORDERLINE,
+                                ParameterReadingStatus.OUT_OF_RANGE
+                            )
+                            EvaluatedParameterRow(
+                                item = item,
+                                hardnessUnit = hardnessUnit,
+                                isTightWidth = isTightWidth,
+                                onTapTip = if (isNonIdealChemistry) {
+                                    { selectedTipItem = item }
+                                } else null
+                            )
                         }
                     }
                 }
@@ -264,19 +434,21 @@ fun RecommendedParametersCard(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        if (isTightWidth) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
-                                    text = "Max NO₃  ≤ ${"%.0f".format(maxNo3)} ppm",
+                                    text = WaterChemistryLabels.maxNitrate(maxNo3),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 recommendations.maxNitrateDriverName?.let { driver ->
                                     Text(
@@ -285,19 +457,62 @@ fun RecommendedParametersCard(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                if (latestNo3 != null) {
+                                    Row(
+                                        modifier = Modifier.wrapContentWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "${"%.0f".format(latestNo3)} ppm",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = no3Palette.accent
+                                        )
+                                        StatusDotPill(text = no3Status.label, palette = no3Palette)
+                                    }
+                                }
                             }
-                            if (latestNo3 != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${"%.0f".format(latestNo3)} ppm",
+                                        text = WaterChemistryLabels.maxNitrate(maxNo3),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = no3Palette.accent
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = true,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    StatusDotPill(text = no3Status.label, palette = no3Palette)
+                                    recommendations.maxNitrateDriverName?.let { driver ->
+                                        Text(
+                                            text = "Set by $driver",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (latestNo3 != null) {
+                                    Row(
+                                        modifier = Modifier.wrapContentWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "${"%.0f".format(latestNo3)} ppm",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = no3Palette.accent
+                                        )
+                                        StatusDotPill(text = no3Status.label, palette = no3Palette)
+                                    }
                                 }
                             }
                         }
@@ -391,7 +606,86 @@ fun RecommendedParametersCard(
                     TankPlantNutrientSummarySection(summary = nutrients)
                 }
             }
+            }
         }
+    }
+
+    if (showStabilityInfoSheet) {
+        ModalBottomSheet(onDismissRequest = { showStabilityInfoSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Why Stability Beats Exact Targets",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "The ranges shown here represent a comfortable overlap for your species, not a strict mandate to hit an exact number.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Chemical pH, GH, and KH adjusters often cause rapid swings, deplete carbonate hardness (KH), and stress fish and shrimp far more than living slightly outside a textbook band.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Consistent water changes matched to your tap water baseline are usually safer and more sustainable. Only consider chemical adjustments if livestock show clear distress or you are remineralizing RO/DI water.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = { showStabilityInfoSheet = false }) {
+                        Text("Got it")
+                    }
+                }
+            }
+        }
+    }
+
+    selectedTipItem?.let { tipItem ->
+        AlertDialog(
+            onDismissRequest = { selectedTipItem = null },
+            title = {
+                Text("${tipItem.parameter.label}: Stability-First Tip")
+            },
+            text = {
+                val rangeText = tipItem.range?.formatTarget(hardnessUnit) ?: "the overlap"
+                val loggedText = tipItem.loggedValue?.let {
+                    tipItem.parameter.formatValue(it, hardnessUnit)
+                } ?: "your reading"
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "$loggedText is outside $rangeText (${tipItem.status.label}).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Before reaching for chemical additives, check your water-change routine and test your tap water baseline. Most fish adapt better to steady parameters than sudden corrections.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Also confirm ${WaterChemistryLabels.AMMONIA} and ${WaterChemistryLabels.NITRITE} are 0 ppm, and watch livestock behavior for stress.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedTipItem = null }) {
+                    Text("Got it")
+                }
+            }
+        )
     }
 }
 
@@ -419,6 +713,9 @@ private fun CompactParameterGridCell(
         item.loggedValue == null -> "Not Logged"
         item.status == ParameterReadingStatus.IN_RANGE -> {
             "${item.parameter.formatValue(item.loggedValue, hardnessUnit)} • In Range"
+        }
+        item.status == ParameterReadingStatus.STABLE_MINOR_VARIANCE -> {
+            "${item.parameter.formatValue(item.loggedValue, hardnessUnit)} • Stable"
         }
         item.loggedValue > range.max -> {
             "${item.parameter.formatValue(item.loggedValue, hardnessUnit)} • High"
@@ -461,13 +758,15 @@ private fun CompactParameterGridCell(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (!range.hasConflict) {
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = range.formatTarget(hardnessUnit),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             }
@@ -482,72 +781,141 @@ private fun CompactParameterGridCell(
 @Composable
 private fun EvaluatedParameterRow(
     item: EvaluatedParameter,
-    hardnessUnit: HardnessUnit
+    hardnessUnit: HardnessUnit,
+    isTightWidth: Boolean = false,
+    onTapTip: (() -> Unit)? = null
 ) {
     val range = item.range ?: return
     val palette = parameterReadingPalette(item.status)
     val statuses = AquaTrackThemeTokens.statusColors
+    val rowShape = RoundedCornerShape(8.dp)
+    val clickMod = if (onTapTip != null) {
+        Modifier
+            .clip(rowShape)
+            .clickable(role = Role.Button, onClick = onTapTip)
+    } else {
+        Modifier
+    }
 
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = rowShape,
         color = if (range.hasConflict) {
             statuses.danger.container.copy(alpha = 0.35f)
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(clickMod)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
+        if (isTightWidth) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = item.parameter.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(38.dp)
-                )
-                Text(
-                    text = range.formatTarget(hardnessUnit),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (range.hasConflict) statuses.danger.accent else MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            when {
-                range.hasConflict -> {
-                    StatusDotPill(text = "Conflict", palette = statuses.danger)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = item.parameter.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 38.dp)
+                    )
+                    Text(
+                        text = range.formatTarget(hardnessUnit),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (range.hasConflict) statuses.danger.accent else MaterialTheme.colorScheme.onSurface
+                    )
                 }
-                item.loggedValue != null -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                when {
+                    range.hasConflict -> {
+                        StatusDotPill(text = "Conflict", palette = statuses.danger)
+                    }
+                    item.loggedValue != null -> {
+                        Row(
+                            modifier = Modifier.wrapContentWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = item.parameter.formatValue(item.loggedValue, hardnessUnit),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent
+                            )
+                            StatusDotPill(text = item.status.label, palette = palette)
+                        }
+                    }
+                    else -> {
                         Text(
-                            text = item.parameter.formatValue(item.loggedValue, hardnessUnit),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.accent
+                            text = "Not logged",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        StatusDotPill(text = item.status.label, palette = palette)
                     }
                 }
-                else -> {
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
-                        text = "Not logged",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = item.parameter.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(min = 38.dp)
                     )
+                    Text(
+                        text = range.formatTarget(hardnessUnit),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (range.hasConflict) statuses.danger.accent else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                when {
+                    range.hasConflict -> {
+                        StatusDotPill(text = "Conflict", palette = statuses.danger)
+                    }
+                    item.loggedValue != null -> {
+                        Row(
+                            modifier = Modifier.wrapContentWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = item.parameter.formatValue(item.loggedValue, hardnessUnit),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent
+                            )
+                            StatusDotPill(text = item.status.label, palette = palette)
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = "Not logged",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -601,9 +969,9 @@ private fun TankPlantNutrientSummarySection(summary: PlantNutrientSummary) {
         }
 
         val targetBands = buildList {
-            formatPpmBand("NO₃", summary.targetNo3Min, summary.targetNo3Max, 0)?.let(this::add)
-            formatPpmBand("PO₄", summary.targetPo4Min, summary.targetPo4Max, 1)?.let(this::add)
-            formatPpmBand("K", summary.targetKMin, summary.targetKMax, 0)?.let(this::add)
+            WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.NITRATE, summary.targetNo3Min, summary.targetNo3Max, 0)?.let(this::add)
+            WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.PHOSPHATE, summary.targetPo4Min, summary.targetPo4Max, 1)?.let(this::add)
+            WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.POTASSIUM, summary.targetKMin, summary.targetKMax, 0)?.let(this::add)
         }
         if (targetBands.isNotEmpty()) {
             Text(
@@ -751,8 +1119,8 @@ fun SpeciesCareProfileSection(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        species.no3Demand?.let { CompactSpecTag("NO₃", it.displayName, demandLevelPalette(it)) }
-                        species.po4Demand?.let { CompactSpecTag("PO₄", it.displayName, demandLevelPalette(it)) }
+                        species.no3Demand?.let { CompactSpecTag(WaterChemistryLabels.NITRATE, it.displayName, demandLevelPalette(it)) }
+                        species.po4Demand?.let { CompactSpecTag(WaterChemistryLabels.PHOSPHATE, it.displayName, demandLevelPalette(it)) }
                         species.kDemand?.let { CompactSpecTag("K", it.displayName, demandLevelPalette(it)) }
                         species.feDemand?.let { CompactSpecTag("Fe", it.displayName, demandLevelPalette(it)) }
                         species.traceDemand?.let { CompactSpecTag("Trace", it.displayName, demandLevelPalette(it)) }
@@ -760,9 +1128,9 @@ fun SpeciesCareProfileSection(
                 }
 
                 val targetBands = buildList {
-                    formatPpmBand("NO₃", species.targetNo3Min, species.targetNo3Max, 0)?.let(this::add)
-                    formatPpmBand("PO₄", species.targetPo4Min, species.targetPo4Max, 1)?.let(this::add)
-                    formatPpmBand("K", species.targetKMin, species.targetKMax, 0)?.let(this::add)
+                    WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.NITRATE, species.targetNo3Min, species.targetNo3Max, 0)?.let(this::add)
+                    WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.PHOSPHATE, species.targetPo4Min, species.targetPo4Max, 1)?.let(this::add)
+                    WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.POTASSIUM, species.targetKMin, species.targetKMax, 0)?.let(this::add)
                 }
                 if (targetBands.isNotEmpty()) {
                     Text(
@@ -814,7 +1182,7 @@ fun SpeciesCareProfileSection(
                         )
                     }
                     species.maxNitratePpm?.let {
-                        CompactSpecTag("Max NO₃", "≤${"%.0f".format(it)} ppm", statuses.neutral)
+                        CompactSpecTag("Max ${WaterChemistryLabels.NITRATE}", WaterChemistryLabels.maxNitrateCompact(it), statuses.neutral)
                     }
                 }
             }
@@ -875,10 +1243,4 @@ private fun CompactSpecTag(label: String, value: String, palette: StatusPalette)
             )
         }
     }
-}
-
-private fun formatPpmBand(label: String, min: Double?, max: Double?, decimals: Int): String? {
-    if (min == null || max == null) return null
-    val fmt = "%.${decimals}f"
-    return "$label ${fmt.format(min)}–${fmt.format(max)} ppm"
 }

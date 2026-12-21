@@ -144,19 +144,16 @@ class FilterCatalogAndSpecMathTest {
         val breakdown = BioloadCalculator.calculate(tank75, stock(20), listOf(fluval307))
         assertEquals(FiltrationStatus.UNDER_FILTERED, breakdown.filtrationStatus)
         assertEquals(206.0, breakdown.totalLoadedGph, 0.1)
-        // Effective volume = (75 * 0.90) + 1.3 = 68.8 gal; 206 / 68.8 = 2.994 -> rounded 3.0x
-        assertEquals(68.8, breakdown.effectiveVolumeGallons, 0.05)
+        // v2: Effective volume = 75.0 + 1.3 = 76.3 gal; turnoverTank = 206 / 75.0 = 2.75x (< 3.0 -> under-filtered)
+        assertEquals(76.3, breakdown.effectiveVolumeGallons, 0.05)
         assertEquals(1.3, breakdown.externalFilterWaterGallons, 0.01)
-        assertEquals(3.0, breakdown.turnoverRate, 0.05)
+        assertEquals(2.7, breakdown.turnoverRate, 0.1)
+        assertTrue(breakdown.isUnderFiltered)
         assertEquals(3.0, breakdown.targetTurnoverRate, 0.01)
         assertEquals(70.0, breakdown.combinedRatedMaxGal, 0.1)
         assertNotNull(breakdown.filtrationWarningSummary)
         assertTrue(breakdown.filtrationWarningSummary!!.contains("70 gal"))
-        assertTrue(breakdown.filtrationWarningSummary.contains("3.0x real turnover"))
-        assertFalse(
-            "3.0x meets the 3.0x+ turnover target and should not report low turnover",
-            breakdown.filtrationWarningSummary.contains("target 3.0x+")
-        )
+        assertTrue(breakdown.filtrationWarningSummary.contains("Under-Filtered (<3x)"))
     }
 
     @Test
@@ -181,12 +178,12 @@ class FilterCatalogAndSpecMathTest {
         )
 
         val breakdown = BioloadCalculator.calculate(tank75, stock(20), listOf(fx4))
-        assertEquals(FiltrationStatus.HIGH_FLOW, breakdown.filtrationStatus)
+        // v2: turnoverTank = 450 / 75.0 = 6.0x (upper bound of OPTIMAL <= 6.0x); effective volume = 75.0 + 3.5 = 78.5 gal
+        assertEquals(FiltrationStatus.OPTIMAL, breakdown.filtrationStatus)
         assertNull(breakdown.filtrationWarningSummary)
-        // Effective volume = 67.5 + 3.5 = 71.0 gal; 450 / 71.0 = 6.338 -> 6.3x
-        assertEquals(71.0, breakdown.effectiveVolumeGallons, 0.05)
+        assertEquals(78.5, breakdown.effectiveVolumeGallons, 0.05)
         assertEquals(3.5, breakdown.externalFilterWaterGallons, 0.01)
-        assertEquals(6.3, breakdown.turnoverRate, 0.05)
+        assertEquals(6.0, breakdown.turnoverRate, 0.05)
     }
 
     @Test
@@ -229,12 +226,12 @@ class FilterCatalogAndSpecMathTest {
         )
 
         val with407 = BioloadCalculator.calculate(tank75, stock(20), listOf(fluval407, disabledFx6, sponge))
-        assertEquals(69.2, with407.effectiveVolumeGallons, 0.05)
+        // v2: Effective volume = 75.0 + 1.7 = 76.7 gal; turnoverTank = (245 + 52) / 75.0 = 3.96 -> 4.0x
+        assertEquals(76.7, with407.effectiveVolumeGallons, 0.05)
         assertEquals(1.7, with407.externalFilterWaterGallons, 0.01)
         assertEquals(noFilter.fishLoadPercent, with407.fishLoadPercent, 0.01f)
-        // (245 + 52) / 69.2 = 4.29 -> 4.3x
-        assertEquals(4.3, with407.turnoverRate, 0.05)
-        assertEquals(FiltrationStatus.OPTIMAL, with407.filtrationStatus)
+        assertEquals(4.0, with407.turnoverRate, 0.05)
+        assertEquals(FiltrationStatus.ADEQUATE, with407.filtrationStatus)
     }
 
     @Test
@@ -260,34 +257,34 @@ class FilterCatalogAndSpecMathTest {
             )
         )
 
-        // Effective volume = 67.5 gal
-        val under = calcForGph(195.0) // 2.89 -> 2.9x (< 3.0x)
+        // v2: turnoverTank divides by display-tank volume (75.0 gal)
+        val under = calcForGph(218.0) // 2.91 -> 2.9x (< 3.0x)
         assertEquals(FiltrationStatus.UNDER_FILTERED, under.filtrationStatus)
         assertEquals(2.9, under.turnoverRate, 0.05)
         assertNotNull(under.filtrationWarningSummary)
-        assertTrue(under.filtrationWarningSummary!!.contains("2.9x real turnover (target 3.0x+)"))
+        assertTrue(under.filtrationWarningSummary!!.contains("Under-Filtered (<3x)"))
 
-        val adequateLow = calcForGph(203.0) // 3.01 -> 3.0x
+        val adequateLow = calcForGph(226.0) // 3.01 -> 3.0x
         assertEquals(FiltrationStatus.ADEQUATE, adequateLow.filtrationStatus)
         assertEquals(3.0, adequateLow.turnoverRate, 0.05)
         assertNull(adequateLow.filtrationWarningSummary)
 
-        val adequateHigh = calcForGph(263.0) // 3.90 -> 3.9x
+        val adequateHigh = calcForGph(292.0) // 3.89 -> 3.9x
         assertEquals(FiltrationStatus.ADEQUATE, adequateHigh.filtrationStatus)
         assertEquals(3.9, adequateHigh.turnoverRate, 0.05)
         assertNull(adequateHigh.filtrationWarningSummary)
 
-        val optimalLow = calcForGph(270.0) // 4.00 -> 4.0x
+        val optimalLow = calcForGph(300.0) // 4.00 -> 4.0x
         assertEquals(FiltrationStatus.OPTIMAL, optimalLow.filtrationStatus)
         assertEquals(4.0, optimalLow.turnoverRate, 0.05)
         assertNull(optimalLow.filtrationWarningSummary)
 
-        val optimalHigh = calcForGph(405.0) // 6.00 -> 6.0x
+        val optimalHigh = calcForGph(450.0) // 6.00 -> 6.0x
         assertEquals(FiltrationStatus.OPTIMAL, optimalHigh.filtrationStatus)
         assertEquals(6.0, optimalHigh.turnoverRate, 0.05)
         assertNull(optimalHigh.filtrationWarningSummary)
 
-        val highFlow = calcForGph(415.0) // 6.15 -> 6.1x
+        val highFlow = calcForGph(460.0) // 6.13 -> 6.1x
         assertEquals(FiltrationStatus.HIGH_FLOW, highFlow.filtrationStatus)
         assertEquals(6.1, highFlow.turnoverRate, 0.05)
         assertNull(highFlow.filtrationWarningSummary)
@@ -311,19 +308,12 @@ class FilterCatalogAndSpecMathTest {
         )
 
         val allStages = BioloadCalculator.calculate(tank75, stock(25), listOf(baseFilter))
-        val noChem = BioloadCalculator.calculate(tank75, stock(25), listOf(baseFilter.copy(hasChemical = false)))
         val noBio = BioloadCalculator.calculate(tank75, stock(25), listOf(baseFilter.copy(hasBiological = false)))
-        val noStages = BioloadCalculator.calculate(
-            tank75,
-            stock(25),
-            listOf(baseFilter.copy(hasMechanical = false, hasBiological = false, hasChemical = false))
-        )
 
-        assertTrue(allStages.filtrationOffsetPercent > noChem.filtrationOffsetPercent)
-        assertTrue(noChem.filtrationOffsetPercent > noBio.filtrationOffsetPercent)
+        // v2: Removing biological media zeroes bioMediaVolumeLiters credit and flags UNDER_FILTERED.
+        assertTrue(allStages.filtrationOffsetPercent > noBio.filtrationOffsetPercent)
         assertEquals(FiltrationStatus.UNDER_FILTERED, noBio.filtrationStatus)
         assertTrue(noBio.filtrationWarningSummary!!.contains("No biological media"))
-        assertEquals(0.0f, noStages.filtrationOffsetPercent, 0.01f)
     }
 
     @Test

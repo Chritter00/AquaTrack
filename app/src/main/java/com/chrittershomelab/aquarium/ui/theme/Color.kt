@@ -57,6 +57,16 @@ val StatusNeutralBg = Color(0xFF1D3741)
 val StatusNeutralAccent = Color(0xFF7EA3AE)
 val StatusNeutralText = Color(0xFFD5E6EC)
 
-// Segmented bioload bar accent for filtration offset (distinct from Optimal/Moderate status colors)
-val BioloadFilterOffset = Color(0xFF6C9EFF)
+// Shared bioload, plant offset, and filtration offset color tokens
+val BioloadOptimal = Color(0xFF2DD4BF)       // Teal: Net Bioload < 75%
+val BioloadCaution = Color(0xFFF59E0B)       // Amber: Net Bioload 75% to < 95%
+val BioloadHigh = Color(0xFFF5690B)          // Deep Orange: Net Bioload 95% to <= 100%, or > 100% acknowledged
+val BioloadDanger = Color(0xFFDC2626)        // Red: Net Bioload > 100%, unacknowledged warning
+val BioloadPlantOffset = Color(0xFF5CA904)   // Green: Plant Offset
+val BioloadFilterOffset = Color(0xFF38BDF8)  // Sky Blue: Filtration Offset
+
+val BioloadHighBg = Color(0xFF4A2107)
+val BioloadHighText = Color(0xFFFFDFC7)
+val BioloadDangerBg = Color(0xFF4A1215)
+val BioloadDangerText = Color(0xFFFFD6D6)
 

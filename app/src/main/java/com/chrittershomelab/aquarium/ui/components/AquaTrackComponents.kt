@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +42,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,61 +73,75 @@ import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
+import com.chrittershomelab.aquarium.domain.BioloadColorTier
+import com.chrittershomelab.aquarium.domain.BioloadVisualState
 import com.chrittershomelab.aquarium.domain.OverstockingCoverageResult
-import com.chrittershomelab.aquarium.domain.OverstockingCoverageState
 import com.chrittershomelab.aquarium.domain.model.BioloadBreakdown
-import com.chrittershomelab.aquarium.domain.model.BioloadStatus
 import com.chrittershomelab.aquarium.domain.model.FiltrationStatus
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.domain.model.TankSizePreset
+import com.chrittershomelab.aquarium.domain.resolveBioloadBannerVisibility
+import com.chrittershomelab.aquarium.domain.resolveBioloadVisualState
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
+import com.chrittershomelab.aquarium.ui.theme.BioloadDangerBg
+import com.chrittershomelab.aquarium.ui.theme.BioloadDangerText
 import com.chrittershomelab.aquarium.ui.theme.BioloadFilterOffset
+import com.chrittershomelab.aquarium.ui.theme.BioloadHighBg
+import com.chrittershomelab.aquarium.ui.theme.BioloadHighText
+import com.chrittershomelab.aquarium.ui.theme.BioloadPlantOffset
 import com.chrittershomelab.aquarium.ui.theme.StatusPalette
 import com.chrittershomelab.aquarium.ui.viewmodel.WaterHealthStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 const val EXPERIENCED_KEEPER_LABEL = "I'm an experienced fish keeper"
 const val EXPERIENCED_KEEPER_CONFIRM_TEXT =
     "I understand the risks of overstocking (accelerated nitrate buildup, lower oxygen margin, and tighter maintenance requirements)."
 
+/**
+ * Maps a resolved [BioloadVisualState] to a Compose [StatusPalette] without duplicating
+ * thresholds or hex colors. Both Home and Bioload consume this identically.
+ */
 @Composable
-fun bioloadStatusPalette(
-    status: BioloadStatus,
-    isExperiencedKeeper: Boolean = false,
-    overstockingCoverage: OverstockingCoverageResult? = null
-): StatusPalette {
+fun bioloadVisualStatePalette(visualState: BioloadVisualState): StatusPalette {
     val statuses = AquaTrackThemeTokens.statusColors
-    return when (status) {
-        BioloadStatus.UNSTOCKED -> statuses.neutral
-        BioloadStatus.OPTIMAL -> statuses.optimal
-        BioloadStatus.MODERATE -> statuses.moderate
-        BioloadStatus.ELEVATED -> statuses.caution
-        BioloadStatus.OVERSTOCKED -> {
-            if (isExperiencedKeeper) {
-                if (overstockingCoverage?.needsAttention == true) {
-                    statuses.caution
-                } else {
-                    statuses.moderate
-                }
-            } else {
-                statuses.danger
-            }
-        }
+    if (visualState.statusLabel == "Unstocked") {
+        return statuses.neutral
+    }
+    val accent = Color(visualState.accentArgb)
+    return when (visualState.colorTier) {
+        BioloadColorTier.DANGER -> StatusPalette(
+            container = BioloadDangerBg,
+            accent = accent,
+            content = BioloadDangerText
+        )
+        BioloadColorTier.HIGH -> StatusPalette(
+            container = BioloadHighBg,
+            accent = accent,
+            content = BioloadHighText
+        )
+        BioloadColorTier.CAUTION -> statuses.caution.copy(accent = accent)
+        BioloadColorTier.OPTIMAL -> statuses.optimal.copy(accent = accent)
     }
 }
 
-fun bioloadStatusBadgeText(
-    breakdown: BioloadBreakdown,
-    isExperiencedKeeper: Boolean
-): String {
-    return if (breakdown.status == BioloadStatus.OVERSTOCKED && isExperiencedKeeper) {
-        OverstockingCoverageResult.MANAGED_BADGE_LABEL
-    } else {
-        breakdown.statusLabel
-    }
-}
+/**
+ * Convenience wrapper so callers passing raw [BioloadBreakdown] always go through
+ * [resolveBioloadVisualState].
+ */
+fun BioloadBreakdown.toVisualState(isExperiencedAcknowledged: Boolean): BioloadVisualState =
+    resolveBioloadVisualState(
+        netPct = effectiveNitrogenLoadPct,
+        grossPct = grossStockingPct,
+        effectiveReductionPct = effectiveReductionPct,
+        isExperiencedAcknowledged = isExperiencedAcknowledged,
+        plantBarWidthPct = plantBarWidthPct,
+        filterBarWidthPct = filterBarWidthPct,
+        trackMaxPct = trackMaxPct,
+        walstadBalanceStatus = walstadBalanceStatus
+    )
 
 @Composable
 fun filtrationStatusPalette(status: FiltrationStatus): StatusPalette {
@@ -345,33 +360,45 @@ fun TankSelectorBar(
 @Composable
 fun BioloadSegmentedBar(
     breakdown: BioloadBreakdown,
+    visualState: BioloadVisualState,
     modifier: Modifier = Modifier,
     hasCo2: Boolean = false,
     height: Dp = 12.dp
 ) {
-    val palette = bioloadStatusPalette(breakdown.status)
+    val palette = bioloadVisualStatePalette(visualState)
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val plantColor = MaterialTheme.colorScheme.tertiary
+    val plantColor = BioloadPlantOffset
     val filterColor = BioloadFilterOffset
-    val tickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+    val tickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    val overCapDividerColor = Color.White
 
-    val grossLoad = breakdown.fishLoadPercent.coerceAtLeast(0f)
-    val netLoad = breakdown.netBioloadPercent.coerceAtLeast(0f)
-    val plantOffset = breakdown.plantOffsetPercent.coerceAtLeast(0f)
-    val filterOffset = breakdown.filtrationOffsetPercent.coerceAtLeast(0f)
-    val stackedTotal = netLoad + plantOffset + filterOffset
-    val maxScale = maxOf(100f, grossLoad, stackedTotal)
+    val segments = visualState.barSegments
+    val isOverCap = segments.isOverCap
+    val capFraction = segments.capMarkerFraction
+    val netLoad = breakdown.effectiveNitrogenLoadPct.coerceAtLeast(0.0)
+    val plantOffset = breakdown.plantOffsetPercent.toDouble().coerceAtLeast(0.0)
+    val filterOffset = breakdown.filtrationOffsetPercent.toDouble().coerceAtLeast(0.0)
+    val combinedOffset = breakdown.effectiveReductionPct.coerceAtLeast(0.0)
+
+    val netLabel = "%.1f".format(Locale.US, netLoad)
+    val plantLabel = "%.1f".format(Locale.US, plantOffset)
+    val filterLabel = "%.1f".format(Locale.US, filterOffset)
+    val combinedLabel = "%.1f".format(Locale.US, combinedOffset)
+    val trackMaxLabel = "${segments.trackMaxPct.roundToInt()}%"
 
     val description = buildString {
-        append("Bioload breakdown: ${breakdown.netBioloadPercent}% net load")
-        append(" from ${breakdown.fishLoadPercent}% fish and invert load")
-        if (plantOffset > 0f) {
-            append(", minus ${breakdown.plantOffsetPercent}% plant offset")
+        append("Bioload bar scaled 0 to $trackMaxLabel: $netLabel% net bioload")
+        if (plantOffset > 0.0) {
+            append(", $plantLabel% plant offset")
             if (hasCo2) append(" with CO2")
         }
-        if (filterOffset > 0f) {
-            append(", minus ${breakdown.filtrationOffsetPercent}% filtration offset")
+        if (filterOffset > 0.0) {
+            append(", $filterLabel% filtration offset")
         }
+        if (combinedOffset > 0.0) {
+            append(", $combinedLabel% combined offset")
+        }
+        if (isOverCap) append(", scale exceeds 100% baseline")
     }
 
     Column(
@@ -391,97 +418,172 @@ fun BioloadSegmentedBar(
 
             drawRect(color = trackColor, size = size)
 
-            if (stackedTotal > 0f) {
-                val netWidth = (netLoad / maxScale) * w
-                val plantWidth = (plantOffset / maxScale) * w
-                val filterWidth = (filterOffset / maxScale) * w
+            var cursorX = 0f
 
-                var cursorX = 0f
+            // 1. Solid Net fill: 0f -> effectiveNitrogenLoadPct / trackMaxPct in accentColor
+            val netWidth = (segments.netFraction * w).coerceIn(0f, w)
+            if (netWidth > 0f) {
+                drawRect(
+                    color = palette.accent,
+                    topLeft = Offset(cursorX, 0f),
+                    size = Size(netWidth, h)
+                )
+                cursorX += netWidth
+            }
 
-                // Net active bioload (solid status accent)
-                if (netWidth > 0f) {
-                    drawRect(
-                        color = palette.accent,
-                        topLeft = Offset(cursorX, 0f),
-                        size = Size(netWidth, h)
+            // 2. Hatched Plant segment: #5CA904 starting right where Net ends
+            val plantWidth = (segments.plantFraction * w).coerceIn(0f, (w - cursorX).coerceAtLeast(0f))
+            if (plantWidth > 0f && cursorX < w) {
+                val addGap = cursorX > 0f && plantWidth > gapPx
+                val drawStart = if (addGap) (cursorX + gapPx).coerceAtMost(w) else cursorX
+                val drawW = (plantWidth - if (addGap) gapPx else 0f).coerceAtLeast(0f)
+                val endX = (drawStart + drawW).coerceAtMost(w)
+                val segW = (endX - drawStart).coerceAtLeast(0f)
+                if (segW > 0f) {
+                    drawHatchedSegment(
+                        startX = drawStart,
+                        width = segW,
+                        height = h,
+                        baseColor = plantColor.copy(alpha = 0.38f),
+                        stripeColor = plantColor.copy(alpha = 0.90f)
                     )
-                    cursorX += netWidth
                 }
+                cursorX = endX
+            }
 
-                // Plant offset (hatched kelp green)
-                if (plantWidth > 0f) {
-                    if (cursorX > 0f && plantWidth > gapPx) {
-                        cursorX += gapPx
-                    }
-                    val drawW = (plantWidth - if (cursorX > netWidth) gapPx else 0f).coerceAtLeast(1.5.dp.toPx())
-                    val endX = (cursorX + drawW).coerceAtMost(w)
-                    val segW = (endX - cursorX).coerceAtLeast(0f)
-                    if (segW > 0f) {
-                        drawHatchedSegment(
-                            startX = cursorX,
-                            width = segW,
-                            height = h,
-                            baseColor = plantColor.copy(alpha = 0.38f),
-                            stripeColor = plantColor.copy(alpha = 0.90f)
-                        )
-                    }
-                    cursorX = endX
-                }
-
-                // Filter offset (hatched pelagic blue)
-                if (filterWidth > 0f) {
-                    val addGap = cursorX > 0f && filterWidth > gapPx
-                    if (addGap) {
-                        cursorX += gapPx
-                    }
-                    val drawW = (filterWidth - if (addGap) gapPx else 0f).coerceAtLeast(1.5.dp.toPx())
-                    val endX = (cursorX + drawW).coerceAtMost(w)
-                    val segW = (endX - cursorX).coerceAtLeast(0f)
-                    if (segW > 0f) {
-                        drawHatchedSegment(
-                            startX = cursorX,
-                            width = segW,
-                            height = h,
-                            baseColor = filterColor.copy(alpha = 0.38f),
-                            stripeColor = filterColor.copy(alpha = 0.92f)
-                        )
-                    }
+            // 3. Hatched Filter segment: #38BDF8 starting right where Plant ends
+            val filterWidth = (segments.filterFraction * w).coerceIn(0f, (w - cursorX).coerceAtLeast(0f))
+            if (filterWidth > 0f && cursorX < w) {
+                val addGap = cursorX > 0f && filterWidth > gapPx
+                val drawStart = if (addGap) (cursorX + gapPx).coerceAtMost(w) else cursorX
+                val drawW = (filterWidth - if (addGap) gapPx else 0f).coerceAtLeast(0f)
+                val endX = (drawStart + drawW).coerceAtMost(w)
+                val segW = (endX - drawStart).coerceAtLeast(0f)
+                if (segW > 0f) {
+                    drawHatchedSegment(
+                        startX = drawStart,
+                        width = segW,
+                        height = h,
+                        baseColor = filterColor.copy(alpha = 0.38f),
+                        stripeColor = filterColor.copy(alpha = 0.92f)
+                    )
                 }
             }
 
-            // 100% tank capacity boundary marker when gross load exceeds 100%
-            if (maxScale > 100f) {
-                val capX = ((100f / maxScale) * w).coerceIn(1f, w - 1f)
-                drawLine(
-                    color = tickColor,
-                    start = Offset(capX, 0f),
-                    end = Offset(capX, h),
-                    strokeWidth = 2.dp.toPx()
+            // White vertical 100% tick marker overlaid so net > 100% visibly crosses past it.
+            val tickStroke = 2.dp.toPx()
+            val tickX = if (isOverCap) {
+                (capFraction * w).coerceIn(tickStroke / 2f, w - tickStroke / 2f)
+            } else {
+                w - tickStroke / 2f
+            }
+            drawLine(
+                color = if (isOverCap) overCapDividerColor else tickColor,
+                start = Offset(tickX, 0f),
+                end = Offset(tickX, h),
+                strokeWidth = tickStroke
+            )
+        }
+
+        // Scale anchor labels aligned to 10%-rounded trackMaxPct from BioloadMathEngine.
+        if (isOverCap) {
+            Layout(
+                modifier = Modifier.fillMaxWidth(),
+                content = {
+                    Text(
+                        text = "0%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
+                    Text(
+                        text = "100%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                    )
+                    Text(
+                        text = trackMaxLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
+                }
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val zeroP = measurables[0].measure(loose)
+                val capP = measurables[1].measure(loose)
+                val maxP = measurables[2].measure(loose)
+                val width = constraints.maxWidth
+                val heightPx = maxOf(zeroP.height, capP.height, maxP.height)
+                val minGapPx = 6.dp.roundToPx()
+                val maxX = (width - maxP.width).coerceAtLeast(0)
+                val minCapX = zeroP.width + minGapPx
+                val maxCapX = maxX - minGapPx - capP.width
+
+                layout(width, heightPx) {
+                    zeroP.placeRelative(0, (heightPx - zeroP.height) / 2)
+                    maxP.placeRelative(maxX, (heightPx - maxP.height) / 2)
+                    if (maxCapX >= minCapX) {
+                        val idealCapX = (capFraction * width).roundToInt() - capP.width / 2
+                        val capX = idealCapX.coerceIn(minCapX, maxCapX)
+                        capP.placeRelative(capX, (heightPx - capP.height) / 2)
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "0%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                )
+                Text(
+                    text = "100%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                 )
             }
         }
 
-        // Compact visual legend so each segment is readable at a glance
-        Row(
+        // Consistent Net • Plant • Filter • Combined legend below the bar
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            BioloadLegendSwatch(color = palette.accent, label = "Net ${breakdown.netBioloadPercent}%")
+            BioloadLegendSwatch(color = palette.accent, label = "Net $netLabel%")
+            Text(
+                text = "•",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            )
             BioloadLegendSwatch(
                 color = plantColor,
-                label = "Plant -${breakdown.plantOffsetPercent}%${if (hasCo2) " CO₂" else ""}"
+                label = "Plant -$plantLabel%${if (hasCo2) " CO₂" else ""}"
+            )
+            Text(
+                text = "•",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
             )
             BioloadLegendSwatch(
                 color = filterColor,
-                label = "Filter -${breakdown.filtrationOffsetPercent}%"
+                label = "Filter -$filterLabel%"
             )
-            if (maxScale > 100f) {
-                Spacer(Modifier.weight(1f))
+            if (combinedOffset > 0.0) {
                 Text(
-                    text = "| 100% cap",
+                    text = "•",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                )
+                Text(
+                    text = "Combined -$combinedLabel%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }
@@ -790,98 +892,90 @@ fun ExperiencedKeeperConfirmDialog(
 
 @Composable
 fun OverstockingCoverageBanner(
-    coverage: OverstockingCoverageResult,
+    visualState: BioloadVisualState,
+    coverage: OverstockingCoverageResult?,
     isExperiencedKeeper: Boolean,
-    showOverrideButton: Boolean,
-    onRequestEnableExperiencedKeeper: () -> Unit,
-    onDismissOverrideButton: () -> Unit,
+    waterChangeBannerDismissedForTier: String?,
+    onDismissWaterChangeTip: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (!coverage.isOverstocked) return
-    val statuses = AquaTrackThemeTokens.statusColors
-
-    val bannerPalette = when {
-        !isExperiencedKeeper -> statuses.danger
-        coverage.state == OverstockingCoverageState.COVERED -> statuses.moderate
-        else -> statuses.caution
+    val tierKey = coverage?.tierKey
+    val isTipDismissed = tierKey != null && waterChangeBannerDismissedForTier == tierKey
+    val message = when {
+        coverage == null -> null
+        isExperiencedKeeper -> coverage.managedAdvisoryMessage
+        else -> coverage.standardRecommendationMessage
     }
+
+    val visibility = resolveBioloadBannerVisibility(
+        visualState = visualState,
+        hasTipMessage = message != null,
+        isTipDismissed = isTipDismissed
+    )
+    if (!visibility.showBanner || message == null) return
+
+    val accent = Color(visualState.accentArgb)
+    val bannerContainer: Color
+    val bannerContent: Color
     val icon = when {
-        !isExperiencedKeeper -> Icons.Rounded.WarningAmber
-        coverage.state == OverstockingCoverageState.COVERED -> Icons.Rounded.CheckCircle
-        coverage.state == OverstockingCoverageState.NITRATE_ELEVATED -> Icons.Rounded.WarningAmber
+        visualState.isNetOverloaded && !isExperiencedKeeper -> Icons.Rounded.WarningAmber
         else -> Icons.Rounded.Info
     }
-    val message = if (isExperiencedKeeper) {
-        coverage.managedAdvisoryMessage
-    } else {
-        coverage.standardRecommendationMessage
-    } ?: return
+
+    when {
+        visualState.isNetOverloaded && !isExperiencedKeeper -> {
+            bannerContainer = BioloadDangerBg.copy(alpha = 0.72f)
+            bannerContent = BioloadDangerText
+        }
+        visualState.isNetOverloaded && isExperiencedKeeper -> {
+            bannerContainer = BioloadHighBg.copy(alpha = 0.72f)
+            bannerContent = BioloadHighText
+        }
+        else -> {
+            // Physical density > 100% with net <= 100%: subtle dynamic-color advisory tint (never critical red)
+            bannerContainer = accent.copy(alpha = 0.12f)
+            bannerContent = MaterialTheme.colorScheme.onSurface
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
-        color = bannerPalette.container.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, bannerPalette.accent.copy(alpha = 0.5f))
+        color = bannerContainer,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
     ) {
-        Column(
+        // Optional water-change tip text; X only hides the tip text for the current tier
+        // and never affects the Settings "I'm an experienced fish keeper" preference.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = bannerContent,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = { onDismissWaterChangeTip(tierKey) },
+                modifier = Modifier.size(26.dp)
             ) {
                 Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = bannerPalette.accent,
-                    modifier = Modifier.size(16.dp)
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss water change tip",
+                    tint = bannerContent.copy(alpha = 0.78f),
+                    modifier = Modifier.size(15.dp)
                 )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = bannerPalette.content
-                )
-            }
-
-            if (!isExperiencedKeeper && showOverrideButton) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = onRequestEnableExperiencedKeeper,
-                        border = BorderStroke(1.dp, bannerPalette.accent.copy(alpha = 0.65f)),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 10.dp,
-                            vertical = 4.dp
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = EXPERIENCED_KEEPER_LABEL,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = bannerPalette.content,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(
-                        onClick = onDismissOverrideButton,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss experienced keeper button",
-                            tint = bannerPalette.content.copy(alpha = 0.8f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
             }
         }
     }
