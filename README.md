@@ -1,4 +1,7 @@
-# AquaTrack 🐠
+<h1>
+  <img src="docs/assets/app_icon.png" alt="AquaTrack icon" width="48" height="48" align="absmiddle" />
+  AquaTrack 🐠
+</h1>
 
 An ad-free, subscription-free Android aquarium stocking, bioload, and maintenance tracker built with **Kotlin** and **Jetpack Compose** (`com.chrittershomelab.aquarium`).
 
