@@ -11,8 +11,8 @@ AquaTrack helps fish keepers plan tank setups, track inhabitants and plants sepa
 
 | Tank Type | Status |
 | :--- | :--- |
-| **Freshwater & Planted** | Nearly complete — core stocking, bioload math, offline species catalog, filtration checks, and maintenance reminders are functional. |
-| **Marine & Brackish** | Needs significant work — salinity/parameter handling, marine species workflows, and dedicated filtration/bioload rules are still in early planning and need a lot of work. |
+| **Freshwater & Planted** | Core stocking, v2 bioload/offset math, Walstad support, water-log editing, offline species catalog, filtration checks, and maintenance reminders are functional. |
+| **Marine & Brackish** | Early planning — salinity/parameter handling, marine species workflows, and dedicated filtration/bioload rules still need significant work. |
 
 *(Looking for experienced marine/saltwater hobbyists to help test and guide marine features as development ramps up.)*
 
@@ -20,15 +20,16 @@ AquaTrack helps fish keepers plan tank setups, track inhabitants and plants sepa
 
 - **Offline Species Catalog:** Bundled 18,606-species FishBase freshwater dataset (built via DuckDB) so common and niche species load instantly offline, with support for species renaming.
 - **Resident Organization:** Separate tracking for fish, plants, and invertebrates within each tank, paired with auto-fetched species photos.
-- **Bioload & Filtration Math:** Calculates stocking load using tank size, species mass/surface-area bioload offset by live plants, canister-volume math, and under-filtration warnings (flagged when turnover is `< 3x`).
-- **Maintenance & Reminders:** Time-of-day maintenance reminders with calendar sync, overstocking water-change overrides, and GH/KH tracking in ppm.
-- **Ad-Free & Privacy-First:** No ads, no subscriptions, no required accounts—just direct APK installs and local persistence.
+- **Bioload, Filtration & Walstad Math (v2):** Computes gross stocking load alongside multiplicative/capped filtration and plant offsets, chemical media bonuses, geometric tank-profile checks, Walstad method support, and under-filtration warnings.
+- **Water Logs & Chemistry Evaluation:** Add and edit water tests in a bottom-sheet form, track trends and swings, view card status summaries, and read beginner-friendly labels (e.g., Ammonia (NH₃), Nitrate (NO₃)) with GH/KH in ppm.
+- **Maintenance & Reminders:** Time-of-day maintenance reminders with calendar sync and per-tank overstocking/water-change banner controls.
+- **Ad-Free & Privacy-First:** No ads, no subscriptions, no required accounts—just direct APK installs and local persistence (Room DB v12 with migrations).
 
 ## 🛠 Tech Stack
 
 - **Platform:** Android (Native)
 - **Language & UI:** Kotlin, Jetpack Compose
-- **Data:** Offline FishBase freshwater catalog (DuckDB-processed)
+- **Persistence & Data:** Room (v12), offline FishBase freshwater catalog (DuckDB-processed)
 
 ## 📦 Installation
 
