@@ -1,0 +1,667 @@
+package com.chrittershomelab.aquarium.data.repository
+
+import android.database.sqlite.SQLiteConstraintException
+import androidx.room.withTransaction
+import com.chrittershomelab.aquarium.data.local.AppPreferences
+import com.chrittershomelab.aquarium.data.local.AquaTrackDatabase
+import com.chrittershomelab.aquarium.data.local.StarterCatalogSeed
+import com.chrittershomelab.aquarium.data.local.dao.ReminderCompletionResult
+import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
+import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
+import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
+import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
+import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
+import com.chrittershomelab.aquarium.domain.model.FilterType
+import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.domain.model.SizeStage
+import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
+import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
+import com.chrittershomelab.aquarium.reminders.ReminderScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URI
+import java.util.concurrent.TimeUnit
+
+class AquaTrackRepository(
+    private val database: AquaTrackDatabase,
+    private val reminderScheduler: ReminderScheduler,
+    private val preferences: AppPreferences? = null,
+    private val plantCareCatalogRepository: PlantCareCatalogRepository? = null,
+    private val calendarSyncManager: CalendarSyncManager? = null
+) {
+    private val tankDao = database.tankDao()
+    private val filtrationDao = database.tankFiltrationDao()
+    private val speciesDao = database.speciesDao()
+    private val stockDao = database.tankStockDao()
+    private val waterLogDao = database.waterLogDao()
+    private val reminderDao = database.maintenanceReminderDao()
+
+    suspend fun ensureSeededAndScheduled() {
+        val existingTanks = tankDao.count()
+        if (existingTanks > 0) {
+            preferences?.setInitialSampleTankSeeded(true)
+        }
+        val allowSampleSeed = preferences?.isInitialSampleTankSeeded() != true
+        val plantProfiles = runCatching {
+            plantCareCatalogRepository?.loadByScientificName().orEmpty()
+        }.getOrDefault(emptyMap())
+        StarterCatalogSeed.ensureSeeded(
+            database = database,
+            seedSampleTankIfEmpty = allowSampleSeed,
+            plantProfilesBySci = plantProfiles
+        )
+        if (tankDao.count() > 0) {
+            preferences?.setInitialSampleTankSeeded(true)
+        }
+        val enabled = reminderDao.getEnabledReminders()
+        reminderScheduler.syncAll(enabled)
+    }
+
+    // Tanks
+    fun observeAllTanks(): Flow<List<TankEntity>> = tankDao.observeAllTanks()
+
+    fun observeTank(tankId: Long): Flow<TankEntity?> = tankDao.observeTank(tankId)
+
+    suspend fun getAllTanks(): List<TankEntity> = tankDao.getAllTanks()
+
+    suspend fun saveTank(tank: TankEntity): Long {
+        preferences?.setInitialSampleTankSeeded(true)
+        return if (tank.id == 0L) {
+            tankDao.insert(tank)
+        } else {
+            tankDao.update(tank)
+            tank.id
+        }
+    }
+
+    suspend fun saveTankWithFiltrations(
+        tank: TankEntity,
+        filtrations: List<TankFiltrationEntity>
+    ): Long {
+        val savedTankId = saveTank(tank)
+        filtrationDao.replaceForTank(savedTankId, filtrations)
+        return savedTankId
+    }
+
+    suspend fun deleteTank(tank: TankEntity) {
+        val tankReminders = reminderDao.observeRemindersForTank(tank.id).first()
+        tankReminders.forEach { reminderScheduler.cancelReminder(it.id) }
+        tankDao.delete(tank)
+    }
+
+    // Filtration
+    fun observeFiltrationsForTank(tankId: Long): Flow<List<TankFiltrationEntity>> =
+        filtrationDao.observeFiltrationsForTank(tankId)
+
+    suspend fun getFiltrationsForTank(tankId: Long): List<TankFiltrationEntity> =
+        filtrationDao.getFiltrationsForTank(tankId)
+
+    suspend fun addFiltration(
+        tankId: Long,
+        filterType: FilterType,
+        mediaRating: FilterMediaRating = FilterMediaRating.STANDARD,
+        label: String = "",
+        enabled: Boolean = true,
+        catalogId: String? = null,
+        loadedGph: Double? = null,
+        emptyGph: Double? = null,
+        maxGal: Double? = null,
+        bioScore: Double? = null,
+        mediaBaskets: Int = 1,
+        wattage: Double? = null,
+        hasMechanical: Boolean = true,
+        hasBiological: Boolean = true,
+        hasChemical: Boolean = false,
+        externalWaterVolumeGal: Double = 0.0
+    ): Long {
+        return filtrationDao.insert(
+            TankFiltrationEntity(
+                tankId = tankId,
+                filterType = filterType,
+                mediaRating = mediaRating,
+                label = label.trim(),
+                enabled = enabled,
+                catalogId = catalogId,
+                loadedGph = loadedGph,
+                emptyGph = emptyGph,
+                maxGal = maxGal,
+                bioScore = bioScore,
+                mediaBaskets = mediaBaskets,
+                wattage = wattage,
+                hasMechanical = hasMechanical,
+                hasBiological = hasBiological,
+                hasChemical = hasChemical,
+                externalWaterVolumeGal = externalWaterVolumeGal.coerceAtLeast(0.0)
+            )
+        )
+    }
+
+    suspend fun updateFiltration(filtration: TankFiltrationEntity) {
+        filtrationDao.update(filtration)
+    }
+
+    suspend fun deleteFiltration(filtrationId: Long) {
+        filtrationDao.deleteById(filtrationId)
+    }
+
+    suspend fun replaceFiltrationsForTank(tankId: Long, filtrations: List<TankFiltrationEntity>) {
+        filtrationDao.replaceForTank(tankId, filtrations)
+    }
+
+    // Species & Stock
+    fun observeAllSpecies(): Flow<List<SpeciesEntity>> = speciesDao.observeAllSpecies()
+
+    suspend fun getSpeciesById(speciesId: Long): SpeciesEntity? = speciesDao.getById(speciesId)
+
+    suspend fun addCustomSpecies(species: SpeciesEntity): Long {
+        val trimmedCommon = species.commonName.trim()
+        val trimmedScientific = species.scientificName.trim()
+        val existing = speciesDao.getByCommonAndScientificName(trimmedCommon, trimmedScientific)
+        return if (existing != null) {
+            speciesDao.update(
+                existing.copy(
+                    commonName = trimmedCommon,
+                    scientificName = trimmedScientific,
+                    category = species.category,
+                    adultSizeIn = species.adultSizeIn,
+                    baseBioloadScore = species.baseBioloadScore,
+                    filtrationOffsetScore = species.filtrationOffsetScore,
+                    growthRate = species.growthRate,
+                    tempMinF = species.tempMinF ?: existing.tempMinF,
+                    tempMaxF = species.tempMaxF ?: existing.tempMaxF,
+                    phMin = species.phMin ?: existing.phMin,
+                    phMax = species.phMax ?: existing.phMax,
+                    ghMin = species.ghMin ?: existing.ghMin,
+                    ghMax = species.ghMax ?: existing.ghMax,
+                    khMin = species.khMin ?: existing.khMin,
+                    khMax = species.khMax ?: existing.khMax
+                )
+            )
+            existing.id
+        } else {
+            speciesDao.insert(
+                species.copy(
+                    commonName = trimmedCommon,
+                    scientificName = trimmedScientific
+                )
+            )
+        }
+    }
+
+    suspend fun renameSpecies(id: Long, newName: String): Result<String> {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Common name cannot be blank."))
+        }
+        val current = speciesDao.getById(id)
+            ?: return Result.failure(IllegalStateException("Species entry no longer exists."))
+        if (trimmed == current.commonName) {
+            return Result.success(trimmed)
+        }
+        val duplicate = speciesDao.getByCommonAndScientificName(trimmed, current.scientificName)
+        if (duplicate != null && duplicate.id != id) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Another '${current.scientificName}' entry is already named '$trimmed'."
+                )
+            )
+        }
+        return try {
+            speciesDao.updateCommonName(id, trimmed)
+            Result.success(trimmed)
+        } catch (_: SQLiteConstraintException) {
+            Result.failure(
+                IllegalArgumentException(
+                    "Another '${current.scientificName}' entry is already named '$trimmed'."
+                )
+            )
+        }
+    }
+
+    suspend fun deleteSpeciesByIds(ids: List<Long>, photosDir: File? = null): Int {
+        val uniqueIds = ids.distinct()
+        if (uniqueIds.isEmpty()) return 0
+
+        val (toDelete, deletedCount, remainingSpecies) = database.withTransaction {
+            val fetched = uniqueIds.chunked(DELETE_CHUNK_SIZE).flatMap { speciesDao.getByIds(it) }
+            if (fetched.isEmpty()) {
+                return@withTransaction Triple(emptyList<SpeciesEntity>(), 0, emptyList<SpeciesEntity>())
+            }
+            val removed = uniqueIds.chunked(DELETE_CHUNK_SIZE).sumOf { speciesDao.deleteByIds(it) }
+            val remaining = if (photosDir != null) speciesDao.getAllSpecies() else emptyList()
+            Triple(fetched, removed, remaining)
+        }
+
+        if (deletedCount > 0 && photosDir != null) {
+            withContext(Dispatchers.IO) {
+                cleanupOrphanedSpeciesPhotos(
+                    deletedSpecies = toDelete,
+                    remainingSpecies = remainingSpecies,
+                    photosDir = photosDir
+                )
+            }
+        }
+        return deletedCount
+    }
+
+    fun observeAllStock(): Flow<List<TankStockEntity>> = stockDao.observeAllStock()
+
+    fun observeStockForTank(tankId: Long): Flow<List<TankStockWithSpecies>> =
+        stockDao.observeStockForTank(tankId)
+
+    suspend fun addSpeciesToTank(
+        tankId: Long,
+        speciesId: Long,
+        quantity: Int,
+        sizeStage: SizeStage
+    ) {
+        stockDao.addOrIncrementStock(
+            tankId = tankId,
+            speciesId = speciesId,
+            quantityDelta = quantity,
+            sizeStage = sizeStage
+        )
+    }
+
+    suspend fun updateStockQuantity(stock: TankStockEntity, newQuantity: Int) {
+        if (newQuantity <= 0) {
+            stockDao.delete(stock)
+        } else {
+            stockDao.update(stock.copy(quantity = newQuantity))
+        }
+    }
+
+    suspend fun removeStock(stockId: Long) {
+        stockDao.deleteById(stockId)
+    }
+
+    // Water Logs
+    fun observeWaterLogsForTank(tankId: Long): Flow<List<WaterLogEntity>> =
+        waterLogDao.observeLogsForTank(tankId)
+
+    fun observeLatestWaterLog(tankId: Long): Flow<WaterLogEntity?> =
+        waterLogDao.observeLatestLogForTank(tankId)
+
+    suspend fun addWaterLog(log: WaterLogEntity): Long = waterLogDao.insert(log)
+
+    suspend fun deleteWaterLog(log: WaterLogEntity) = waterLogDao.delete(log)
+
+    // Reminders & Completion Logs
+    fun observeRemindersForTank(tankId: Long): Flow<List<MaintenanceReminderEntity>> =
+        reminderDao.observeRemindersForTank(tankId)
+
+    fun observeAllReminders(): Flow<List<MaintenanceReminderEntity>> =
+        reminderDao.observeAllReminders()
+
+    fun observeMaintenanceLogsForTank(tankId: Long): Flow<List<MaintenanceLogEntity>> =
+        reminderDao.observeLogsForTank(tankId)
+
+    fun observeAllMaintenanceLogs(): Flow<List<MaintenanceLogEntity>> =
+        reminderDao.observeAllCompletionLogs()
+
+    suspend fun createOrUpdateReminder(
+        id: Long = 0L,
+        tankId: Long,
+        title: String,
+        type: ReminderType,
+        intervalDays: Int,
+        dueInDays: Int? = null,
+        reminderHour: Int = ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR,
+        reminderMinute: Int = ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE,
+        enabled: Boolean = true,
+        waterChangeMinPercent: Int? = null,
+        waterChangeMaxPercent: Int? = null,
+        adjustForNitrates: Boolean = false
+    ): Long {
+        val safeInterval = intervalDays.coerceAtLeast(1)
+        val safeHour = reminderHour.coerceIn(0, 23)
+        val safeMinute = reminderMinute.coerceIn(0, 59)
+        val existing = if (id > 0L) reminderDao.getById(id) else null
+        val nextDue = when {
+            dueInDays != null -> ReminderScheduleCalculator.computeNextDueMillis(
+                dueInDays = dueInDays,
+                reminderHour = safeHour,
+                reminderMinute = safeMinute
+            )
+            existing != null &&
+                existing.reminderHour == safeHour &&
+                existing.reminderMinute == safeMinute -> existing.nextDueMillis
+            existing != null -> ReminderScheduleCalculator.applyTimeToExistingDate(
+                existingDueMillis = existing.nextDueMillis,
+                reminderHour = safeHour,
+                reminderMinute = safeMinute
+            )
+            else -> ReminderScheduleCalculator.computeNextDueMillis(
+                dueInDays = safeInterval,
+                reminderHour = safeHour,
+                reminderMinute = safeMinute
+            )
+        }
+
+        val normalizedMin: Int?
+        val normalizedMax: Int?
+        val normalizedAdjust: Boolean
+        if (type == ReminderType.WATER_CHANGE) {
+            val rawMin = waterChangeMinPercent?.coerceIn(1, 100)
+            val rawMax = waterChangeMaxPercent?.coerceIn(1, 100)
+            when {
+                rawMin != null && rawMax != null -> {
+                    normalizedMin = minOf(rawMin, rawMax)
+                    normalizedMax = maxOf(rawMin, rawMax)
+                }
+                rawMin != null -> {
+                    normalizedMin = rawMin
+                    normalizedMax = rawMin
+                }
+                rawMax != null -> {
+                    normalizedMin = rawMax
+                    normalizedMax = rawMax
+                }
+                else -> {
+                    normalizedMin = null
+                    normalizedMax = null
+                }
+            }
+            normalizedAdjust = adjustForNitrates
+        } else {
+            normalizedMin = null
+            normalizedMax = null
+            normalizedAdjust = false
+        }
+
+        val entity = MaintenanceReminderEntity(
+            id = id,
+            tankId = tankId,
+            title = title.trim(),
+            type = type,
+            intervalDays = safeInterval,
+            nextDueMillis = nextDue,
+            enabled = enabled,
+            reminderHour = safeHour,
+            reminderMinute = safeMinute,
+            waterChangeMinPercent = normalizedMin,
+            waterChangeMaxPercent = normalizedMax,
+            adjustForNitrates = normalizedAdjust,
+            calendarEventId = existing?.calendarEventId
+        )
+        val savedId = if (id == 0L) {
+            reminderDao.insert(entity)
+        } else {
+            reminderDao.update(entity)
+            id
+        }
+        val saved = entity.copy(id = savedId)
+        reminderScheduler.clearNotification(saved.id)
+        reminderScheduler.scheduleReminder(saved)
+        syncReminderCalendarState(saved)
+        return saved.id
+    }
+
+    suspend fun toggleReminderEnabled(reminder: MaintenanceReminderEntity, enabled: Boolean) {
+        val updated = reminder.copy(enabled = enabled)
+        reminderDao.setEnabled(reminder.id, enabled)
+        reminderScheduler.scheduleReminder(updated)
+        syncReminderCalendarState(updated)
+    }
+
+    suspend fun deleteReminder(reminder: MaintenanceReminderEntity) {
+        if (reminder.calendarEventId != null) {
+            calendarSyncManager?.deleteEvent(reminder.calendarEventId)
+        }
+        reminderDao.delete(reminder)
+        reminderScheduler.cancelReminder(reminder.id)
+    }
+
+    suspend fun markReminderComplete(
+        reminderId: Long,
+        notes: String = "",
+        completedAtMillis: Long = System.currentTimeMillis()
+    ): MaintenanceReminderEntity? {
+        return markReminderCompleteWithUndo(
+            reminderId = reminderId,
+            notes = notes,
+            completedAtMillis = completedAtMillis
+        )?.updatedReminder
+    }
+
+    suspend fun markReminderCompleteWithUndo(
+        reminderId: Long,
+        notes: String = "",
+        completedAtMillis: Long = System.currentTimeMillis()
+    ): ReminderCompletionResult? {
+        val trimmedNotes = notes.trim()
+        val previousEventId = reminderDao.getById(reminderId)?.calendarEventId
+        val result = reminderDao.markCompletedAndAdvanceWithRecord(
+            reminderId = reminderId,
+            completedAtMillis = completedAtMillis,
+            notes = trimmedNotes
+        )
+        if (result != null) {
+            reminderScheduler.clearNotification(reminderId)
+            reminderScheduler.scheduleReminder(result.updatedReminder)
+
+            val syncManager = calendarSyncManager
+            if (syncManager != null) {
+                val tankName = tankDao.getTankById(result.updatedReminder.tankId)?.name.orEmpty()
+                if (previousEventId != null) {
+                    syncManager.markEventCompleted(
+                        eventId = previousEventId,
+                        title = result.updatedReminder.title,
+                        tankName = tankName,
+                        completedAtMillis = completedAtMillis,
+                        notes = trimmedNotes
+                    )
+                }
+                if (result.updatedReminder.enabled) {
+                    val nextEventId = syncManager.upsertEvent(
+                        reminder = result.updatedReminder.copy(calendarEventId = null),
+                        tankName = tankName,
+                        notes = buildCalendarNotes(result.updatedReminder),
+                        forceInsert = true
+                    )
+                    if (nextEventId != previousEventId) {
+                        reminderDao.updateCalendarEventId(result.updatedReminder.id, nextEventId)
+                    }
+                } else if (previousEventId != null) {
+                    reminderDao.updateCalendarEventId(result.updatedReminder.id, null)
+                }
+            }
+        }
+        return result
+    }
+
+    suspend fun snoozeReminder(
+        reminderId: Long,
+        durationMillis: Long = TimeUnit.DAYS.toMillis(1)
+    ): MaintenanceReminderEntity? {
+        val updated = reminderDao.snoozeReminderBy(reminderId, durationMillis)
+        if (updated != null) {
+            reminderScheduler.clearNotification(reminderId)
+            reminderScheduler.scheduleReminder(updated)
+            syncReminderCalendarState(updated)
+        }
+        return updated
+    }
+
+    suspend fun undoReminderCompletion(
+        reminderId: Long,
+        previousNextDueMillis: Long,
+        completionLogId: Long
+    ): MaintenanceReminderEntity? {
+        val currentEventId = reminderDao.getById(reminderId)?.calendarEventId
+        val reverted = reminderDao.undoCompletion(
+            reminderId = reminderId,
+            previousNextDueMillis = previousNextDueMillis,
+            completionLogId = completionLogId
+        )
+        if (reverted != null) {
+            reminderScheduler.scheduleReminder(reverted)
+            val syncManager = calendarSyncManager
+            if (syncManager != null) {
+                if (currentEventId != null) {
+                    syncManager.deleteEvent(currentEventId)
+                }
+                if (reverted.enabled) {
+                    val tankName = tankDao.getTankById(reverted.tankId)?.name.orEmpty()
+                    val newEventId = syncManager.upsertEvent(
+                        reminder = reverted.copy(calendarEventId = null),
+                        tankName = tankName,
+                        notes = buildCalendarNotes(reverted),
+                        forceInsert = true
+                    )
+                    reminderDao.updateCalendarEventId(reverted.id, newEventId)
+                } else if (currentEventId != null) {
+                    reminderDao.updateCalendarEventId(reverted.id, null)
+                }
+            }
+        }
+        return reverted
+    }
+
+    /**
+     * Ensures every enabled reminder is upserted into the currently selected calendar.
+     * When [replaceExistingEvents] is true (for example, after switching target calendars),
+     * previously synced events are deleted first and re-inserted into the new calendar.
+     */
+    suspend fun syncAllEnabledRemindersToCalendar(replaceExistingEvents: Boolean = false): Int {
+        val syncManager = calendarSyncManager ?: return 0
+        if (replaceExistingEvents) {
+            val allReminders = reminderDao.getAllReminders()
+            for (reminder in allReminders) {
+                if (reminder.calendarEventId != null) {
+                    syncManager.deleteEvent(reminder.calendarEventId)
+                    reminderDao.updateCalendarEventId(reminder.id, null)
+                }
+            }
+        }
+
+        val tankNamesById = tankDao.getAllTanks().associate { it.id to it.name }
+        val enabledReminders = reminderDao.getEnabledReminders()
+        var syncedCount = 0
+        for (reminder in enabledReminders) {
+            val effectiveReminder = if (replaceExistingEvents) {
+                reminder.copy(calendarEventId = null)
+            } else {
+                reminder
+            }
+            val eventId = syncManager.upsertEvent(
+                reminder = effectiveReminder,
+                tankName = tankNamesById[reminder.tankId].orEmpty(),
+                notes = buildCalendarNotes(effectiveReminder),
+                forceInsert = replaceExistingEvents
+            )
+            if (eventId != null) {
+                if (eventId != reminder.calendarEventId || replaceExistingEvents) {
+                    reminderDao.updateCalendarEventId(reminder.id, eventId)
+                }
+                syncedCount++
+            }
+        }
+        return syncedCount
+    }
+
+    private suspend fun syncReminderCalendarState(reminder: MaintenanceReminderEntity) {
+        val syncManager = calendarSyncManager ?: return
+        if (reminder.enabled) {
+            val tankName = tankDao.getTankById(reminder.tankId)?.name.orEmpty()
+            val eventId = syncManager.upsertEvent(
+                reminder = reminder,
+                tankName = tankName,
+                notes = buildCalendarNotes(reminder)
+            )
+            if (eventId != null && eventId != reminder.calendarEventId) {
+                reminderDao.updateCalendarEventId(reminder.id, eventId)
+            }
+        } else if (reminder.calendarEventId != null) {
+            syncManager.deleteEvent(reminder.calendarEventId)
+            reminderDao.updateCalendarEventId(reminder.id, null)
+        }
+    }
+
+    private fun buildCalendarNotes(reminder: MaintenanceReminderEntity): String {
+        val parts = mutableListOf("Repeats every ${reminder.intervalDays}d")
+        if (reminder.type == ReminderType.WATER_CHANGE) {
+            val rangeLabel = WaterChangeVolumeRange.resolve(reminder).format()
+            val adjustTag = if (reminder.adjustForNitrates) " (NO₃-scaled)" else ""
+            parts += "Target water change: $rangeLabel$adjustTag"
+        }
+        return parts.joinToString("\n")
+    }
+
+    companion object {
+        private const val DELETE_CHUNK_SIZE = 500
+
+        /**
+         * Deletes cached species photo files inside [photosDir] that belonged to [deletedSpecies]
+         * and are no longer referenced by any entry in [remainingSpecies].
+         */
+        internal fun cleanupOrphanedSpeciesPhotos(
+            deletedSpecies: List<SpeciesEntity>,
+            remainingSpecies: List<SpeciesEntity>,
+            photosDir: File
+        ): Int {
+            if (deletedSpecies.isEmpty() || !photosDir.isDirectory) return 0
+
+            val referencedFileNames = remainingSpecies
+                .mapNotNull { extractPhotoFileName(it.cachedImageUri) }
+                .toHashSet()
+
+            val candidateFileNames = linkedSetOf<String>()
+            val deletedPrefixes = deletedSpecies.map { "species_${it.id}_" }
+
+            for (species in deletedSpecies) {
+                val fileName = extractPhotoFileName(species.cachedImageUri)
+                if (fileName != null && fileName !in referencedFileNames) {
+                    candidateFileNames += fileName
+                }
+            }
+
+            photosDir.listFiles()?.forEach { file ->
+                if (
+                    file.isFile &&
+                    deletedPrefixes.any { file.name.startsWith(it) } &&
+                    file.name !in referencedFileNames
+                ) {
+                    candidateFileNames += file.name
+                }
+            }
+
+            var removedFiles = 0
+            val canonicalPhotosDir = runCatching { photosDir.canonicalFile }.getOrNull()
+            for (fileName in candidateFileNames) {
+                val file = File(photosDir, fileName)
+                val isInsidePhotosDir = canonicalPhotosDir == null ||
+                    runCatching { file.canonicalFile.parentFile == canonicalPhotosDir }.getOrDefault(false)
+                if (isInsidePhotosDir && file.exists() && file.isFile) {
+                    if (runCatching { file.delete() }.getOrDefault(false)) {
+                        removedFiles++
+                    }
+                }
+            }
+            return removedFiles
+        }
+
+        internal fun extractPhotoFileName(cachedImageUri: String?): String? {
+            if (cachedImageUri.isNullOrBlank()) return null
+            val rawPath = runCatching {
+                val parsed = URI(cachedImageUri)
+                when {
+                    parsed.scheme.equals("file", ignoreCase = true) -> parsed.path
+                    parsed.scheme == null -> cachedImageUri
+                    else -> parsed.path
+                }
+            }.getOrNull() ?: cachedImageUri
+            val normalized = rawPath.substringBefore('?').substringBefore('#')
+            val fileName = normalized.substringAfterLast('/').substringAfterLast('\\').trim()
+            return fileName.takeIf { it.isNotEmpty() && it != "." && it != ".." }
+        }
+    }
+}

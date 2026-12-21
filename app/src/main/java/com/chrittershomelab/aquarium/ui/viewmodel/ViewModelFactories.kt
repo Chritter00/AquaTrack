@@ -1,0 +1,78 @@
+package com.chrittershomelab.aquarium.ui.viewmodel
+
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.chrittershomelab.aquarium.AppContainer
+
+object AquaTrackViewModelFactories {
+
+    fun mainFactory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+        initializer {
+            MainViewModel(
+                appContext = container.appContext,
+                database = container.database,
+                repository = container.repository,
+                preferences = container.preferences,
+                backupManager = container.backupManager,
+                photoRepository = container.speciesPhotoRepository,
+                selectedTankIdFlow = container.selectedTankId,
+                hardnessUnitFlow = container.hardnessUnit,
+                isExperiencedKeeperFlow = container.isExperiencedKeeper
+            )
+        }
+    }
+
+    fun dashboardFactory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+        initializer {
+            DashboardViewModel(
+                repository = container.repository,
+                selectedTankIdFlow = container.selectedTankId,
+                isExperiencedKeeperFlow = container.isExperiencedKeeper
+            )
+        }
+    }
+
+    fun bioloadFactory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+        initializer {
+            BioloadViewModel(
+                repository = container.repository,
+                filterCatalogRepository = container.filterCatalogRepository,
+                selectedTankIdFlow = container.selectedTankId,
+                isExperiencedKeeperFlow = container.isExperiencedKeeper
+            )
+        }
+    }
+
+    fun speciesCatalogFactory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+        initializer {
+            SpeciesCatalogViewModel(
+                appContext = container.appContext,
+                repository = container.repository,
+                photoRepository = container.speciesPhotoRepository,
+                fishBaseRepository = container.fishBaseRepository,
+                plantRepository = container.plantRepository,
+                selectedTankIdFlow = container.selectedTankId,
+                plantCareCatalogRepository = container.plantCareCatalogRepository,
+                externalSpeciesImporter = container.externalSpeciesImporter
+            )
+        }
+    }
+
+    fun waterLogsFactory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+        initializer {
+            WaterLogsViewModel(container.repository, container.selectedTankId)
+        }
+    }
+
+    fun remindersFactory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+        initializer {
+            RemindersViewModel(
+                repository = container.repository,
+                selectedTankIdFlow = container.selectedTankId,
+                calendarSyncManager = container.calendarSyncManager,
+                preferences = container.preferences
+            )
+        }
+    }
+}

@@ -1,0 +1,321 @@
+package com.chrittershomelab.aquarium.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.chrittershomelab.aquarium.data.local.dao.MaintenanceReminderDao
+import com.chrittershomelab.aquarium.data.local.dao.SpeciesDao
+import com.chrittershomelab.aquarium.data.local.dao.TankDao
+import com.chrittershomelab.aquarium.data.local.dao.TankFiltrationDao
+import com.chrittershomelab.aquarium.data.local.dao.TankStockDao
+import com.chrittershomelab.aquarium.data.local.dao.WaterLogDao
+import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
+import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
+import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
+import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
+import java.time.ZoneId
+
+@Database(
+    entities = [
+        TankEntity::class,
+        TankFiltrationEntity::class,
+        SpeciesEntity::class,
+        TankStockEntity::class,
+        WaterLogEntity::class,
+        MaintenanceReminderEntity::class,
+        MaintenanceLogEntity::class
+    ],
+    version = 10,
+    exportSchema = true
+)
+@TypeConverters(AquaTrackConverters::class)
+abstract class AquaTrackDatabase : RoomDatabase() {
+    abstract fun tankDao(): TankDao
+    abstract fun tankFiltrationDao(): TankFiltrationDao
+    abstract fun speciesDao(): SpeciesDao
+    abstract fun tankStockDao(): TankStockDao
+    abstract fun waterLogDao(): WaterLogDao
+    abstract fun maintenanceReminderDao(): MaintenanceReminderDao
+
+    companion object {
+        const val DATABASE_NAME = "aquatrack.db"
+        const val SCHEMA_VERSION = 10
+
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS `index_species_scientificName`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_species_scientificName` ON `species` (`scientificName`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_species_commonName_scientificName` ON `species` (`commonName`, `scientificName`)"
+                )
+
+                // Normalize v1 starter rows whose common/variety names changed in v2 without
+                // disturbing row IDs, tank_stock foreign keys, or cached/verified photo metadata.
+                db.execSQL(
+                    """
+                    UPDATE species
+                    SET commonName = 'Panda Cory'
+                    WHERE commonName = 'Panda Corydoras'
+                      AND scientificName = 'Corydoras panda'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM species s2
+                        WHERE s2.commonName = 'Panda Cory' AND s2.scientificName = 'Corydoras panda'
+                      )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE species
+                    SET commonName = 'Betta'
+                    WHERE commonName = 'Siamese Fighting Fish (Betta)'
+                      AND scientificName = 'Betta splendens'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM species s2
+                        WHERE s2.commonName = 'Betta' AND s2.scientificName = 'Betta splendens'
+                      )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE species
+                    SET commonName = 'Otocinclus'
+                    WHERE commonName = 'Otocinclus Catfish'
+                      AND scientificName = 'Otocinclus vittatus'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM species s2
+                        WHERE s2.commonName = 'Otocinclus' AND s2.scientificName = 'Otocinclus vittatus'
+                      )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE species
+                    SET commonName = 'Nerite Snail'
+                    WHERE commonName = 'Zebra Nerite Snail'
+                      AND scientificName = 'Neritina natalensis'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM species s2
+                        WHERE s2.commonName = 'Nerite Snail' AND s2.scientificName = 'Neritina natalensis'
+                      )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE species
+                    SET scientificName = 'Anubias barteri var. nana'
+                    WHERE commonName = 'Anubias Nana'
+                      AND scientificName = 'Anubias barteri'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM species s2
+                        WHERE s2.commonName = 'Anubias Nana' AND s2.scientificName = 'Anubias barteri var. nana'
+                      )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tanks` ADD COLUMN `sizePreset` TEXT DEFAULT NULL")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `tank_filtrations` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `tankId` INTEGER NOT NULL,
+                        `filterType` TEXT NOT NULL,
+                        `mediaRating` TEXT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        FOREIGN KEY(`tankId`) REFERENCES `tanks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_tank_filtrations_tankId` ON `tank_filtrations` (`tankId`)"
+                )
+            }
+        }
+
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `water_logs` ADD COLUMN `ghDgh` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `water_logs` ADD COLUMN `khDkh` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `water_logs` ADD COLUMN `tdsPpm` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `water_logs` ADD COLUMN `phosphatePpm` REAL DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `catalogId` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `loadedGph` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `emptyGph` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `maxGal` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `bioScore` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `mediaBaskets` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `wattage` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `hasMechanical` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `hasBiological` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `tank_filtrations` ADD COLUMN `hasChemical` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `tempMinF` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `tempMaxF` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `phMin` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `phMax` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `ghMin` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `ghMax` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `khMin` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `khMax` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `tdsMin` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `tdsMax` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `maxNitratePpm` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `lightDemand` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `co2Required` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `feedingType` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `no3Demand` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `po4Demand` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `kDemand` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `feDemand` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `traceDemand` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `targetNo3Min` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `targetNo3Max` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `targetPo4Min` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `targetPo4Max` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `targetKMin` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `targetKMax` REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `isFloater` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `species` ADD COLUMN `isEpiphyte` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `reminderHour` INTEGER NOT NULL DEFAULT ${ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR}"
+                )
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `reminderMinute` INTEGER NOT NULL DEFAULT ${ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE}"
+                )
+                val zoneId = ZoneId.systemDefault()
+                db.query("SELECT `id`, `nextDueMillis` FROM `maintenance_reminders`").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        val nextDueMillis = cursor.getLong(1)
+                        val (hour, minute) = ReminderScheduleCalculator.extractLocalTime(
+                            epochMillis = nextDueMillis,
+                            zoneId = zoneId
+                        )
+                        db.execSQL(
+                            "UPDATE `maintenance_reminders` SET `reminderHour` = ?, `reminderMinute` = ? WHERE `id` = ?",
+                            arrayOf<Any>(hour, minute, id)
+                        )
+                    }
+                }
+            }
+        }
+
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `tank_filtrations` ADD COLUMN `externalWaterVolumeGal` REAL NOT NULL DEFAULT 0.0"
+                )
+                val backfills = mapOf(
+                    "fluval_107" to 0.7,
+                    "fluval_207" to 0.9,
+                    "fluval_307" to 1.3,
+                    "fluval_407" to 1.7,
+                    "fluval_fx2" to 2.0,
+                    "fluval_fx4" to 3.5,
+                    "fluval_fx6" to 5.0,
+                    "eheim_classic_150" to 0.4,
+                    "eheim_classic_250" to 0.7,
+                    "eheim_classic_350" to 0.9,
+                    "eheim_classic_600" to 1.2,
+                    "oase_biomaster_250" to 0.8,
+                    "oase_biomaster_350" to 1.1,
+                    "oase_biomaster_600" to 1.3,
+                    "oase_biomaster_850" to 1.5,
+                    "aquaclear_20" to 0.25,
+                    "aquaclear_30" to 0.25,
+                    "aquaclear_50" to 0.5,
+                    "aquaclear_70" to 0.75,
+                    "aquaclear_110" to 1.0,
+                    "seachem_tidal_35" to 0.25,
+                    "seachem_tidal_55" to 0.5,
+                    "seachem_tidal_75" to 0.85,
+                    "seachem_tidal_110" to 1.0,
+                    "generic_sump_20" to 10.0,
+                    "generic_sump_40" to 20.0
+                )
+                backfills.forEach { (catalogId, volumeGal) ->
+                    db.execSQL(
+                        "UPDATE `tank_filtrations` SET `externalWaterVolumeGal` = ? WHERE LOWER(`catalogId`) = ?",
+                        arrayOf<Any>(volumeGal, catalogId)
+                    )
+                }
+            }
+        }
+
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `waterChangeMinPercent` INTEGER DEFAULT NULL"
+                )
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `waterChangeMaxPercent` INTEGER DEFAULT NULL"
+                )
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `adjustForNitrates` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `calendarEventId` INTEGER DEFAULT NULL"
+                )
+            }
+        }
+
+        @Volatile
+        private var instance: AquaTrackDatabase? = null
+
+        fun getInstance(context: Context): AquaTrackDatabase {
+            return instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    AquaTrackDatabase::class.java,
+                    DATABASE_NAME
+                )
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
+                    )
+                    .build()
+                    .also { instance = it }
+            }
+        }
+    }
+}

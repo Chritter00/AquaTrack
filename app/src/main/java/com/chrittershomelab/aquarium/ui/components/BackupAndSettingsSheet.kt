@@ -1,0 +1,577 @@
+package com.chrittershomelab.aquarium.ui.components
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
+import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
+import com.chrittershomelab.aquarium.ui.viewmodel.BackupSettingsUiState
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BackupAndSettingsSheet(
+    state: BackupSettingsUiState,
+    prefetchProgress: PhotoPrefetchProgress,
+    activeTankSummaryProvider: () -> String?,
+    onGenerateJson: suspend () -> String,
+    onExportToUri: (Uri) -> Unit,
+    onImportFromUri: (Uri, Boolean) -> Unit,
+    onImportFromJsonText: (String, Boolean) -> Unit,
+    onSelectHardnessUnit: (HardnessUnit) -> Unit,
+    onToggleExperiencedKeeper: (Boolean) -> Unit,
+    onToggleAutoPrefetch: (Boolean) -> Unit,
+    onStartPrefetchMissingPhotos: () -> Unit,
+    onCancelPrefetch: () -> Unit,
+    onClearMessages: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val statuses = AquaTrackThemeTokens.statusColors
+
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var showPasteJsonDialog by remember { mutableStateOf(false) }
+    var showExperiencedKeeperDialog by remember { mutableStateOf(false) }
+    var pastedJsonText by remember { mutableStateOf("") }
+    var localActionFeedback by remember { mutableStateOf<String?>(null) }
+
+    val createDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            onExportToUri(uri)
+        }
+    }
+
+    val openDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingImportUri = uri
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            onClearMessages()
+            onDismiss()
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 680.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Settings, Photos & Backup", style = MaterialTheme.typography.titleLarge)
+
+            state.statusMessage?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = statuses.optimal.accent)
+            }
+            state.errorMessage?.let { err ->
+                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            localActionFeedback?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            // 0. Water Hardness Units
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Water Hardness Units", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Choose how GH & KH are displayed and entered. Stored internally in °dGH / °dKH (1 °d = 17.848 ppm).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HardnessUnit.entries.forEach { unit ->
+                            FilterChip(
+                                selected = state.hardnessUnit == unit,
+                                onClick = { onSelectHardnessUnit(unit) },
+                                label = { Text(unit.displayLabel) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 0b. Experienced Fish Keeper Override
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(EXPERIENCED_KEEPER_LABEL, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Softens overstocking alerts to managed notes tied to your Water Change reminders and logged NO₃. Compatibility conflicts and under-filtered alerts stay active.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.isExperiencedKeeper,
+                        onCheckedChange = { wantEnabled ->
+                            if (wantEnabled && !state.isExperiencedKeeper) {
+                                showExperiencedKeeperDialog = true
+                            } else if (!wantEnabled) {
+                                onToggleExperiencedKeeper(false)
+                            }
+                        }
+                    )
+                }
+            }
+
+            // 1. Species Photo Prefetch
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Offline Species Photo Cache", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-fetch missing photos on launch", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "Uses iNaturalist & Wikimedia Commons with polite throttling; saved to filesDir/species_photos",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.autoPrefetchEnabled,
+                            onCheckedChange = onToggleAutoPrefetch
+                        )
+                    }
+
+                    if (prefetchProgress.isRunning) {
+                        val fraction = if (prefetchProgress.totalCount > 0) {
+                            prefetchProgress.completedCount.toFloat() / prefetchProgress.totalCount.toFloat()
+                        } else {
+                            0f
+                        }
+                        LinearProgressIndicator(
+                            progress = { fraction.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = prefetchProgress.statusMessage ?: "Caching...",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onCancelPrefetch) {
+                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Stop")
+                            }
+                        }
+                    } else {
+                        prefetchProgress.statusMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onStartPrefetchMissingPhotos,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Prefetch Missing Photos")
+                        }
+                    }
+                }
+            }
+
+            // 2. Tank Summary Copy & Share
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Tank Summary & Share", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Copy or share a readable snapshot of tank dimensions, filtration, bioload breakdown, stock, plants, and latest water test.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val summary = activeTankSummaryProvider()
+                                if (summary == null) {
+                                    localActionFeedback = "Select or create a tank first."
+                                } else {
+                                    copyToClipboard(context, "AquaTrack Tank Summary", summary)
+                                    localActionFeedback = "Tank summary copied to clipboard."
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy Text")
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                val summary = activeTankSummaryProvider()
+                                if (summary == null) {
+                                    localActionFeedback = "Select or create a tank first."
+                                } else {
+                                    sharePlainText(context, "AquaTrack Tank Summary", summary)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share")
+                        }
+                    }
+                }
+            }
+
+            // 3. JSON Backup Export & Import
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("JSON Backup & Restore", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Exports & restores tanks, stock, filtration, plants, custom species, water logs, and reminders offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (state.isExportingOrImporting) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val datePart = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                createDocLauncher.launch("aquatrack-backup-$datePart.json")
+                            },
+                            enabled = !state.isExportingOrImporting,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Export File")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                openDocLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            enabled = !state.isExportingOrImporting,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import File")
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val json = onGenerateJson()
+                                    copyToClipboard(context, "AquaTrack JSON Backup", json)
+                                    localActionFeedback = "Full backup JSON copied to clipboard."
+                                }
+                            },
+                            enabled = !state.isExportingOrImporting,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy JSON")
+                        }
+                        OutlinedButton(
+                            onClick = { showPasteJsonDialog = true },
+                            enabled = !state.isExportingOrImporting,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Paste JSON")
+                        }
+                    }
+                }
+            }
+
+            // 4. BackupAgent & BackupRules Health Check
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Backup & Persistence Audit", style = MaterialTheme.typography.titleMedium)
+                    if (state.isLoadingReport || state.healthReport == null) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    } else {
+                        val report = state.healthReport
+                        Text(
+                            text = "DB v${report.databaseVersion} • ${report.tankCount} tank(s) • ${report.speciesCount} species • ${report.cachedPhotoCount} cached photo(s)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        report.checks.forEach { check ->
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (check.passed) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = if (check.passed) statuses.optimal.accent else statuses.caution.accent,
+                                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = check.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = check.detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingImportUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingImportUri = null },
+            title = { Text("Restore Backup") },
+            text = {
+                Text("Choose whether to replace existing tanks & logs with this backup, or merge imported tanks alongside your current data.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImportUri = null
+                        onImportFromUri(uri, true)
+                    }
+                ) {
+                    Text("Replace All")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { pendingImportUri = null }) {
+                        Text("Cancel")
+                    }
+                    TextButton(
+                        onClick = {
+                            pendingImportUri = null
+                            onImportFromUri(uri, false)
+                        }
+                    ) {
+                        Text("Merge")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showPasteJsonDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteJsonDialog = false },
+            title = { Text("Paste Backup JSON") },
+            text = {
+                OutlinedTextField(
+                    value = pastedJsonText,
+                    onValueChange = { pastedJsonText = it },
+                    label = { Text("AquaTrack Backup JSON") },
+                    minLines = 5,
+                    maxLines = 10,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = pastedJsonText.isNotBlank(),
+                    onClick = {
+                        val payload = pastedJsonText
+                        showPasteJsonDialog = false
+                        pastedJsonText = ""
+                        onImportFromJsonText(payload, true)
+                    }
+                ) {
+                    Text("Replace All")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showPasteJsonDialog = false }) { Text("Cancel") }
+                    TextButton(
+                        enabled = pastedJsonText.isNotBlank(),
+                        onClick = {
+                            val payload = pastedJsonText
+                            showPasteJsonDialog = false
+                            pastedJsonText = ""
+                            onImportFromJsonText(payload, false)
+                        }
+                    ) {
+                        Text("Merge")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showExperiencedKeeperDialog) {
+        ExperiencedKeeperConfirmDialog(
+            onDismiss = { showExperiencedKeeperDialog = false },
+            onConfirm = {
+                showExperiencedKeeperDialog = false
+                onToggleExperiencedKeeper(true)
+            }
+        )
+    }
+}
+
+fun copyToClipboard(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+fun sharePlainText(context: Context, subject: String, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, subject))
+}

@@ -1,0 +1,210 @@
+package com.chrittershomelab.aquarium.domain.model
+
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+enum class WaterType(val displayName: String) {
+    FRESHWATER("Freshwater"),
+    PLANTED_FRESHWATER("Planted Freshwater"),
+    BRACKISH("Brackish"),
+    SALTWATER("Marine")
+}
+
+enum class SpeciesCategory(val displayName: String) {
+    FISH("Fish"),
+    PLANT("Plant"),
+    INVERTEBRATE("Invertebrate")
+}
+
+enum class GrowthRate(val displayName: String, val offsetMultiplier: Double) {
+    SLOW("Slow", 0.75),
+    MEDIUM("Medium", 1.00),
+    FAST("Fast", 1.35)
+}
+
+enum class SizeStage(val displayName: String, val bioloadFactor: Double) {
+    JUVENILE("Juvenile", 0.55),
+    SUB_ADULT("Sub-Adult", 0.80),
+    ADULT("Adult", 1.00)
+}
+
+enum class ReminderType(val displayName: String) {
+    WATER_CHANGE("Water Change"),
+    FILTER_CLEAN("Filter Clean"),
+    PLANT_TRIM("Plant Trim"),
+    FERT_DOSE("Fertilizer Dose"),
+    CUSTOM("Custom")
+}
+
+enum class BioloadStatus(val label: String) {
+    UNSTOCKED("Unstocked"),
+    OPTIMAL("Optimal"),
+    MODERATE("Moderate"),
+    ELEVATED("Elevated"),
+    OVERSTOCKED("Overstocked")
+}
+
+enum class DemandLevel(val displayName: String, val severity: Int) {
+    LOW("Low", 1),
+    MEDIUM("Medium", 2),
+    HIGH("High", 3)
+}
+
+enum class LightDemand(val displayName: String, val severity: Int) {
+    LOW("Low", 1),
+    MEDIUM("Medium", 2),
+    HIGH("High", 3)
+}
+
+enum class Co2Requirement(val displayName: String, val severity: Int) {
+    NONE("None", 0),
+    OPTIONAL("Optional", 1),
+    RECOMMENDED("Recommended", 2)
+}
+
+enum class PlantFeedingType(val displayName: String, val shortLabel: String) {
+    ROOT_FEEDER("Root Feeder", "Root"),
+    WATER_COLUMN("Water Column", "Column"),
+    BOTH("Root & Water Column", "Root + Column")
+}
+
+enum class TankSizePreset(
+    val shortLabel: String,
+    val displayName: String,
+    val lengthIn: Double?,
+    val widthIn: Double?,
+    val heightIn: Double?,
+    val gallons: Double?,
+    val isCustom: Boolean = false,
+    val isVolumeOverride: Boolean = false
+) {
+    GALLON_5("5g", "5g (16×8×10 in)", 16.0, 8.0, 10.0, 5.0),
+    GALLON_10("10g", "10g (20×10×12 in)", 20.0, 10.0, 12.0, 10.0),
+    GALLON_20_LONG("20g Long", "20g Long (30×12×12 in)", 30.0, 12.0, 12.0, 20.0),
+    GALLON_20_HIGH("20g High", "20g High (24×12×16 in)", 24.0, 12.0, 16.0, 20.0),
+    GALLON_29("29g", "29g (30×12×18 in)", 30.0, 12.0, 18.0, 29.0),
+    GALLON_40_BREEDER("40g Breeder", "40g Breeder (36×18×16 in)", 36.0, 18.0, 16.0, 40.0),
+    GALLON_55("55g", "55g (48×13×21 in)", 48.0, 13.0, 21.0, 55.0),
+    GALLON_75("75g", "75g", 48.0, 18.0, 21.0, 75.0),
+    GALLON_90("90g", "90g (48×18×24 in)", 48.0, 18.0, 24.0, 90.0),
+    GALLON_125("125g", "125g (72×18×22 in)", 72.0, 18.0, 22.0, 125.0),
+    CUSTOM("Custom", "Custom (L × W × H)", null, null, null, null, isCustom = true),
+    RIMLESS_OVERRIDE(
+        "Rimless / Override",
+        "Rimless / Volume Override",
+        null,
+        null,
+        null,
+        null,
+        isCustom = true,
+        isVolumeOverride = true
+    );
+
+    companion object {
+        private const val CUBIC_INCHES_PER_GALLON = 231.0
+
+        val standardPresets: List<TankSizePreset>
+            get() = entries.filter { !it.isCustom }
+
+        fun fromKey(key: String?): TankSizePreset? {
+            if (key.isNullOrBlank()) return null
+            return entries.firstOrNull { it.name.equals(key.trim(), ignoreCase = true) }
+        }
+
+        fun calculateGallons(lengthIn: Double, widthIn: Double, heightIn: Double): Double {
+            if (lengthIn <= 0.0 || widthIn <= 0.0 || heightIn <= 0.0) return 0.0
+            val raw = (lengthIn * widthIn * heightIn) / CUBIC_INCHES_PER_GALLON
+            return (raw * 10.0).roundToInt() / 10.0
+        }
+
+        fun calculateFootprintAreaSqIn(lengthIn: Double, widthIn: Double): Double {
+            if (lengthIn <= 0.0 || widthIn <= 0.0) return 0.0
+            return ((lengthIn * widthIn) * 10.0).roundToInt() / 10.0
+        }
+
+        fun inferFromDimensions(
+            lengthIn: Double,
+            widthIn: Double,
+            heightIn: Double,
+            gallons: Double
+        ): TankSizePreset {
+            standardPresets.firstOrNull { preset ->
+                abs((preset.lengthIn ?: 0.0) - lengthIn) <= 0.25 &&
+                    abs((preset.widthIn ?: 0.0) - widthIn) <= 0.25 &&
+                    abs((preset.heightIn ?: 0.0) - heightIn) <= 0.25 &&
+                    abs((preset.gallons ?: 0.0) - gallons) <= 1.0
+            }?.let { return it }
+
+            val computed = calculateGallons(lengthIn, widthIn, heightIn)
+            return if (computed > 0.0 && abs(computed - gallons) > 1.5) {
+                RIMLESS_OVERRIDE
+            } else {
+                CUSTOM
+            }
+        }
+    }
+}
+
+enum class FilterType(
+    val shortLabel: String,
+    val displayName: String,
+    val baseOffsetShare: Double
+) {
+    SPONGE("Sponge", "Sponge Filter", 0.08),
+    HOB("HOB", "Hang-on-Back (HOB)", 0.12),
+    CANISTER("Canister", "Canister Filter", 0.16),
+    SUMP("Sump", "Sump / Wet-Dry", 0.19),
+    UNDERGRAVEL("Undergravel", "Undergravel Filter", 0.09),
+    MULTI_STACKED("Multi / Stacked", "Multi-Filter / Stacked", 0.20)
+}
+
+enum class FilterMediaRating(
+    val displayName: String,
+    val multiplier: Double
+) {
+    LIGHT("Light", 0.70),
+    STANDARD("Standard", 1.00),
+    HEAVY("Heavy", 1.25),
+    VERY_HEAVY("Very Heavy", 1.45)
+}
+
+enum class FiltrationStatus(val label: String) {
+    NONE("No Filtration"),
+    UNDER_FILTERED("Under-filtered"),
+    ADEQUATE("Adequate"),
+    OPTIMAL("Optimal"),
+    HIGH_FLOW("High flow")
+}
+
+data class BioloadBreakdown(
+    val fishLoadPercent: Float,
+    val plantOffsetPercent: Float,
+    val filtrationOffsetPercent: Float = 0f,
+    val netBioloadPercent: Float,
+    val statusLabel: String,
+    val remainingBufferPercent: Float,
+    val footprintAreaSqIn: Double = 0.0,
+    val effectiveVolumeGallons: Double = 0.0,
+    val externalFilterWaterGallons: Double = 0.0,
+    val status: BioloadStatus = BioloadStatus.UNSTOCKED,
+    val advisories: List<String> = emptyList(),
+    val totalLoadedGph: Double = 0.0,
+    val turnoverRate: Double = 0.0,
+    val targetTurnoverRate: Double = 3.0,
+    val combinedRatedMaxGal: Double = 0.0,
+    val hasMechanicalCoverage: Boolean = false,
+    val hasBiologicalCoverage: Boolean = false,
+    val hasChemicalCoverage: Boolean = false,
+    val filtrationStatus: FiltrationStatus = FiltrationStatus.NONE,
+    val filtrationWarningSummary: String? = null
+)
+
+data class SpeciesPhotoCandidate(
+    val id: String,
+    val imageUrl: String,
+    val previewUrl: String,
+    val sourceName: String,
+    val attribution: String,
+    val license: String,
+    val matchedTaxon: String
+)

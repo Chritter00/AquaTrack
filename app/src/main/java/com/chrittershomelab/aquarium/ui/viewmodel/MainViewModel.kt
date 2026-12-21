@@ -1,0 +1,262 @@
+package com.chrittershomelab.aquarium.ui.viewmodel
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.chrittershomelab.aquarium.data.backup.AquaTrackBackupManager
+import com.chrittershomelab.aquarium.data.backup.BackupHealthInspector
+import com.chrittershomelab.aquarium.data.backup.BackupHealthReport
+import com.chrittershomelab.aquarium.data.local.AppPreferences
+import com.chrittershomelab.aquarium.data.local.AquaTrackDatabase
+import com.chrittershomelab.aquarium.data.local.entity.TankEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
+import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
+import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
+import com.chrittershomelab.aquarium.domain.HardnessUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class BackupSettingsUiState(
+    val isLoadingReport: Boolean = false,
+    val healthReport: BackupHealthReport? = null,
+    val autoPrefetchEnabled: Boolean = true,
+    val hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+    val isExperiencedKeeper: Boolean = false,
+    val isExportingOrImporting: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+)
+
+class MainViewModel(
+    private val appContext: Context,
+    private val database: AquaTrackDatabase,
+    private val repository: AquaTrackRepository,
+    private val preferences: AppPreferences,
+    private val backupManager: AquaTrackBackupManager,
+    private val photoRepository: SpeciesPhotoRepository,
+    private val selectedTankIdFlow: MutableStateFlow<Long?>,
+    private val hardnessUnitFlow: MutableStateFlow<HardnessUnit>,
+    private val isExperiencedKeeperFlow: MutableStateFlow<Boolean>
+) : ViewModel() {
+
+    val tanks: StateFlow<List<TankEntity>> = repository.observeAllTanks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val hardnessUnit: StateFlow<HardnessUnit> = hardnessUnitFlow.asStateFlow()
+
+    val isExperiencedKeeper: StateFlow<Boolean> = isExperiencedKeeperFlow.asStateFlow()
+
+    val prefetchProgress: StateFlow<PhotoPrefetchProgress> = photoRepository.prefetchProgress
+
+    private val _backupSettingsState = MutableStateFlow(
+        BackupSettingsUiState(
+            autoPrefetchEnabled = preferences.isAutoPrefetchPhotosEnabled(),
+            hardnessUnit = preferences.getHardnessUnit(),
+            isExperiencedKeeper = preferences.isExperiencedKeeper()
+        )
+    )
+    val backupSettingsState: StateFlow<BackupSettingsUiState> = _backupSettingsState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.observeAllTanks().collect { tankList ->
+                val currentId = selectedTankIdFlow.value
+                if (tankList.isEmpty()) {
+                    selectedTankIdFlow.value = null
+                    preferences.setSelectedTankId(null)
+                } else if (currentId == null || tankList.none { it.id == currentId }) {
+                    val fallbackId = tankList.first().id
+                    selectedTankIdFlow.value = fallbackId
+                    preferences.setSelectedTankId(fallbackId)
+                }
+            }
+        }
+    }
+
+    fun selectTank(tankId: Long) {
+        selectedTankIdFlow.value = tankId
+        preferences.setSelectedTankId(tankId)
+    }
+
+    fun saveTank(tank: TankEntity) {
+        viewModelScope.launch {
+            val savedId = repository.saveTank(tank)
+            selectedTankIdFlow.value = savedId
+            preferences.setSelectedTankId(savedId)
+        }
+    }
+
+    fun saveTankWithFiltrations(tank: TankEntity, filtrations: List<TankFiltrationEntity>) {
+        viewModelScope.launch {
+            val savedId = repository.saveTankWithFiltrations(tank, filtrations)
+            selectedTankIdFlow.value = savedId
+            preferences.setSelectedTankId(savedId)
+        }
+    }
+
+    suspend fun getFiltrationsForTank(tankId: Long): List<TankFiltrationEntity> =
+        repository.getFiltrationsForTank(tankId)
+
+    fun deleteTank(tank: TankEntity) {
+        viewModelScope.launch {
+            repository.deleteTank(tank)
+            if (selectedTankIdFlow.value == tank.id) {
+                selectedTankIdFlow.value = null
+                preferences.setSelectedTankId(null)
+            }
+        }
+    }
+
+    fun refreshBackupHealthReport() {
+        val currentHardnessUnit = preferences.getHardnessUnit()
+        val currentExperienced = preferences.isExperiencedKeeper()
+        hardnessUnitFlow.value = currentHardnessUnit
+        isExperiencedKeeperFlow.value = currentExperienced
+        _backupSettingsState.update {
+            it.copy(
+                isLoadingReport = true,
+                autoPrefetchEnabled = preferences.isAutoPrefetchPhotosEnabled(),
+                hardnessUnit = currentHardnessUnit,
+                isExperiencedKeeper = currentExperienced
+            )
+        }
+        viewModelScope.launch {
+            val report = BackupHealthInspector.inspect(appContext, database, preferences)
+            _backupSettingsState.update {
+                it.copy(
+                    isLoadingReport = false,
+                    healthReport = report,
+                    autoPrefetchEnabled = preferences.isAutoPrefetchPhotosEnabled(),
+                    hardnessUnit = preferences.getHardnessUnit(),
+                    isExperiencedKeeper = preferences.isExperiencedKeeper()
+                )
+            }
+        }
+    }
+
+    fun setHardnessUnit(unit: HardnessUnit) {
+        preferences.setHardnessUnit(unit)
+        hardnessUnitFlow.value = unit
+        _backupSettingsState.update { it.copy(hardnessUnit = unit) }
+    }
+
+    fun setExperiencedKeeper(enabled: Boolean) {
+        preferences.setExperiencedKeeper(enabled)
+        isExperiencedKeeperFlow.value = enabled
+        _backupSettingsState.update { it.copy(isExperiencedKeeper = enabled) }
+    }
+
+    fun setAutoPrefetchEnabled(enabled: Boolean) {
+        preferences.setAutoPrefetchPhotosEnabled(enabled)
+        _backupSettingsState.update { it.copy(autoPrefetchEnabled = enabled) }
+        if (enabled) {
+            photoRepository.launchPrefetchMissingPhotos(viewModelScope, userInitiated = false)
+        }
+    }
+
+    fun startPrefetchMissingPhotos() {
+        photoRepository.launchPrefetchMissingPhotos(viewModelScope, userInitiated = true)
+    }
+
+    fun cancelPrefetchMissingPhotos() {
+        photoRepository.cancelPrefetch()
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        _backupSettingsState.update {
+            it.copy(isExportingOrImporting = true, statusMessage = null, errorMessage = null)
+        }
+        viewModelScope.launch {
+            val result = backupManager.exportToUri(uri)
+            result.fold(
+                onSuccess = {
+                    _backupSettingsState.update { state ->
+                        state.copy(
+                            isExportingOrImporting = false,
+                            statusMessage = "Exported JSON backup successfully."
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _backupSettingsState.update { state ->
+                        state.copy(
+                            isExportingOrImporting = false,
+                            errorMessage = error.localizedMessage ?: "Export failed."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    suspend fun generateBackupJson(): String = backupManager.exportToJson()
+
+    fun importBackupFromUri(uri: Uri, replaceExisting: Boolean) {
+        _backupSettingsState.update {
+            it.copy(isExportingOrImporting = true, statusMessage = null, errorMessage = null)
+        }
+        viewModelScope.launch {
+            val result = backupManager.importFromUri(uri, replaceExisting)
+            handleImportResult(result)
+        }
+    }
+
+    fun importBackupFromJsonText(jsonText: String, replaceExisting: Boolean) {
+        _backupSettingsState.update {
+            it.copy(isExportingOrImporting = true, statusMessage = null, errorMessage = null)
+        }
+        viewModelScope.launch {
+            val result = backupManager.importFromJson(jsonText, replaceExisting)
+            handleImportResult(result)
+        }
+    }
+
+    private fun handleImportResult(
+        result: Result<com.chrittershomelab.aquarium.data.backup.BackupImportSummary>
+    ) {
+        result.fold(
+            onSuccess = { summary ->
+                val restoredTankId = preferences.getSelectedTankId()
+                if (restoredTankId != null) {
+                    selectedTankIdFlow.value = restoredTankId
+                }
+                val restoredUnit = preferences.getHardnessUnit()
+                val restoredExperienced = preferences.isExperiencedKeeper()
+                hardnessUnitFlow.value = restoredUnit
+                isExperiencedKeeperFlow.value = restoredExperienced
+                _backupSettingsState.update { state ->
+                    state.copy(
+                        isExportingOrImporting = false,
+                        hardnessUnit = restoredUnit,
+                        isExperiencedKeeper = restoredExperienced,
+                        statusMessage = "Restored ${summary.tanksImported} tank(s), " +
+                            "${summary.filtrationsImported} filter(s), " +
+                            "${summary.stockItemsImported} stock item(s), " +
+                            "${summary.waterLogsImported} water log(s), " +
+                            "${summary.remindersImported} reminder(s)."
+                    )
+                }
+                refreshBackupHealthReport()
+            },
+            onFailure = { error ->
+                _backupSettingsState.update { state ->
+                    state.copy(
+                        isExportingOrImporting = false,
+                        errorMessage = error.localizedMessage ?: "Invalid AquaTrack backup JSON."
+                    )
+                }
+            }
+        )
+    }
+
+    fun clearBackupMessages() {
+        _backupSettingsState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+}

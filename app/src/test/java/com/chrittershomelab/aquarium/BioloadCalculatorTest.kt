@@ -1,0 +1,251 @@
+package com.chrittershomelab.aquarium
+
+import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.domain.BioloadCalculator
+import com.chrittershomelab.aquarium.domain.model.BioloadStatus
+import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
+import com.chrittershomelab.aquarium.domain.model.FilterType
+import com.chrittershomelab.aquarium.domain.model.GrowthRate
+import com.chrittershomelab.aquarium.domain.model.SizeStage
+import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
+import com.chrittershomelab.aquarium.domain.model.TankSizePreset
+import com.chrittershomelab.aquarium.domain.model.WaterType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BioloadCalculatorTest {
+
+    private val neonTetra = SpeciesEntity(
+        id = 1L,
+        commonName = "Neon Tetra",
+        scientificName = "Paracheirodon innesi",
+        category = SpeciesCategory.FISH,
+        adultSizeIn = 1.5,
+        baseBioloadScore = 2.2,
+        filtrationOffsetScore = 0.0,
+        growthRate = GrowthRate.MEDIUM
+    )
+
+    private val pleco = SpeciesEntity(
+        id = 2L,
+        commonName = "Bristlenose Pleco",
+        scientificName = "Ancistrus cirrhosus",
+        category = SpeciesCategory.FISH,
+        adultSizeIn = 5.0,
+        baseBioloadScore = 14.0,
+        filtrationOffsetScore = 0.0,
+        growthRate = GrowthRate.SLOW
+    )
+
+    private val danio = SpeciesEntity(
+        id = 3L,
+        commonName = "Celestial Pearl Danio",
+        scientificName = "Danio margaritatus",
+        category = SpeciesCategory.FISH,
+        adultSizeIn = 1.0,
+        baseBioloadScore = 1.6,
+        filtrationOffsetScore = 0.0,
+        growthRate = GrowthRate.MEDIUM
+    )
+
+    private val hornwort = SpeciesEntity(
+        id = 4L,
+        commonName = "Hornwort",
+        scientificName = "Ceratophyllum demersum",
+        category = SpeciesCategory.PLANT,
+        adultSizeIn = 16.0,
+        baseBioloadScore = 0.0,
+        filtrationOffsetScore = 6.0,
+        growthRate = GrowthRate.FAST
+    )
+
+    private fun stock(species: SpeciesEntity, qty: Int, stage: SizeStage = SizeStage.ADULT) =
+        TankStockWithSpecies(
+            stock = TankStockEntity(tankId = 1L, speciesId = species.id, quantity = qty, sizeStage = stage),
+            species = species
+        )
+
+    @Test
+    fun footprintChangesEffectiveBioloadEvenAtSameGallonage() {
+        val long20 = TankEntity(
+            id = 1L,
+            name = "20G Long",
+            lengthIn = 30.0,
+            widthIn = 12.0,
+            heightIn = 12.0,
+            gallons = 20.0,
+            hasCo2 = false,
+            waterType = WaterType.FRESHWATER
+        )
+        val column20 = long20.copy(
+            name = "20G Column",
+            lengthIn = 14.0,
+            widthIn = 14.0,
+            heightIn = 24.0
+        )
+
+        val longBreakdown = BioloadCalculator.calculate(long20, listOf(stock(neonTetra, 10)))
+        val columnBreakdown = BioloadCalculator.calculate(column20, listOf(stock(neonTetra, 10)))
+
+        assertEquals(360.0, longBreakdown.footprintAreaSqIn, 0.1)
+        assertEquals(196.0, columnBreakdown.footprintAreaSqIn, 0.1)
+        assertTrue(
+            "Column tank with smaller footprint should report higher bioload percentage",
+            columnBreakdown.netBioloadPercent > longBreakdown.netBioloadPercent
+        )
+    }
+
+    @Test
+    fun rejectsOneInchPerGallonForHeavyBodiedFish() {
+        val tank = TankEntity(
+            id = 1L,
+            name = "20G Long",
+            lengthIn = 30.0,
+            widthIn = 12.0,
+            heightIn = 12.0,
+            gallons = 20.0,
+            hasCo2 = false,
+            waterType = WaterType.FRESHWATER
+        )
+        val plecoLoad = BioloadCalculator.calculate(tank, listOf(stock(pleco, 1)))
+        val danioLoad = BioloadCalculator.calculate(tank, listOf(stock(danio, 5)))
+
+        assertTrue(
+            "5-inch pleco (${plecoLoad.fishLoadPercent}%) should outweigh five 1-inch danios (${danioLoad.fishLoadPercent}%)",
+            plecoLoad.fishLoadPercent > danioLoad.fishLoadPercent * 1.5f
+        )
+    }
+
+    @Test
+    fun plantsNeverProduceNegativeTankWasteAndAreConservativelyCapped() {
+        val lowTech = TankEntity(
+            id = 1L,
+            name = "Planted 20G",
+            lengthIn = 30.0,
+            widthIn = 12.0,
+            heightIn = 12.0,
+            gallons = 20.0,
+            hasCo2 = false,
+            waterType = WaterType.PLANTED_FRESHWATER
+        )
+
+        val plantsOnly = BioloadCalculator.calculate(lowTech, listOf(stock(hornwort, 20)))
+        assertEquals(0.0f, plantsOnly.netBioloadPercent, 0.01f)
+        assertEquals(0.0f, plantsOnly.plantOffsetPercent, 0.01f)
+        assertEquals(0.0f, plantsOnly.filtrationOffsetPercent, 0.01f)
+        assertEquals(BioloadStatus.UNSTOCKED, plantsOnly.status)
+
+        val heavyPlantsWithFish = BioloadCalculator.calculate(
+            lowTech,
+            listOf(stock(neonTetra, 10), stock(hornwort, 30))
+        )
+        assertTrue(heavyPlantsWithFish.plantOffsetPercent <= heavyPlantsWithFish.fishLoadPercent * 0.35f + 0.1f)
+        assertTrue(heavyPlantsWithFish.plantOffsetPercent <= 25.0f)
+        assertTrue(heavyPlantsWithFish.netBioloadPercent > 0f)
+    }
+
+    @Test
+    fun co2IncreasesPlantFiltrationOffsetUpToCap() {
+        val baseTank = TankEntity(
+            id = 1L,
+            name = "20G Long",
+            lengthIn = 30.0,
+            widthIn = 12.0,
+            heightIn = 12.0,
+            gallons = 20.0,
+            hasCo2 = false,
+            waterType = WaterType.PLANTED_FRESHWATER
+        )
+        val co2Tank = baseTank.copy(hasCo2 = true)
+
+        val stockList = listOf(stock(neonTetra, 12), stock(hornwort, 2))
+        val withoutCo2 = BioloadCalculator.calculate(baseTank, stockList)
+        val withCo2 = BioloadCalculator.calculate(co2Tank, stockList)
+
+        assertTrue(withCo2.plantOffsetPercent > withoutCo2.plantOffsetPercent)
+        assertTrue(withCo2.netBioloadPercent < withoutCo2.netBioloadPercent)
+    }
+
+    @Test
+    fun filtrationTypesAndRatingsAdjustNetBioloadAndCapStackedFilters() {
+        val tank = TankEntity(
+            id = 1L,
+            name = "40B",
+            lengthIn = 36.0,
+            widthIn = 18.0,
+            heightIn = 16.0,
+            gallons = 40.0,
+            hasCo2 = false,
+            waterType = WaterType.PLANTED_FRESHWATER
+        )
+        val stockList = listOf(stock(neonTetra, 20), stock(pleco, 2), stock(hornwort, 20))
+
+        val noFilter = BioloadCalculator.calculate(tank, stockList, emptyList())
+        val spongeLight = BioloadCalculator.calculate(
+            tank,
+            stockList,
+            listOf(TankFiltrationEntity(tankId = 1L, filterType = FilterType.SPONGE, mediaRating = FilterMediaRating.LIGHT))
+        )
+        val canisterHeavy = BioloadCalculator.calculate(
+            tank,
+            stockList,
+            listOf(TankFiltrationEntity(tankId = 1L, filterType = FilterType.CANISTER, mediaRating = FilterMediaRating.HEAVY))
+        )
+        val stackedExtreme = BioloadCalculator.calculate(
+            tank,
+            stockList,
+            listOf(
+                TankFiltrationEntity(tankId = 1L, filterType = FilterType.SUMP, mediaRating = FilterMediaRating.VERY_HEAVY),
+                TankFiltrationEntity(tankId = 1L, filterType = FilterType.CANISTER, mediaRating = FilterMediaRating.VERY_HEAVY),
+                TankFiltrationEntity(tankId = 1L, filterType = FilterType.MULTI_STACKED, mediaRating = FilterMediaRating.VERY_HEAVY),
+                TankFiltrationEntity(tankId = 1L, filterType = FilterType.HOB, mediaRating = FilterMediaRating.VERY_HEAVY),
+                TankFiltrationEntity(tankId = 1L, filterType = FilterType.UNDERGRAVEL, mediaRating = FilterMediaRating.VERY_HEAVY)
+            )
+        )
+
+        assertEquals(0f, noFilter.filtrationOffsetPercent, 0.01f)
+        assertTrue(spongeLight.filtrationOffsetPercent > 0f)
+        assertTrue(canisterHeavy.filtrationOffsetPercent > spongeLight.filtrationOffsetPercent)
+        assertTrue(stackedExtreme.filtrationOffsetPercent <= 25.0f)
+        assertTrue(stackedExtreme.filtrationOffsetPercent <= stackedExtreme.fishLoadPercent * 0.30f + 0.1f)
+        assertTrue(
+            stackedExtreme.plantOffsetPercent + stackedExtreme.filtrationOffsetPercent <=
+                stackedExtreme.fishLoadPercent * 0.55f + 0.2f
+        )
+        assertTrue("Stacked filters must never zero out fish waste", stackedExtreme.netBioloadPercent > 0f)
+        assertEquals(
+            (100f - stackedExtreme.netBioloadPercent).coerceAtLeast(0f),
+            stackedExtreme.remainingBufferPercent,
+            0.2f
+        )
+    }
+
+    @Test
+    fun tankSizePresetsMatchExpectedDimensionsAndSyncCalculations() {
+        assertEquals(10, TankSizePreset.standardPresets.size)
+        val preset75 = TankSizePreset.GALLON_75
+        assertEquals(48.0, preset75.lengthIn!!, 0.01)
+        assertEquals(18.0, preset75.widthIn!!, 0.01)
+        assertEquals(21.0, preset75.heightIn!!, 0.01)
+        assertEquals(75.0, preset75.gallons!!, 0.01)
+        assertEquals(864.0, TankSizePreset.calculateFootprintAreaSqIn(48.0, 18.0), 0.1)
+
+        assertEquals(
+            TankSizePreset.GALLON_75,
+            TankSizePreset.inferFromDimensions(48.0, 18.0, 21.0, 75.0)
+        )
+        assertEquals(
+            TankSizePreset.RIMLESS_OVERRIDE,
+            TankSizePreset.inferFromDimensions(36.0, 18.0, 16.0, 32.0)
+        )
+        assertEquals(
+            TankSizePreset.CUSTOM,
+            TankSizePreset.inferFromDimensions(24.0, 14.0, 14.0, TankSizePreset.calculateGallons(24.0, 14.0, 14.0))
+        )
+    }
+}

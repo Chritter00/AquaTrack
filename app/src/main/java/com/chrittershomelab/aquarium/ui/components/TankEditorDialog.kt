@@ -1,0 +1,509 @@
+package com.chrittershomelab.aquarium.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.chrittershomelab.aquarium.data.local.entity.TankEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.domain.BioloadCalculator
+import com.chrittershomelab.aquarium.domain.model.FilterCatalogItem
+import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
+import com.chrittershomelab.aquarium.domain.model.FilterType
+import com.chrittershomelab.aquarium.domain.model.TankSizePreset
+import com.chrittershomelab.aquarium.domain.model.WaterType
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TankEditorDialog(
+    initialTank: TankEntity?,
+    initialFiltrations: List<TankFiltrationEntity> = emptyList(),
+    filterCatalog: List<FilterCatalogItem> = emptyList(),
+    onDismiss: () -> Unit,
+    onSave: (TankEntity, List<TankFiltrationEntity>) -> Unit,
+    onDelete: ((TankEntity) -> Unit)? = null
+) {
+    val initialPreset = remember(initialTank) {
+        if (initialTank == null) {
+            TankSizePreset.GALLON_20_LONG
+        } else {
+            TankSizePreset.fromKey(initialTank.sizePreset)
+                ?: TankSizePreset.inferFromDimensions(
+                    initialTank.lengthIn,
+                    initialTank.widthIn,
+                    initialTank.heightIn,
+                    initialTank.gallons
+                )
+        }
+    }
+
+    var name by remember(initialTank) { mutableStateOf(initialTank?.name ?: "") }
+    var selectedPreset by remember(initialTank) { mutableStateOf(initialPreset) }
+    var lengthText by remember(initialTank) {
+        mutableStateOf((initialTank?.lengthIn ?: initialPreset.lengthIn ?: 30.0).toString())
+    }
+    var widthText by remember(initialTank) {
+        mutableStateOf((initialTank?.widthIn ?: initialPreset.widthIn ?: 12.0).toString())
+    }
+    var heightText by remember(initialTank) {
+        mutableStateOf((initialTank?.heightIn ?: initialPreset.heightIn ?: 12.0).toString())
+    }
+    var gallonsText by remember(initialTank) {
+        mutableStateOf((initialTank?.gallons ?: initialPreset.gallons ?: 20.0).toString())
+    }
+    var hasCo2 by remember(initialTank) { mutableStateOf(initialTank?.hasCo2 ?: false) }
+    var waterType by remember(initialTank) {
+        mutableStateOf(initialTank?.waterType ?: WaterType.PLANTED_FRESHWATER)
+    }
+    var notes by remember(initialTank) { mutableStateOf(initialTank?.notes ?: "") }
+    var filtrations by remember(initialTank, initialFiltrations) {
+        mutableStateOf(
+            if (initialTank == null && initialFiltrations.isEmpty()) {
+                listOf(
+                    TankFiltrationEntity(
+                        id = -1L,
+                        tankId = 0L,
+                        filterType = FilterType.HOB,
+                        mediaRating = FilterMediaRating.STANDARD,
+                        label = FilterType.HOB.displayName,
+                        enabled = true
+                    )
+                )
+            } else {
+                initialFiltrations
+            }
+        )
+    }
+    var nextTempFilterId by remember { mutableLongStateOf(-10L) }
+    var showAddFilterPicker by remember { mutableStateOf(false) }
+    var filterBeingReplaced by remember { mutableStateOf<TankFiltrationEntity?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    fun syncGallonsIfNeeded(lStr: String, wStr: String, hStr: String, preset: TankSizePreset) {
+        if (preset.isVolumeOverride) return
+        val l = lStr.toDoubleOrNull() ?: return
+        val w = wStr.toDoubleOrNull() ?: return
+        val h = hStr.toDoubleOrNull() ?: return
+        if (l > 0.0 && w > 0.0 && h > 0.0) {
+            gallonsText = TankSizePreset.calculateGallons(l, w, h).toString()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (initialTank == null) "New Aquarium" else "Edit Aquarium")
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Tank Name") },
+                    placeholder = { Text("e.g. Study 20G Long") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Tank Size Preset", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TankSizePreset.entries.forEach { preset ->
+                        val labelText = preset.shortLabel
+                        FilterChip(
+                            selected = selectedPreset == preset,
+                            onClick = {
+                                selectedPreset = preset
+                                if (!preset.isCustom &&
+                                    preset.lengthIn != null &&
+                                    preset.widthIn != null &&
+                                    preset.heightIn != null &&
+                                    preset.gallons != null
+                                ) {
+                                    lengthText = preset.lengthIn.toString()
+                                    widthText = preset.widthIn.toString()
+                                    heightText = preset.heightIn.toString()
+                                    gallonsText = preset.gallons.toString()
+                                } else if (!preset.isVolumeOverride) {
+                                    syncGallonsIfNeeded(lengthText, widthText, heightText, preset)
+                                }
+                            },
+                            label = { Text(labelText) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = lengthText,
+                        onValueChange = {
+                            lengthText = it
+                            val nextPreset = if (selectedPreset.isVolumeOverride) {
+                                TankSizePreset.RIMLESS_OVERRIDE
+                            } else {
+                                TankSizePreset.CUSTOM
+                            }
+                            selectedPreset = nextPreset
+                            syncGallonsIfNeeded(it, widthText, heightText, nextPreset)
+                        },
+                        label = { Text("L (in)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = widthText,
+                        onValueChange = {
+                            widthText = it
+                            val nextPreset = if (selectedPreset.isVolumeOverride) {
+                                TankSizePreset.RIMLESS_OVERRIDE
+                            } else {
+                                TankSizePreset.CUSTOM
+                            }
+                            selectedPreset = nextPreset
+                            syncGallonsIfNeeded(lengthText, it, heightText, nextPreset)
+                        },
+                        label = { Text("W (in)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = heightText,
+                        onValueChange = {
+                            heightText = it
+                            val nextPreset = if (selectedPreset.isVolumeOverride) {
+                                TankSizePreset.RIMLESS_OVERRIDE
+                            } else {
+                                TankSizePreset.CUSTOM
+                            }
+                            selectedPreset = nextPreset
+                            syncGallonsIfNeeded(lengthText, widthText, it, nextPreset)
+                        },
+                        label = { Text("H (in)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = gallonsText,
+                        onValueChange = {
+                            gallonsText = it
+                            selectedPreset = TankSizePreset.RIMLESS_OVERRIDE
+                        },
+                        label = {
+                            Text(
+                                if (selectedPreset.isVolumeOverride) {
+                                    "Override Gallons"
+                                } else {
+                                    "Rated Gallons"
+                                }
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            val l = lengthText.toDoubleOrNull() ?: 0.0
+                            val w = widthText.toDoubleOrNull() ?: 0.0
+                            val h = heightText.toDoubleOrNull() ?: 0.0
+                            if (l > 0 && w > 0 && h > 0) {
+                                gallonsText = TankSizePreset.calculateGallons(l, w, h).toString()
+                            }
+                        }
+                    ) {
+                        Text("Calc Vol")
+                    }
+                }
+
+                val liveL = lengthText.toDoubleOrNull() ?: 0.0
+                val liveW = widthText.toDoubleOrNull() ?: 0.0
+                val liveH = heightText.toDoubleOrNull() ?: 0.0
+                val liveFootprint = TankSizePreset.calculateFootprintAreaSqIn(liveL, liveW)
+                val liveGeomGallons = TankSizePreset.calculateGallons(liveL, liveW, liveH)
+                Text(
+                    text = "Footprint: ${liveFootprint.toInt()} sq in • Geometric: $liveGeomGallons gal",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("CO₂ Injection", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Increases plant nutrient uptake offset",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = hasCo2, onCheckedChange = { hasCo2 = it })
+                }
+
+                Text("Water Type", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WaterType.entries.forEach { option ->
+                        FilterChip(
+                            selected = waterType == option,
+                            onClick = { waterType = option },
+                            label = { Text(option.displayName) }
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+                Text("Filtration Setup", style = MaterialTheme.typography.labelLarge)
+                if (filtrations.isEmpty()) {
+                    Text(
+                        text = "No filters configured yet (0% filtration offset).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        filtrations.forEach { filter ->
+                            val loadedGph = BioloadCalculator.resolvedLoadedGph(filter)
+                            val stagesLabel = buildString {
+                                if (filter.hasMechanical) append("M")
+                                if (filter.hasBiological) append("B")
+                                if (filter.hasChemical) append("C")
+                            }.ifEmpty { "None" }
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = filter.label.ifBlank { filter.filterType.displayName },
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            text = "${filter.filterType.shortLabel} • ${formatSpecNumber(loadedGph)} GPH • $stagesLabel",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { filterBeingReplaced = filter }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SwapHoriz,
+                                                contentDescription = "Change filter model",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Switch(
+                                            checked = filter.enabled,
+                                            onCheckedChange = { enabled ->
+                                                filtrations = filtrations.map {
+                                                    if (it.id == filter.id) it.copy(enabled = enabled) else it
+                                                }
+                                            }
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                filtrations = filtrations.filterNot { it.id == filter.id }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Remove filter",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { showAddFilterPicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (filterCatalog.isNotEmpty()) {
+                            "Add Filter (${filterCatalog.size} models + Custom)"
+                        } else {
+                            "Add Filter"
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Equipment / Notes") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (initialTank != null && onDelete != null) {
+                    TextButton(
+                        onClick = {
+                            onDelete(initialTank)
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Delete Tank", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmedName = name.trim()
+                    val l = lengthText.toDoubleOrNull()
+                    val w = widthText.toDoubleOrNull()
+                    val h = heightText.toDoubleOrNull()
+                    val g = gallonsText.toDoubleOrNull()
+                    if (trimmedName.isEmpty() || l == null || w == null || h == null || g == null ||
+                        l <= 0 || w <= 0 || h <= 0 || g <= 0
+                    ) {
+                        errorText = "Enter a valid tank name and positive dimensions."
+                    } else {
+                        onSave(
+                            TankEntity(
+                                id = initialTank?.id ?: 0L,
+                                name = trimmedName,
+                                lengthIn = l,
+                                widthIn = w,
+                                heightIn = h,
+                                gallons = g,
+                                hasCo2 = hasCo2,
+                                waterType = waterType,
+                                notes = notes.trim(),
+                                sizePreset = selectedPreset.name
+                            ),
+                            filtrations
+                        )
+                        onDismiss()
+                    }
+                }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+
+    if (showAddFilterPicker) {
+        FilterPickerDialog(
+            catalog = filterCatalog,
+            tankId = initialTank?.id ?: 0L,
+            onDismiss = { showAddFilterPicker = false },
+            onSelect = { selected ->
+                filtrations = filtrations + selected.copy(
+                    id = nextTempFilterId--,
+                    tankId = initialTank?.id ?: 0L
+                )
+                showAddFilterPicker = false
+            }
+        )
+    }
+
+    filterBeingReplaced?.let { existing ->
+        FilterPickerDialog(
+            catalog = filterCatalog,
+            initialFilter = existing,
+            tankId = existing.tankId,
+            onDismiss = { filterBeingReplaced = null },
+            onSelect = { updated ->
+                filtrations = filtrations.map {
+                    if (it.id == existing.id) updated.copy(id = existing.id, tankId = existing.tankId) else it
+                }
+                filterBeingReplaced = null
+            }
+        )
+    }
+}

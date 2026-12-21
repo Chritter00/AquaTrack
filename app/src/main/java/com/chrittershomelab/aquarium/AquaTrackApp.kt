@@ -1,0 +1,97 @@
+package com.chrittershomelab.aquarium
+
+import android.app.Application
+import android.content.Context
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.chrittershomelab.aquarium.data.backup.AquaTrackBackupManager
+import com.chrittershomelab.aquarium.data.local.AppPreferences
+import com.chrittershomelab.aquarium.data.local.AquaTrackDatabase
+import com.chrittershomelab.aquarium.data.remote.ExternalSpeciesImporter
+import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
+import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
+import com.chrittershomelab.aquarium.data.repository.FilterCatalogRepository
+import com.chrittershomelab.aquarium.data.repository.FishBaseRepository
+import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
+import com.chrittershomelab.aquarium.data.repository.PlantRepository
+import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
+import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
+import com.chrittershomelab.aquarium.reminders.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
+    val preferences: AppPreferences = AppPreferences(appContext)
+    val database: AquaTrackDatabase = AquaTrackDatabase.getInstance(appContext)
+    val okHttpClient: OkHttpClient = SpeciesPhotoRepository.createSharedOkHttpClient()
+    val reminderScheduler: ReminderScheduler = ReminderScheduler(appContext)
+    val calendarSyncManager: CalendarSyncManager = CalendarSyncManager(appContext, preferences)
+    val plantCareCatalogRepository: PlantCareCatalogRepository = PlantCareCatalogRepository(appContext)
+    val repository: AquaTrackRepository = AquaTrackRepository(
+        database = database,
+        reminderScheduler = reminderScheduler,
+        preferences = preferences,
+        plantCareCatalogRepository = plantCareCatalogRepository,
+        calendarSyncManager = calendarSyncManager
+    )
+    val fishBaseRepository: FishBaseRepository = FishBaseRepository(appContext)
+    val plantRepository: PlantRepository = PlantRepository(appContext)
+    val filterCatalogRepository: FilterCatalogRepository = FilterCatalogRepository(appContext)
+    val speciesPhotoRepository: SpeciesPhotoRepository = SpeciesPhotoRepository(
+        context = appContext,
+        speciesDao = database.speciesDao(),
+        okHttpClient = okHttpClient
+    )
+    val externalSpeciesImporter: ExternalSpeciesImporter = ExternalSpeciesImporter(
+        baseOkHttpClient = okHttpClient
+    )
+    val backupManager: AquaTrackBackupManager = AquaTrackBackupManager(
+        context = appContext,
+        database = database,
+        reminderScheduler = reminderScheduler,
+        preferences = preferences
+    )
+    val selectedTankId: MutableStateFlow<Long?> = MutableStateFlow(preferences.getSelectedTankId())
+    val hardnessUnit: MutableStateFlow<HardnessUnit> = MutableStateFlow(preferences.getHardnessUnit())
+    val isExperiencedKeeper: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isExperiencedKeeper())
+}
+
+class AquaTrackApp : Application(), ImageLoaderFactory {
+
+    lateinit var container: AppContainer
+        private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        ReminderNotificationHelper.ensureChannel(this)
+        appScope.launch {
+            container.repository.ensureSeededAndScheduled()
+            container.speciesPhotoRepository.reconcileStoredPhotoUris()
+            if (container.preferences.isPostRestoreSyncNeeded()) {
+                container.preferences.clearPostRestoreSyncNeeded()
+            }
+            if (container.preferences.isAutoPrefetchPhotosEnabled()) {
+                container.speciesPhotoRepository.launchPrefetchMissingPhotos(
+                    scope = appScope,
+                    userInitiated = false
+                )
+            }
+        }
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .okHttpClient(container.okHttpClient)
+            .crossfade(true)
+            .build()
+    }
+}
