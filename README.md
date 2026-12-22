@@ -7,7 +7,7 @@ An ad-free, subscription-free Android aquarium stocking, bioload, and maintenanc
 
 AquaTrack helps fish keepers plan tank setups, track inhabitants and plants separately, calculate real-world filtration and bioload needs, and stay on top of recurring tank maintenance—all offline-first without ads, paywalls, or cloud lock-in.
 
-
+[![Watch App 1 Demo] (https://youtube.com/shorts/pzTDgJt0KXg?feature=share)
 
 ## 📊 Development Status: ~45% Complete (Early Alpha)
 
