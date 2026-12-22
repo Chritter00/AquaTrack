@@ -359,7 +359,7 @@ fun RemindersScreen(
                     }
                 }
             } else {
-                items(uiState.reminders, key = { it.id }) { reminder ->
+                items(uiState.reminders, key = { "reminder_${it.id}" }) { reminder ->
                     ReminderItemCard(
                         reminder = reminder,
                         tankName = uiState.tankNamesById[reminder.tankId] ?: "Aquarium",
@@ -399,7 +399,7 @@ fun RemindersScreen(
                     )
                 }
             } else {
-                items(uiState.completionLogs, key = { it.id }) { log ->
+                items(uiState.completionLogs, key = { "log_${it.id}" }) { log ->
                     MaintenanceHistoryCard(
                         log = log,
                         tankName = uiState.tankNamesById[log.tankId] ?: "Aquarium"
