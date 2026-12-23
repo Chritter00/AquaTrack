@@ -33,7 +33,7 @@ import java.time.ZoneId
         MaintenanceReminderEntity::class,
         MaintenanceLogEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 @TypeConverters(AquaTrackConverters::class)
@@ -47,7 +47,7 @@ abstract class AquaTrackDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "aquatrack.db"
-        const val SCHEMA_VERSION = 12
+        const val SCHEMA_VERSION = 13
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -308,6 +308,32 @@ abstract class AquaTrackDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `photoFileName` TEXT DEFAULT NULL"
+                )
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `photoPanX` REAL NOT NULL DEFAULT 0.0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `photoPanY` REAL NOT NULL DEFAULT 0.0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `photoZoom` REAL NOT NULL DEFAULT 1.0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `photoRotationDeg` REAL NOT NULL DEFAULT 0.0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `photoUpdatedAt` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `lightHoursPerDay` REAL NOT NULL DEFAULT 8.0"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AquaTrackDatabase? = null
 
@@ -329,7 +355,8 @@ abstract class AquaTrackDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .build()
                     .also { instance = it }

@@ -20,13 +20,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,15 +65,20 @@ import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.BackupSettingsUiState
+import com.chrittershomelab.aquarium.updater.AppUpdateParser
+import com.chrittershomelab.aquarium.updater.AppUpdateUiState
+import com.chrittershomelab.aquarium.updater.UpdateDownloadPhase
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupAndSettingsSheet(
     state: BackupSettingsUiState,
+    updateState: AppUpdateUiState,
     prefetchProgress: PhotoPrefetchProgress,
     activeTankSummaryProvider: () -> String?,
     onGenerateJson: suspend () -> String,
@@ -81,6 +90,14 @@ fun BackupAndSettingsSheet(
     onToggleAutoPrefetch: (Boolean) -> Unit,
     onStartPrefetchMissingPhotos: () -> Unit,
     onCancelPrefetch: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onStartUpdateDownload: () -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onToggleAutoUpdateCheck: (Boolean) -> Unit,
+    onToggleIncludePrereleases: (Boolean) -> Unit,
+    onOpenReleasesPage: () -> Unit,
+    buildUnknownSourcesIntent: () -> Intent,
+    onUnknownSourcesResult: () -> Unit,
     onClearMessages: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -108,6 +125,12 @@ fun BackupAndSettingsSheet(
         if (uri != null) {
             pendingImportUri = uri
         }
+    }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        onUnknownSourcesResult()
     }
 
     ModalBottomSheet(
@@ -280,6 +303,225 @@ fun BackupAndSettingsSheet(
                             Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Prefetch Missing Photos")
+                        }
+                    }
+                }
+            }
+
+            // 1b. App Updates (GitHub Releases)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(
+                    1.dp,
+                    if (updateState.isUpdateAvailable) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("App Updates", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "v${updateState.currentVersionName} (${updateState.currentVersionCode})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    val lastCheckedText = remember(updateState.lastCheckedMillis) {
+                        if (updateState.lastCheckedMillis <= 0L) {
+                            "Never checked"
+                        } else {
+                            val fmt = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+                            "Last checked ${fmt.format(Date(updateState.lastCheckedMillis))}"
+                        }
+                    }
+                    Text(
+                        text = "$lastCheckedText • Checks GitHub Releases directly (no ads or trackers).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "24-hour background check",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Notifies when a new release is posted; never auto-installs silently.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = updateState.autoCheckEnabled,
+                            onCheckedChange = onToggleAutoUpdateCheck
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Include pre-releases",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Track alpha/beta tags (e.g. v0.4-alpha) from GitHub Releases.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = updateState.includePrereleases,
+                            onCheckedChange = onToggleIncludePrereleases
+                        )
+                    }
+
+                    updateState.statusMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (updateState.isUpdateAvailable) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                statuses.optimal.accent
+                            }
+                        )
+                    }
+                    updateState.errorMessage?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    val latestRelease = updateState.latestRelease
+                    if (updateState.isUpdateAvailable && latestRelease != null) {
+                        val summary = remember(latestRelease.body) {
+                            AppUpdateParser.summarizeReleaseNotes(latestRelease.body)
+                        }
+                        if (summary.isNotEmpty()) {
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    when (val phase = updateState.downloadPhase) {
+                        is UpdateDownloadPhase.Downloading -> {
+                            val pctLabel = phase.progress?.let { "${(it * 100f).roundToInt()}%" } ?: "…"
+                            Text(
+                                text = "Downloading APK ($pctLabel) • ${formatBytesMb(phase.bytesDownloaded)}" +
+                                    if (phase.totalBytes > 0L) " / ${formatBytesMb(phase.totalBytes)}" else "",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (phase.progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { phase.progress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            OutlinedButton(
+                                onClick = onCancelUpdateDownload,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Cancel Download")
+                            }
+                        }
+
+                        is UpdateDownloadPhase.Verifying -> {
+                            Text(
+                                text = "Verifying SHA-256 checksum…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+
+                        is UpdateDownloadPhase.NeedsInstallPermission -> {
+                            Button(
+                                onClick = {
+                                    unknownSourcesLauncher.launch(buildUnknownSourcesIntent())
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Allow & Install ${phase.tagName}")
+                            }
+                        }
+
+                        else -> {
+                            if (updateState.isUpdateAvailable && latestRelease != null) {
+                                Button(
+                                    onClick = onStartUpdateDownload,
+                                    enabled = !latestRelease.apkDownloadUrl.isNullOrBlank(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Install Update (${latestRelease.tagName})")
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onCheckForUpdates,
+                            enabled = !updateState.isChecking && !updateState.isDownloadingOrVerifying,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (updateState.isChecking) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (updateState.isChecking) "Checking…" else "Check for Updates")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenReleasesPage
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Releases")
                         }
                     }
                 }

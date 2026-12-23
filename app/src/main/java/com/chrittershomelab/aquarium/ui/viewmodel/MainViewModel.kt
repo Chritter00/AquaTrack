@@ -9,6 +9,8 @@ import com.chrittershomelab.aquarium.data.backup.BackupHealthInspector
 import com.chrittershomelab.aquarium.data.backup.BackupHealthReport
 import com.chrittershomelab.aquarium.data.local.AppPreferences
 import com.chrittershomelab.aquarium.data.local.AquaTrackDatabase
+import com.chrittershomelab.aquarium.data.local.TankPhotoEditDraft
+import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
@@ -96,9 +98,30 @@ class MainViewModel(
         }
     }
 
-    fun saveTankWithFiltrations(tank: TankEntity, filtrations: List<TankFiltrationEntity>) {
+    fun saveTankWithFiltrations(
+        tank: TankEntity,
+        filtrations: List<TankFiltrationEntity>,
+        photoDraft: TankPhotoEditDraft? = null
+    ) {
         viewModelScope.launch {
             val savedId = repository.saveTankWithFiltrations(tank, filtrations)
+            if (photoDraft != null && (photoDraft.removed || photoDraft.pendingSourceKey != null || photoDraft.pendingDisplayKey != null)) {
+                val finalFileName = TankPhotoStorage.commitPendingEdit(
+                    context = appContext,
+                    tankId = savedId,
+                    draft = photoDraft
+                )
+                val updatedTank = tank.copy(
+                    id = savedId,
+                    photoFileName = finalFileName,
+                    photoPanX = if (finalFileName == null) 0f else photoDraft.panX,
+                    photoPanY = if (finalFileName == null) 0f else photoDraft.panY,
+                    photoZoom = if (finalFileName == null) 1f else photoDraft.zoom,
+                    photoRotationDeg = if (finalFileName == null) 0f else photoDraft.rotationDeg,
+                    photoUpdatedAt = if (finalFileName == null) 0L else photoDraft.photoUpdatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                )
+                repository.saveTank(updatedTank)
+            }
             selectedTankIdFlow.value = savedId
             preferences.setSelectedTankId(savedId)
         }
@@ -110,6 +133,7 @@ class MainViewModel(
     fun deleteTank(tank: TankEntity) {
         viewModelScope.launch {
             repository.deleteTank(tank)
+            TankPhotoStorage.deletePhotosForTank(appContext, tank.id)
             preferences.clearTankBannerState(tank.id)
             tankBannerStatesFlow.update { it - tank.id }
             if (selectedTankIdFlow.value == tank.id) {

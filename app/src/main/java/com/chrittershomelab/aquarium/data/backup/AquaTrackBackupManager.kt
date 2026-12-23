@@ -331,6 +331,13 @@ class AquaTrackBackupManager(
                                     put("notes", t.notes)
                                     put("sizePreset", t.sizePreset)
                                     put("isWalstadMethod", t.isWalstadMethod)
+                                    put("lightHoursPerDay", t.lightHoursPerDay.toDouble())
+                                    put("photoFileName", t.photoFileName)
+                                    put("photoPanX", t.photoPanX.toDouble())
+                                    put("photoPanY", t.photoPanY.toDouble())
+                                    put("photoZoom", t.photoZoom.toDouble())
+                                    put("photoRotationDeg", t.photoRotationDeg.toDouble())
+                                    put("photoUpdatedAt", t.photoUpdatedAt)
                                 }
                             )
                         }
@@ -521,7 +528,14 @@ class AquaTrackBackupManager(
                     waterType = parseEnum(obj.stringOrNull("waterType"), WaterType.FRESHWATER),
                     notes = obj.stringOrNull("notes").orEmpty(),
                     sizePreset = obj.stringOrNull("sizePreset"),
-                    isWalstadMethod = obj.booleanOrDefault("isWalstadMethod", false)
+                    isWalstadMethod = obj.booleanOrDefault("isWalstadMethod", false),
+                    photoFileName = obj.stringOrNull("photoFileName"),
+                    photoPanX = obj.doubleOrDefault("photoPanX", 0.0).toFloat().coerceIn(-1f, 1f),
+                    photoPanY = obj.doubleOrDefault("photoPanY", 0.0).toFloat().coerceIn(-1f, 1f),
+                    photoZoom = obj.doubleOrDefault("photoZoom", 1.0).toFloat().coerceIn(1f, 5f),
+                    photoRotationDeg = obj.doubleOrDefault("photoRotationDeg", 0.0).toFloat(),
+                    photoUpdatedAt = obj.longOrDefault("photoUpdatedAt", 0L),
+                    lightHoursPerDay = obj.doubleOrDefault("lightHoursPerDay", 8.0).toFloat().coerceIn(0f, 24f)
                 )
             }
 

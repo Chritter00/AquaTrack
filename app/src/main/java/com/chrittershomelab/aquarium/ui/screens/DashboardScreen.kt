@@ -241,7 +241,9 @@ fun DashboardScreen(
                         onEditTankClick = onEditTankClick,
                         cornerRadius = DashboardCardRadius,
                         showWaterTypeInSubtitle = true,
-                        showInlineChevron = true
+                        showInlineChevron = true,
+                        showTankBanner = true,
+                        latestTempF = uiState.latestWaterLog?.tempF
                     )
                 }
 

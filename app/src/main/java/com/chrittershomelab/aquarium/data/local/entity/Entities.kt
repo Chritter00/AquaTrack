@@ -31,7 +31,14 @@ data class TankEntity(
     val waterType: WaterType,
     val notes: String = "",
     val sizePreset: String? = null,
-    val isWalstadMethod: Boolean = false
+    val isWalstadMethod: Boolean = false,
+    val photoFileName: String? = null,
+    val photoPanX: Float = 0f,
+    val photoPanY: Float = 0f,
+    val photoZoom: Float = 1f,
+    val photoRotationDeg: Float = 0f,
+    val photoUpdatedAt: Long = 0L,
+    val lightHoursPerDay: Float = 8f
 )
 
 @Entity(

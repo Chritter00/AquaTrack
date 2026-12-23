@@ -1,7 +1,15 @@
 package com.chrittershomelab.aquarium.ui.navigation
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Dashboard
@@ -23,7 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -35,6 +45,7 @@ import com.chrittershomelab.aquarium.AppContainer
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
+import com.chrittershomelab.aquarium.ui.components.AppUpdateBanner
 import com.chrittershomelab.aquarium.ui.components.BackupAndSettingsSheet
 import com.chrittershomelab.aquarium.ui.components.TankEditorDialog
 import com.chrittershomelab.aquarium.ui.screens.BioloadScreen
@@ -66,7 +77,9 @@ enum class AquaTrackDestination(
 fun AquaTrackRoot(
     container: AppContainer,
     initialTabKey: String? = null,
-    initialTankId: Long? = null
+    initialTankId: Long? = null,
+    openUpdateSettingsOnLaunch: Boolean = false,
+    onConsumeOpenUpdateSettings: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val mainViewModel: MainViewModel = viewModel(factory = AquaTrackViewModelFactories.mainFactory(container))
@@ -80,6 +93,7 @@ fun AquaTrackRoot(
     val hardnessUnit by mainViewModel.hardnessUnit.collectAsStateWithLifecycle()
     val backupSettingsState by mainViewModel.backupSettingsState.collectAsStateWithLifecycle()
     val prefetchProgress by mainViewModel.prefetchProgress.collectAsStateWithLifecycle()
+    val updateState by container.appUpdateManager.uiState.collectAsStateWithLifecycle()
 
     var showCreateTankDialog by remember { mutableStateOf(false) }
     var tankBeingEdited by remember { mutableStateOf<TankEntity?>(null) }
@@ -117,6 +131,13 @@ fun AquaTrackRoot(
         }
         if (initialTabKey == ReminderNotificationHelper.TAB_REMINDERS) {
             navigateToTab(AquaTrackDestination.REMINDERS)
+        }
+    }
+
+    LaunchedEffect(openUpdateSettingsOnLaunch) {
+        if (openUpdateSettingsOnLaunch) {
+            showSettingsSheet = true
+            onConsumeOpenUpdateSettings()
         }
     }
 
@@ -159,14 +180,47 @@ fun AquaTrackRoot(
                 }
             }
         }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = AquaTrackDestination.DASHBOARD.route,
+    ) { rawInnerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val bannerVisible = updateState.shouldShowBanner
+        val innerPadding = if (bannerVisible) {
+            PaddingValues(
+                start = rawInnerPadding.calculateStartPadding(layoutDirection),
+                end = rawInnerPadding.calculateEndPadding(layoutDirection),
+                bottom = rawInnerPadding.calculateBottomPadding(),
+                top = 0.dp
+            )
+        } else {
+            rawInnerPadding
+        }
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .consumeWindowInsets(innerPadding)
+                .consumeWindowInsets(rawInnerPadding)
         ) {
+            AppUpdateBanner(
+                state = updateState,
+                onTapInstall = { container.appUpdateManager.startDownloadAndInstall() },
+                onCancelDownload = { container.appUpdateManager.cancelDownload() },
+                onDismiss = { container.appUpdateManager.dismissBannerForCurrentVersion() },
+                buildUnknownSourcesIntent = { container.appUpdateManager.buildManageUnknownSourcesIntent() },
+                onUnknownSourcesResult = { container.appUpdateManager.resumePendingInstallIfAllowed() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+            )
+            NavHost(
+                navController = navController,
+                startDestination = AquaTrackDestination.DASHBOARD.route,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .then(
+                        if (bannerVisible) Modifier.consumeWindowInsets(WindowInsets.statusBars)
+                        else Modifier
+                    )
+            ) {
             composable(AquaTrackDestination.DASHBOARD.route) {
                 val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
                 DashboardScreen(
@@ -333,6 +387,7 @@ fun AquaTrackRoot(
                 )
             }
         }
+        }
     }
 
     val bioloadStateForCatalog by bioloadViewModel.uiState.collectAsStateWithLifecycle()
@@ -342,8 +397,8 @@ fun AquaTrackRoot(
             initialTank = null,
             filterCatalog = bioloadStateForCatalog.filterCatalog,
             onDismiss = { showCreateTankDialog = false },
-            onSave = { tank, filtrations ->
-                mainViewModel.saveTankWithFiltrations(tank, filtrations)
+            onSave = { tank, filtrations, photoDraft ->
+                mainViewModel.saveTankWithFiltrations(tank, filtrations, photoDraft)
             }
         )
     }
@@ -354,8 +409,8 @@ fun AquaTrackRoot(
             initialFiltrations = editTankFiltrations,
             filterCatalog = bioloadStateForCatalog.filterCatalog,
             onDismiss = { tankBeingEdited = null },
-            onSave = { tank, filtrations ->
-                mainViewModel.saveTankWithFiltrations(tank, filtrations)
+            onSave = { tank, filtrations, photoDraft ->
+                mainViewModel.saveTankWithFiltrations(tank, filtrations, photoDraft)
             },
             onDelete = { mainViewModel.deleteTank(it) }
         )
@@ -364,6 +419,7 @@ fun AquaTrackRoot(
     if (showSettingsSheet) {
         BackupAndSettingsSheet(
             state = backupSettingsState,
+            updateState = updateState,
             prefetchProgress = prefetchProgress,
             activeTankSummaryProvider = {
                 dashboardViewModel.formatCurrentTankSummary()
@@ -378,7 +434,18 @@ fun AquaTrackRoot(
             onToggleAutoPrefetch = mainViewModel::setAutoPrefetchEnabled,
             onStartPrefetchMissingPhotos = mainViewModel::startPrefetchMissingPhotos,
             onCancelPrefetch = mainViewModel::cancelPrefetchMissingPhotos,
-            onClearMessages = mainViewModel::clearBackupMessages,
+            onCheckForUpdates = { container.appUpdateManager.startCheckForUpdates(userInitiated = true) },
+            onStartUpdateDownload = { container.appUpdateManager.startDownloadAndInstall() },
+            onCancelUpdateDownload = { container.appUpdateManager.cancelDownload() },
+            onToggleAutoUpdateCheck = { container.appUpdateManager.setAutoCheckEnabled(it) },
+            onToggleIncludePrereleases = { container.appUpdateManager.setIncludePrereleases(it) },
+            onOpenReleasesPage = { container.appUpdateManager.openReleasesPage() },
+            buildUnknownSourcesIntent = { container.appUpdateManager.buildManageUnknownSourcesIntent() },
+            onUnknownSourcesResult = { container.appUpdateManager.resumePendingInstallIfAllowed() },
+            onClearMessages = {
+                mainViewModel.clearBackupMessages()
+                container.appUpdateManager.clearTransientMessages()
+            },
             onDismiss = { showSettingsSheet = false }
         )
     }

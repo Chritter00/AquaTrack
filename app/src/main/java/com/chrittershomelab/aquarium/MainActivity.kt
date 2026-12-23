@@ -13,11 +13,13 @@ import androidx.compose.runtime.setValue
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.ui.navigation.AquaTrackRoot
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackTheme
+import com.chrittershomelab.aquarium.updater.AppUpdateNotificationHelper
 
 class MainActivity : ComponentActivity() {
 
     private var deepLinkTab by mutableStateOf<String?>(null)
     private var deepLinkTankId by mutableStateOf<Long?>(null)
+    private var openUpdateSettings by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,10 +36,17 @@ class MainActivity : ComponentActivity() {
                 AquaTrackRoot(
                     container = container,
                     initialTabKey = deepLinkTab,
-                    initialTankId = deepLinkTankId
+                    initialTankId = deepLinkTankId,
+                    openUpdateSettingsOnLaunch = openUpdateSettings,
+                    onConsumeOpenUpdateSettings = { openUpdateSettings = false }
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        (application as? AquaTrackApp)?.container?.appUpdateManager?.resumePendingInstallIfAllowed()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -50,7 +59,9 @@ class MainActivity : ComponentActivity() {
         val tab = intent?.getStringExtra(ReminderNotificationHelper.EXTRA_START_TAB)
         val tankId = intent?.getLongExtra(ReminderNotificationHelper.EXTRA_TANK_ID, -1L)
             ?.takeIf { it > 0L }
+        val openUpdates = intent?.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_UPDATE_SETTINGS, false) == true
         if (tab != null) deepLinkTab = tab
         if (tankId != null) deepLinkTankId = tankId
+        if (openUpdates) openUpdateSettings = true
     }
 }

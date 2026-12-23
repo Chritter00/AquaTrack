@@ -1,0 +1,953 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 13,
+    "identityHash": "b69601601331b1ece4a9a19f326f5cc2",
+    "entities": [
+      {
+        "tableName": "tanks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `lengthIn` REAL NOT NULL, `widthIn` REAL NOT NULL, `heightIn` REAL NOT NULL, `gallons` REAL NOT NULL, `hasCo2` INTEGER NOT NULL, `waterType` TEXT NOT NULL, `notes` TEXT NOT NULL, `sizePreset` TEXT, `isWalstadMethod` INTEGER NOT NULL, `photoFileName` TEXT, `photoPanX` REAL NOT NULL, `photoPanY` REAL NOT NULL, `photoZoom` REAL NOT NULL, `photoRotationDeg` REAL NOT NULL, `photoUpdatedAt` INTEGER NOT NULL, `lightHoursPerDay` REAL NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lengthIn",
+            "columnName": "lengthIn",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "widthIn",
+            "columnName": "widthIn",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heightIn",
+            "columnName": "heightIn",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gallons",
+            "columnName": "gallons",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasCo2",
+            "columnName": "hasCo2",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waterType",
+            "columnName": "waterType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizePreset",
+            "columnName": "sizePreset",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isWalstadMethod",
+            "columnName": "isWalstadMethod",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoFileName",
+            "columnName": "photoFileName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "photoPanX",
+            "columnName": "photoPanX",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoPanY",
+            "columnName": "photoPanY",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoZoom",
+            "columnName": "photoZoom",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoRotationDeg",
+            "columnName": "photoRotationDeg",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoUpdatedAt",
+            "columnName": "photoUpdatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lightHoursPerDay",
+            "columnName": "lightHoursPerDay",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "tank_filtrations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tankId` INTEGER NOT NULL, `filterType` TEXT NOT NULL, `mediaRating` TEXT NOT NULL, `label` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `catalogId` TEXT, `loadedGph` REAL, `emptyGph` REAL, `maxGal` REAL, `bioScore` REAL, `mediaBaskets` INTEGER NOT NULL, `wattage` REAL, `hasMechanical` INTEGER NOT NULL, `hasBiological` INTEGER NOT NULL, `hasChemical` INTEGER NOT NULL, `externalWaterVolumeGal` REAL NOT NULL, FOREIGN KEY(`tankId`) REFERENCES `tanks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tankId",
+            "columnName": "tankId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filterType",
+            "columnName": "filterType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaRating",
+            "columnName": "mediaRating",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enabled",
+            "columnName": "enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "catalogId",
+            "columnName": "catalogId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "loadedGph",
+            "columnName": "loadedGph",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "emptyGph",
+            "columnName": "emptyGph",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxGal",
+            "columnName": "maxGal",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "bioScore",
+            "columnName": "bioScore",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "mediaBaskets",
+            "columnName": "mediaBaskets",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wattage",
+            "columnName": "wattage",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hasMechanical",
+            "columnName": "hasMechanical",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasBiological",
+            "columnName": "hasBiological",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasChemical",
+            "columnName": "hasChemical",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "externalWaterVolumeGal",
+            "columnName": "externalWaterVolumeGal",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_tank_filtrations_tankId",
+            "unique": false,
+            "columnNames": [
+              "tankId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tank_filtrations_tankId` ON `${TABLE_NAME}` (`tankId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "tanks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "tankId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "species",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `commonName` TEXT NOT NULL, `scientificName` TEXT NOT NULL, `category` TEXT NOT NULL, `adultSizeIn` REAL NOT NULL, `baseBioloadScore` REAL NOT NULL, `filtrationOffsetScore` REAL NOT NULL, `growthRate` TEXT NOT NULL, `cachedImageUri` TEXT, `photoSource` TEXT, `photoVerified` INTEGER NOT NULL, `tempMinF` REAL, `tempMaxF` REAL, `phMin` REAL, `phMax` REAL, `ghMin` REAL, `ghMax` REAL, `khMin` REAL, `khMax` REAL, `tdsMin` REAL, `tdsMax` REAL, `maxNitratePpm` REAL, `lightDemand` TEXT, `co2Required` TEXT, `feedingType` TEXT, `no3Demand` TEXT, `po4Demand` TEXT, `kDemand` TEXT, `feDemand` TEXT, `traceDemand` TEXT, `targetNo3Min` REAL, `targetNo3Max` REAL, `targetPo4Min` REAL, `targetPo4Max` REAL, `targetKMin` REAL, `targetKMax` REAL, `isFloater` INTEGER NOT NULL, `isEpiphyte` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "commonName",
+            "columnName": "commonName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scientificName",
+            "columnName": "scientificName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "adultSizeIn",
+            "columnName": "adultSizeIn",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "baseBioloadScore",
+            "columnName": "baseBioloadScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filtrationOffsetScore",
+            "columnName": "filtrationOffsetScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "growthRate",
+            "columnName": "growthRate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cachedImageUri",
+            "columnName": "cachedImageUri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "photoSource",
+            "columnName": "photoSource",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "photoVerified",
+            "columnName": "photoVerified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tempMinF",
+            "columnName": "tempMinF",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "tempMaxF",
+            "columnName": "tempMaxF",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "phMin",
+            "columnName": "phMin",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "phMax",
+            "columnName": "phMax",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "ghMin",
+            "columnName": "ghMin",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "ghMax",
+            "columnName": "ghMax",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "khMin",
+            "columnName": "khMin",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "khMax",
+            "columnName": "khMax",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "tdsMin",
+            "columnName": "tdsMin",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "tdsMax",
+            "columnName": "tdsMax",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxNitratePpm",
+            "columnName": "maxNitratePpm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "lightDemand",
+            "columnName": "lightDemand",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "co2Required",
+            "columnName": "co2Required",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "feedingType",
+            "columnName": "feedingType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "no3Demand",
+            "columnName": "no3Demand",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "po4Demand",
+            "columnName": "po4Demand",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "kDemand",
+            "columnName": "kDemand",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "feDemand",
+            "columnName": "feDemand",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "traceDemand",
+            "columnName": "traceDemand",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "targetNo3Min",
+            "columnName": "targetNo3Min",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "targetNo3Max",
+            "columnName": "targetNo3Max",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "targetPo4Min",
+            "columnName": "targetPo4Min",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "targetPo4Max",
+            "columnName": "targetPo4Max",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "targetKMin",
+            "columnName": "targetKMin",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "targetKMax",
+            "columnName": "targetKMax",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "isFloater",
+            "columnName": "isFloater",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isEpiphyte",
+            "columnName": "isEpiphyte",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_species_commonName_scientificName",
+            "unique": true,
+            "columnNames": [
+              "commonName",
+              "scientificName"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_species_commonName_scientificName` ON `${TABLE_NAME}` (`commonName`, `scientificName`)"
+          },
+          {
+            "name": "index_species_scientificName",
+            "unique": false,
+            "columnNames": [
+              "scientificName"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_species_scientificName` ON `${TABLE_NAME}` (`scientificName`)"
+          },
+          {
+            "name": "index_species_category",
+            "unique": false,
+            "columnNames": [
+              "category"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_species_category` ON `${TABLE_NAME}` (`category`)"
+          }
+        ]
+      },
+      {
+        "tableName": "tank_stock",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tankId` INTEGER NOT NULL, `speciesId` INTEGER NOT NULL, `quantity` INTEGER NOT NULL, `sizeStage` TEXT NOT NULL, FOREIGN KEY(`tankId`) REFERENCES `tanks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`speciesId`) REFERENCES `species`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tankId",
+            "columnName": "tankId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "speciesId",
+            "columnName": "speciesId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantity",
+            "columnName": "quantity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizeStage",
+            "columnName": "sizeStage",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_tank_stock_tankId",
+            "unique": false,
+            "columnNames": [
+              "tankId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tank_stock_tankId` ON `${TABLE_NAME}` (`tankId`)"
+          },
+          {
+            "name": "index_tank_stock_speciesId",
+            "unique": false,
+            "columnNames": [
+              "speciesId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tank_stock_speciesId` ON `${TABLE_NAME}` (`speciesId`)"
+          },
+          {
+            "name": "index_tank_stock_tankId_speciesId_sizeStage",
+            "unique": true,
+            "columnNames": [
+              "tankId",
+              "speciesId",
+              "sizeStage"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_tank_stock_tankId_speciesId_sizeStage` ON `${TABLE_NAME}` (`tankId`, `speciesId`, `sizeStage`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "tanks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "tankId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "species",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "speciesId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "water_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tankId` INTEGER NOT NULL, `timestampMillis` INTEGER NOT NULL, `ph` REAL NOT NULL, `tempF` REAL NOT NULL, `ammoniaPpm` REAL NOT NULL, `nitritePpm` REAL NOT NULL, `nitratePpm` REAL NOT NULL, `notes` TEXT NOT NULL, `ghDgh` REAL, `khDkh` REAL, `tdsPpm` REAL, `phosphatePpm` REAL, `updatedAtMillis` INTEGER, FOREIGN KEY(`tankId`) REFERENCES `tanks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tankId",
+            "columnName": "tankId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMillis",
+            "columnName": "timestampMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ph",
+            "columnName": "ph",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tempF",
+            "columnName": "tempF",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ammoniaPpm",
+            "columnName": "ammoniaPpm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nitritePpm",
+            "columnName": "nitritePpm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nitratePpm",
+            "columnName": "nitratePpm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ghDgh",
+            "columnName": "ghDgh",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "khDkh",
+            "columnName": "khDkh",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "tdsPpm",
+            "columnName": "tdsPpm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "phosphatePpm",
+            "columnName": "phosphatePpm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_water_logs_tankId",
+            "unique": false,
+            "columnNames": [
+              "tankId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_water_logs_tankId` ON `${TABLE_NAME}` (`tankId`)"
+          },
+          {
+            "name": "index_water_logs_timestampMillis",
+            "unique": false,
+            "columnNames": [
+              "timestampMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_water_logs_timestampMillis` ON `${TABLE_NAME}` (`timestampMillis`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "tanks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "tankId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "maintenance_reminders",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tankId` INTEGER NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `intervalDays` INTEGER NOT NULL, `nextDueMillis` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `reminderHour` INTEGER NOT NULL, `reminderMinute` INTEGER NOT NULL, `waterChangeMinPercent` INTEGER, `waterChangeMaxPercent` INTEGER, `adjustForNitrates` INTEGER NOT NULL, `calendarEventId` INTEGER, FOREIGN KEY(`tankId`) REFERENCES `tanks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tankId",
+            "columnName": "tankId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "intervalDays",
+            "columnName": "intervalDays",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nextDueMillis",
+            "columnName": "nextDueMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enabled",
+            "columnName": "enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reminderHour",
+            "columnName": "reminderHour",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reminderMinute",
+            "columnName": "reminderMinute",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waterChangeMinPercent",
+            "columnName": "waterChangeMinPercent",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "waterChangeMaxPercent",
+            "columnName": "waterChangeMaxPercent",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "adjustForNitrates",
+            "columnName": "adjustForNitrates",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calendarEventId",
+            "columnName": "calendarEventId",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_maintenance_reminders_tankId",
+            "unique": false,
+            "columnNames": [
+              "tankId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_reminders_tankId` ON `${TABLE_NAME}` (`tankId`)"
+          },
+          {
+            "name": "index_maintenance_reminders_nextDueMillis",
+            "unique": false,
+            "columnNames": [
+              "nextDueMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_reminders_nextDueMillis` ON `${TABLE_NAME}` (`nextDueMillis`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "tanks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "tankId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "maintenance_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `reminderId` INTEGER, `tankId` INTEGER NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `completedAtMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, FOREIGN KEY(`reminderId`) REFERENCES `maintenance_reminders`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`tankId`) REFERENCES `tanks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reminderId",
+            "columnName": "reminderId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tankId",
+            "columnName": "tankId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "completedAtMillis",
+            "columnName": "completedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_maintenance_logs_reminderId",
+            "unique": false,
+            "columnNames": [
+              "reminderId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_logs_reminderId` ON `${TABLE_NAME}` (`reminderId`)"
+          },
+          {
+            "name": "index_maintenance_logs_tankId",
+            "unique": false,
+            "columnNames": [
+              "tankId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_logs_tankId` ON `${TABLE_NAME}` (`tankId`)"
+          },
+          {
+            "name": "index_maintenance_logs_completedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "completedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_logs_completedAtMillis` ON `${TABLE_NAME}` (`completedAtMillis`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "maintenance_reminders",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "reminderId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "tanks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "tankId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b69601601331b1ece4a9a19f326f5cc2')"
+    ]
+  }
+}

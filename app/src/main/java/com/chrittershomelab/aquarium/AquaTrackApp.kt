@@ -19,6 +19,10 @@ import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.reminders.ReminderScheduler
+import com.chrittershomelab.aquarium.updater.AppUpdateManager
+import com.chrittershomelab.aquarium.updater.AppUpdateNotificationHelper
+import com.chrittershomelab.aquarium.updater.AppUpdatePreferences
+import com.chrittershomelab.aquarium.updater.AppUpdateScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,6 +62,14 @@ class AppContainer(context: Context) {
         reminderScheduler = reminderScheduler,
         preferences = preferences
     )
+    val updatePreferences: AppUpdatePreferences = AppUpdatePreferences(appContext)
+    val appUpdateScheduler: AppUpdateScheduler = AppUpdateScheduler(appContext)
+    val appUpdateManager: AppUpdateManager = AppUpdateManager(
+        context = appContext,
+        baseOkHttpClient = okHttpClient,
+        preferences = updatePreferences,
+        scheduler = appUpdateScheduler
+    )
     val selectedTankId: MutableStateFlow<Long?> = MutableStateFlow(preferences.getSelectedTankId())
     val hardnessUnit: MutableStateFlow<HardnessUnit> = MutableStateFlow(preferences.getHardnessUnit())
     val isExperiencedKeeper: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isExperiencedKeeper())
@@ -76,6 +88,10 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
         super.onCreate()
         container = AppContainer(this)
         ReminderNotificationHelper.ensureChannel(this)
+        AppUpdateNotificationHelper.ensureChannel(this)
+        if (container.updatePreferences.isAutoCheckEnabled()) {
+            container.appUpdateScheduler.schedulePeriodicCheck()
+        }
         appScope.launch {
             container.repository.ensureSeededAndScheduled()
             container.speciesPhotoRepository.reconcileStoredPhotoUris()

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
@@ -55,9 +57,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
+import com.chrittershomelab.aquarium.data.local.TankPhotoTransformMath
+import com.chrittershomelab.aquarium.ui.theme.OceanAbyss
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -68,7 +77,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
-import coil.request.ImageRequest
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
@@ -221,9 +229,19 @@ fun TankSelectorBar(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 16.dp,
     showWaterTypeInSubtitle: Boolean = false,
-    showInlineChevron: Boolean = false
+    showInlineChevron: Boolean = false,
+    showTankBanner: Boolean = false,
+    latestTempF: Double? = null
 ) {
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
+    val bannerFile = remember(selectedTank?.id, selectedTank?.photoFileName, selectedTank?.photoUpdatedAt, showTankBanner) {
+        if (showTankBanner) {
+            TankPhotoStorage.resolveDisplayFile(context, selectedTank?.photoFileName)
+        } else {
+            null
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -231,6 +249,7 @@ fun TankSelectorBar(
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -282,7 +301,7 @@ fun TankSelectorBar(
                             val preset = TankSizePreset.fromKey(selectedTank.sizePreset)
                             val presetLabel = preset?.let { " • ${it.shortLabel}" }.orEmpty()
                             val waterTypeLabel = if (showWaterTypeInSubtitle) " • ${selectedTank.waterType.displayName}" else ""
-                            val co2Label = if (selectedTank.hasCo2) " • CO₂" else ""
+                            val co2Label = if (!showTankBanner && selectedTank.hasCo2) " • CO₂" else ""
                             val dims = if (showWaterTypeInSubtitle) {
                                 "${selectedTank.lengthIn.toInt()}\"×${selectedTank.widthIn.toInt()}\"×${selectedTank.heightIn.toInt()}\""
                             } else {
@@ -353,6 +372,68 @@ fun TankSelectorBar(
                     )
                 }
             }
+        }
+
+        if (showTankBanner && selectedTank != null) {
+            if (bannerFile != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                        .aspectRatio(TankPhotoTransformMath.CROP_ASPECT_RATIO)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            RoundedCornerShape(14.dp)
+                        )
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(bannerFile)
+                            .memoryCacheKey("${bannerFile.absolutePath}_${selectedTank.photoUpdatedAt}")
+                            .diskCacheKey("${bannerFile.absolutePath}_${selectedTank.photoUpdatedAt}")
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = "${selectedTank.name} photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Subtle dark gradient scrim at bottom/edges for visual depth & legibility
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    1f to OceanAbyss.copy(alpha = 0.6f)
+                                )
+                            )
+                    )
+                }
+            }
+
+            // Concise metadata strip beneath photo (or beneath header if no photo is set)
+            val co2Status = if (selectedTank.hasCo2) "On" else "Off"
+            val lightStatus = TankPhotoTransformMath.formatLightHours(selectedTank.lightHoursPerDay)
+            val tempStatus = TankPhotoTransformMath.formatTempLabel(latestTempF)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "CO₂: $co2Status  •  Light: $lightStatus  •  Temp: $tempStatus",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         }
     }
 }

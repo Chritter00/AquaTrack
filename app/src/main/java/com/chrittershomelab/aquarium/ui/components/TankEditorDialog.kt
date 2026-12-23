@@ -1,29 +1,44 @@
 package com.chrittershomelab.aquarium.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.CropRotate
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,12 +54,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.chrittershomelab.aquarium.data.local.TankPhotoEditDraft
+import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
+import com.chrittershomelab.aquarium.data.local.TankPhotoTransform
+import com.chrittershomelab.aquarium.data.local.TankPhotoTransformMath
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
@@ -53,6 +78,10 @@ import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
 import com.chrittershomelab.aquarium.domain.model.FilterType
 import com.chrittershomelab.aquarium.domain.model.TankSizePreset
 import com.chrittershomelab.aquarium.domain.model.WaterType
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,9 +90,11 @@ fun TankEditorDialog(
     initialFiltrations: List<TankFiltrationEntity> = emptyList(),
     filterCatalog: List<FilterCatalogItem> = emptyList(),
     onDismiss: () -> Unit,
-    onSave: (TankEntity, List<TankFiltrationEntity>) -> Unit,
+    onSave: (TankEntity, List<TankFiltrationEntity>, TankPhotoEditDraft?) -> Unit,
     onDelete: ((TankEntity) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val initialPreset = remember(initialTank) {
         if (initialTank == null) {
             TankSizePreset.GALLON_20_LONG
@@ -93,6 +124,30 @@ fun TankEditorDialog(
         mutableStateOf((initialTank?.gallons ?: initialPreset.gallons ?: 20.0).toString())
     }
     var hasCo2 by remember(initialTank) { mutableStateOf(initialTank?.hasCo2 ?: false) }
+    var lightHoursText by remember(initialTank) {
+        val initialHours = (initialTank?.lightHoursPerDay ?: 8f).coerceIn(0f, 24f)
+        mutableStateOf(
+            if (initialHours == initialHours.toInt().toFloat()) {
+                initialHours.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.1f", initialHours)
+            }
+        )
+    }
+    var photoDraft by remember(initialTank) {
+        mutableStateOf(
+            TankPhotoEditDraft(
+                photoFileName = initialTank?.photoFileName,
+                panX = initialTank?.photoPanX ?: 0f,
+                panY = initialTank?.photoPanY ?: 0f,
+                zoom = initialTank?.photoZoom ?: 1f,
+                rotationDeg = initialTank?.photoRotationDeg ?: 0f,
+                photoUpdatedAt = initialTank?.photoUpdatedAt ?: 0L
+            )
+        )
+    }
+    var isImportingPhoto by remember { mutableStateOf(false) }
+    var showPhotoAdjustDialog by remember { mutableStateOf(false) }
     var isWalstadMethod by remember(initialTank) { mutableStateOf(initialTank?.isWalstadMethod ?: false) }
     var showWalstadConfirmDialog by remember { mutableStateOf(false) }
     var showWalstadInfoDialog by remember { mutableStateOf(false) }
@@ -113,6 +168,83 @@ fun TankEditorDialog(
     var filterBeingReplaced by remember { mutableStateOf<TankFiltrationEntity?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
+    val stagingKeyBase = remember(initialTank) {
+        "pending_${initialTank?.id ?: 0L}_${UUID.randomUUID().toString().take(8)}"
+    }
+
+    fun dismissAndDiscardPendingPhoto() {
+        val currentDraft = photoDraft
+        if (currentDraft.pendingSourceKey != null || currentDraft.pendingDisplayKey != null) {
+            scope.launch {
+                TankPhotoStorage.discardPendingEdit(context, currentDraft)
+            }
+        }
+        onDismiss()
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isImportingPhoto = true
+        errorText = null
+        scope.launch {
+            val newSourceKey = "${stagingKeyBase}_${System.currentTimeMillis()}"
+            val importedSource = TankPhotoStorage.importSourcePhoto(
+                context = context,
+                sourceUri = uri,
+                key = newSourceKey
+            )
+            if (importedSource == null) {
+                isImportingPhoto = false
+                errorText = "Could not decode the selected image. Try another photo."
+                return@launch
+            }
+            val bakedDisplay = TankPhotoStorage.bakeDisplayPhoto(
+                context = context,
+                sourceFile = importedSource,
+                outputKey = newSourceKey,
+                transform = TankPhotoTransform()
+            )
+            val previousDraft = photoDraft
+            if (previousDraft.pendingSourceKey != null || previousDraft.pendingDisplayKey != null) {
+                TankPhotoStorage.discardPendingEdit(context, previousDraft)
+            }
+            photoDraft = TankPhotoEditDraft(
+                photoFileName = bakedDisplay?.name,
+                panX = 0f,
+                panY = 0f,
+                zoom = 1f,
+                rotationDeg = 0f,
+                photoUpdatedAt = System.currentTimeMillis(),
+                pendingSourceKey = newSourceKey,
+                pendingDisplayKey = bakedDisplay?.let { newSourceKey },
+                removed = false
+            )
+            isImportingPhoto = false
+            showPhotoAdjustDialog = true
+        }
+    }
+
+    val currentDisplayFile: File? = remember(photoDraft) {
+        if (photoDraft.removed) {
+            null
+        } else {
+            TankPhotoStorage.resolveDisplayFile(context, photoDraft.photoFileName)
+        }
+    }
+    val currentSourceFile: File? = remember(photoDraft, initialTank) {
+        if (photoDraft.removed) {
+            null
+        } else {
+            TankPhotoStorage.resolveSourceFile(
+                context = context,
+                tankId = initialTank?.id ?: 0L,
+                pendingSourceKey = photoDraft.pendingSourceKey
+            )
+        }
+    }
+
     fun syncGallonsIfNeeded(lStr: String, wStr: String, hStr: String, preset: TankSizePreset) {
         if (preset.isVolumeOverride) return
         val l = lStr.toDoubleOrNull() ?: return
@@ -124,7 +256,7 @@ fun TankEditorDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { dismissAndDiscardPendingPhoto() },
         title = {
             Text(if (initialTank == null) "New Aquarium" else "Edit Aquarium")
         },
@@ -136,6 +268,118 @@ fun TankEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Tank Photo section
+                Text("Tank Photo", style = MaterialTheme.typography.labelLarge)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(TankPhotoTransformMath.CROP_ASPECT_RATIO)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isImportingPhoto -> {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        }
+                        currentDisplayFile != null -> {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(currentDisplayFile)
+                                    .memoryCacheKey("${currentDisplayFile.absolutePath}_${photoDraft.photoUpdatedAt}")
+                                    .diskCacheKey("${currentDisplayFile.absolutePath}_${photoDraft.photoUpdatedAt}")
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = "Tank banner photo preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        else -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Text(
+                                    text = "No tank photo set",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isImportingPhoto,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (currentDisplayFile != null) "Change" else "Pick Photo",
+                            maxLines = 1
+                        )
+                    }
+                    if (currentSourceFile != null) {
+                        OutlinedButton(
+                            onClick = { showPhotoAdjustDialog = true },
+                            enabled = !isImportingPhoto
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CropRotate,
+                                contentDescription = "Adjust and straighten photo",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Adjust", maxLines = 1)
+                        }
+                    }
+                    if (currentDisplayFile != null || currentSourceFile != null) {
+                        IconButton(
+                            onClick = {
+                                val prev = photoDraft
+                                if (prev.pendingSourceKey != null || prev.pendingDisplayKey != null) {
+                                    scope.launch {
+                                        TankPhotoStorage.discardPendingEdit(context, prev)
+                                    }
+                                }
+                                photoDraft = TankPhotoEditDraft(
+                                    photoFileName = null,
+                                    removed = true
+                                )
+                            },
+                            enabled = !isImportingPhoto
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove tank photo",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -297,6 +541,86 @@ fun TankEditorDialog(
                         )
                     }
                     Switch(checked = hasCo2, onCheckedChange = { hasCo2 = it })
+                }
+
+                // Light Duration (hrs/day) section
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Light Duration (hrs/day)",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Daily photoperiod for planted tanks",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val current = lightHoursText.toFloatOrNull() ?: 8f
+                                val next = (current - 0.5f).coerceIn(0f, 24f)
+                                lightHoursText = if (next == next.toInt().toFloat()) {
+                                    next.toInt().toString()
+                                } else {
+                                    String.format(Locale.US, "%.1f", next)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = "Decrease light duration by 0.5 hours"
+                            )
+                        }
+                        OutlinedTextField(
+                            value = lightHoursText,
+                            onValueChange = { raw ->
+                                if (raw.isEmpty() || raw.matches(Regex("^\\d{0,2}(\\.\\d{0,1})?$"))) {
+                                    lightHoursText = raw
+                                }
+                            },
+                            label = { Text("Hours / day") },
+                            suffix = { Text("h") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                val current = lightHoursText.toFloatOrNull() ?: 8f
+                                val next = (current + 0.5f).coerceIn(0f, 24f)
+                                lightHoursText = if (next == next.toInt().toFloat()) {
+                                    next.toInt().toString()
+                                } else {
+                                    String.format(Locale.US, "%.1f", next)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Increase light duration by 0.5 hours"
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(6f, 8f, 10f, 12f).forEach { presetHrs ->
+                            val currentHrs = lightHoursText.toFloatOrNull()
+                            FilterChip(
+                                selected = currentHrs != null && kotlin.math.abs(currentHrs - presetHrs) < 0.05f,
+                                onClick = { lightHoursText = presetHrs.toInt().toString() },
+                                label = { Text("${presetHrs.toInt()}h") }
+                            )
+                        }
+                    }
                 }
 
                 Text("Water Type", style = MaterialTheme.typography.labelLarge)
@@ -487,11 +811,15 @@ fun TankEditorDialog(
                     val w = widthText.toDoubleOrNull()
                     val h = heightText.toDoubleOrNull()
                     val g = gallonsText.toDoubleOrNull()
+                    val parsedLightHours = lightHoursText.toFloatOrNull()?.coerceIn(0f, 24f) ?: 8f
                     if (trimmedName.isEmpty() || l == null || w == null || h == null || g == null ||
                         l <= 0 || w <= 0 || h <= 0 || g <= 0
                     ) {
                         errorText = "Enter a valid tank name and positive dimensions."
                     } else {
+                        val draftToCommit = photoDraft.takeIf {
+                            it.removed || it.pendingSourceKey != null || it.pendingDisplayKey != null
+                        }
                         onSave(
                             TankEntity(
                                 id = initialTank?.id ?: 0L,
@@ -504,9 +832,17 @@ fun TankEditorDialog(
                                 waterType = waterType,
                                 notes = notes.trim(),
                                 sizePreset = selectedPreset.name,
-                                isWalstadMethod = isWalstadMethod
+                                isWalstadMethod = isWalstadMethod,
+                                photoFileName = if (photoDraft.removed) null else initialTank?.photoFileName,
+                                photoPanX = if (photoDraft.removed) 0f else photoDraft.panX,
+                                photoPanY = if (photoDraft.removed) 0f else photoDraft.panY,
+                                photoZoom = if (photoDraft.removed) 1f else photoDraft.zoom,
+                                photoRotationDeg = if (photoDraft.removed) 0f else photoDraft.rotationDeg,
+                                photoUpdatedAt = if (photoDraft.removed) 0L else photoDraft.photoUpdatedAt,
+                                lightHoursPerDay = parsedLightHours
                             ),
-                            filtrations
+                            filtrations,
+                            draftToCommit
                         )
                         onDismiss()
                     }
@@ -516,11 +852,39 @@ fun TankEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = { dismissAndDiscardPendingPhoto() }) {
                 Text("Cancel")
             }
         }
     )
+
+    if (showPhotoAdjustDialog && currentSourceFile != null) {
+        val outputDisplayKey = photoDraft.pendingSourceKey ?: "${stagingKeyBase}_adj_${System.currentTimeMillis()}"
+        TankPhotoAdjustDialog(
+            sourceFile = currentSourceFile,
+            outputDisplayKey = outputDisplayKey,
+            initialTransform = TankPhotoTransform(
+                panX = photoDraft.panX,
+                panY = photoDraft.panY,
+                zoom = photoDraft.zoom,
+                rotationDeg = photoDraft.rotationDeg
+            ),
+            onDismiss = { showPhotoAdjustDialog = false },
+            onSaved = { displayFileName, updatedTransform, updatedAt ->
+                photoDraft = photoDraft.copy(
+                    photoFileName = displayFileName,
+                    panX = updatedTransform.panX,
+                    panY = updatedTransform.panY,
+                    zoom = updatedTransform.zoom,
+                    rotationDeg = updatedTransform.rotationDeg,
+                    photoUpdatedAt = updatedAt,
+                    pendingDisplayKey = outputDisplayKey,
+                    removed = false
+                )
+                showPhotoAdjustDialog = false
+            }
+        )
+    }
 
     if (showAddFilterPicker) {
         FilterPickerDialog(
