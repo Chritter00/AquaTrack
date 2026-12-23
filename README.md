@@ -9,7 +9,7 @@ AquaTrack helps fish keepers plan tank setups, track inhabitants and plants sepa
 
 
 
-## 📊 Development Status: ~45% Complete (Early Alpha)
+## 📊 Development Status: ~30% Complete (Early Alpha)
 
 | Tank Type | Status |
 | :--- | :--- |
