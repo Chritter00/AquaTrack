@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6-alpha (2026-12-23)
+
+### Bug Fixes
+- Fixed immediate crash on launch in signed release builds by disabling R8 code shrinking/minification.
+
 ## v0.5-alpha (2026-12-23)
 
 ### New Features & Improvements
