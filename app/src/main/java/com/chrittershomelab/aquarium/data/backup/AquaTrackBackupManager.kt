@@ -254,7 +254,6 @@ class AquaTrackBackupManager(
             parsed.isExperiencedKeeper?.let { experienced ->
                 preferences.setExperiencedKeeper(experienced)
             }
-            preferences.setInitialSampleTankSeeded(true)
             val firstTankId = database.tankDao().getAllTanks().firstOrNull()?.id
             preferences.setSelectedTankId(firstTankId)
             val enabledReminders = database.maintenanceReminderDao().getEnabledReminders()
@@ -331,6 +330,7 @@ class AquaTrackBackupManager(
                                     put("notes", t.notes)
                                     put("sizePreset", t.sizePreset)
                                     put("isWalstadMethod", t.isWalstadMethod)
+                                    put("isPlanted", t.isPlanted)
                                     put("lightHoursPerDay", t.lightHoursPerDay.toDouble())
                                     put("photoFileName", t.photoFileName)
                                     put("photoPanX", t.photoPanX.toDouble())
@@ -516,6 +516,21 @@ class AquaTrackBackupManager(
 
             val tanks = root.arrayOrEmpty("tanks").mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
+                val hasCo2 = obj.booleanOrDefault("hasCo2", false)
+                val (waterType, isLegacyPlantedFreshwater) = WaterType.parseWithLegacyPlantedFlag(
+                    obj.stringOrNull("waterType")
+                )
+                val isWalstadMethod = obj.booleanOrDefault("isWalstadMethod", false)
+                val inferredPlanted = hasCo2 || isWalstadMethod || isLegacyPlantedFreshwater
+                val rawIsPlanted = obj.booleanOrDefault("isPlanted", inferredPlanted) || isLegacyPlantedFreshwater
+                val rawLightHours = obj.doubleOrDefault("lightHoursPerDay", 8.0).toFloat()
+                val normalized = com.chrittershomelab.aquarium.domain.model.normalizeTankPlantFlags(
+                    waterType = waterType,
+                    isPlanted = rawIsPlanted,
+                    hasCo2 = hasCo2,
+                    isWalstadMethod = isWalstadMethod,
+                    lightHoursPerDay = rawLightHours
+                )
                 TankEntity(
                     id = obj.longOrDefault("id", 0L),
                     name = obj.stringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() }
@@ -524,18 +539,19 @@ class AquaTrackBackupManager(
                     widthIn = obj.doubleOrDefault("widthIn", 12.0).coerceAtLeast(1.0),
                     heightIn = obj.doubleOrDefault("heightIn", 12.0).coerceAtLeast(1.0),
                     gallons = obj.doubleOrDefault("gallons", 20.0).coerceAtLeast(0.5),
-                    hasCo2 = obj.booleanOrDefault("hasCo2", false),
-                    waterType = parseEnum(obj.stringOrNull("waterType"), WaterType.FRESHWATER),
+                    hasCo2 = normalized.hasCo2,
+                    waterType = normalized.waterType,
                     notes = obj.stringOrNull("notes").orEmpty(),
                     sizePreset = obj.stringOrNull("sizePreset"),
-                    isWalstadMethod = obj.booleanOrDefault("isWalstadMethod", false),
+                    isWalstadMethod = normalized.isWalstadMethod,
                     photoFileName = obj.stringOrNull("photoFileName"),
                     photoPanX = obj.doubleOrDefault("photoPanX", 0.0).toFloat().coerceIn(-1f, 1f),
                     photoPanY = obj.doubleOrDefault("photoPanY", 0.0).toFloat().coerceIn(-1f, 1f),
                     photoZoom = obj.doubleOrDefault("photoZoom", 1.0).toFloat().coerceIn(1f, 5f),
                     photoRotationDeg = obj.doubleOrDefault("photoRotationDeg", 0.0).toFloat(),
                     photoUpdatedAt = obj.longOrDefault("photoUpdatedAt", 0L),
-                    lightHoursPerDay = obj.doubleOrDefault("lightHoursPerDay", 8.0).toFloat().coerceIn(0f, 24f)
+                    lightHoursPerDay = normalized.lightHoursPerDay,
+                    isPlanted = normalized.isPlanted
                 )
             }
 

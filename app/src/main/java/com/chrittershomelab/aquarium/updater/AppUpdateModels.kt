@@ -114,3 +114,14 @@ data class AppUpdateUiState(
         get() = downloadPhase is UpdateDownloadPhase.Downloading ||
             downloadPhase is UpdateDownloadPhase.Verifying
 }
+
+sealed interface ChangelogBlock {
+    data class Heading(val text: String) : ChangelogBlock
+    data class Bullet(val text: String) : ChangelogBlock
+    data class Paragraph(val text: String) : ChangelogBlock
+}
+
+data class WhatsNewDialogState(
+    val versionName: String,
+    val blocks: List<ChangelogBlock>
+)

@@ -19,7 +19,7 @@ class AquaTrackConverters {
 
     @TypeConverter
     fun toWaterType(value: String): WaterType =
-        runCatching { WaterType.valueOf(value) }.getOrDefault(WaterType.FRESHWATER)
+        WaterType.parseWithLegacyPlantedFlag(value).first
 
     @TypeConverter
     fun fromSpeciesCategory(value: SpeciesCategory): String = value.name

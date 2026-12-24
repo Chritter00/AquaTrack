@@ -2,24 +2,11 @@ package com.chrittershomelab.aquarium.data.local
 
 import androidx.room.withTransaction
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesDao
-import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
-import com.chrittershomelab.aquarium.data.local.entity.TankEntity
-import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
-import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
-import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.SpeciesNameNormalizer
-import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
-import com.chrittershomelab.aquarium.domain.model.FilterType
 import com.chrittershomelab.aquarium.domain.model.GrowthRate
 import com.chrittershomelab.aquarium.domain.model.PlantCareProfile
-import com.chrittershomelab.aquarium.domain.model.ReminderType
-import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
-import com.chrittershomelab.aquarium.domain.model.TankSizePreset
-import com.chrittershomelab.aquarium.domain.model.WaterType
-import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
-import java.util.concurrent.TimeUnit
 
 object StarterCatalogSeed {
 
@@ -266,175 +253,14 @@ object StarterCatalogSeed {
 
     suspend fun ensureSeeded(
         database: AquaTrackDatabase,
-        nowMillis: Long = System.currentTimeMillis(),
-        seedSampleTankIfEmpty: Boolean = true,
         plantProfilesBySci: Map<String, PlantCareProfile> = emptyMap()
     ) {
-        val tankDao = database.tankDao()
-        val filtrationDao = database.tankFiltrationDao()
         val speciesDao = database.speciesDao()
-        val stockDao = database.tankStockDao()
-        val waterLogDao = database.waterLogDao()
-        val reminderDao = database.maintenanceReminderDao()
 
         database.withTransaction {
             normalizeExistingSpecies(speciesDao)
             seedMissingSpecies(speciesDao, plantProfilesBySci)
             backfillCareProfiles(speciesDao, plantProfilesBySci)
-
-            if (seedSampleTankIfEmpty && tankDao.count() == 0) {
-                val sampleTankId = tankDao.insert(
-                    TankEntity(
-                        name = "Living Room 20G Long",
-                        lengthIn = 30.0,
-                        widthIn = 12.0,
-                        heightIn = 12.0,
-                        gallons = 20.0,
-                        hasCo2 = false,
-                        waterType = WaterType.PLANTED_FRESHWATER,
-                        notes = "Low-tech planted community with driftwood, sponge pre-filter, and HOB filtration.",
-                        sizePreset = TankSizePreset.GALLON_20_LONG.name
-                    )
-                )
-
-                filtrationDao.insertAll(
-                    listOf(
-                        TankFiltrationEntity(
-                            tankId = sampleTankId,
-                            filterType = FilterType.HOB,
-                            mediaRating = FilterMediaRating.STANDARD,
-                            label = "AquaClear 50",
-                            enabled = true,
-                            catalogId = "aquaclear_50",
-                            loadedGph = 140.0,
-                            emptyGph = 200.0,
-                            maxGal = 50.0,
-                            bioScore = 4.4,
-                            mediaBaskets = 1,
-                            wattage = 6.0,
-                            hasMechanical = true,
-                            hasBiological = true,
-                            hasChemical = false,
-                            externalWaterVolumeGal = 0.5
-                        ),
-                        TankFiltrationEntity(
-                            tankId = sampleTankId,
-                            filterType = FilterType.SPONGE,
-                            mediaRating = FilterMediaRating.STANDARD,
-                            label = "Aquarium Co-Op Coarse Sponge (Small)",
-                            enabled = true,
-                            catalogId = "coop_sponge_small",
-                            loadedGph = 34.0,
-                            emptyGph = 45.0,
-                            maxGal = 20.0,
-                            bioScore = 2.4,
-                            mediaBaskets = 1,
-                            wattage = 2.0,
-                            hasMechanical = true,
-                            hasBiological = true,
-                            hasChemical = false,
-                            externalWaterVolumeGal = 0.0
-                        )
-                    )
-                )
-
-                suspend fun addStockIfFound(
-                    scientificName: String,
-                    qty: Int,
-                    stage: SizeStage = SizeStage.ADULT
-                ) {
-                    val species = speciesDao.getByScientificName(scientificName) ?: return
-                    stockDao.insert(
-                        TankStockEntity(
-                            tankId = sampleTankId,
-                            speciesId = species.id,
-                            quantity = qty,
-                            sizeStage = stage
-                        )
-                    )
-                }
-
-                addStockIfFound("Paracheirodon innesi", 8, SizeStage.ADULT)
-                addStockIfFound("Corydoras panda", 4, SizeStage.SUB_ADULT)
-                addStockIfFound("Caridina multidentata", 4, SizeStage.ADULT)
-                addStockIfFound("Microsorum pteropus", 2, SizeStage.ADULT)
-                addStockIfFound("Echinodorus grisebachii", 1, SizeStage.ADULT)
-                addStockIfFound("Vallisneria spiralis", 3, SizeStage.ADULT)
-
-                val dayMs = TimeUnit.DAYS.toMillis(1)
-                waterLogDao.insertAll(
-                    listOf(
-                        WaterLogEntity(
-                            tankId = sampleTankId,
-                            timestampMillis = nowMillis - 7 * dayMs,
-                            ph = 7.1,
-                            tempF = 76.0,
-                            ammoniaPpm = 0.0,
-                            nitritePpm = 0.0,
-                            nitratePpm = 15.0,
-                            notes = "Pre-water-change check; plants growing steadily."
-                        ),
-                        WaterLogEntity(
-                            tankId = sampleTankId,
-                            timestampMillis = nowMillis - 2 * dayMs,
-                            ph = 7.0,
-                            tempF = 76.4,
-                            ammoniaPpm = 0.0,
-                            nitritePpm = 0.0,
-                            nitratePpm = 10.0,
-                            notes = "Post 25% water change; clear water column."
-                        )
-                    )
-                )
-
-                reminderDao.insertAll(
-                    listOf(
-                        MaintenanceReminderEntity(
-                            tankId = sampleTankId,
-                            title = "25% Partial Water Change",
-                            type = ReminderType.WATER_CHANGE,
-                            intervalDays = 7,
-                            nextDueMillis = ReminderScheduleCalculator.computeNextDueMillis(
-                                dueInDays = 2,
-                                reminderHour = ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR,
-                                reminderMinute = ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE,
-                                nowMillis = nowMillis
-                            ),
-                            enabled = true,
-                            reminderHour = ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR,
-                            reminderMinute = ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE,
-                            waterChangeMinPercent = 25,
-                            waterChangeMaxPercent = 25,
-                            adjustForNitrates = false
-                        ),
-                        MaintenanceReminderEntity(
-                            tankId = sampleTankId,
-                            title = "All-in-One Liquid Fertilizer",
-                            type = ReminderType.FERT_DOSE,
-                            intervalDays = 3,
-                            nextDueMillis = nowMillis - TimeUnit.HOURS.toMillis(4),
-                            enabled = true,
-                            reminderHour = ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR,
-                            reminderMinute = ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE
-                        ),
-                        MaintenanceReminderEntity(
-                            tankId = sampleTankId,
-                            title = "Rinse Sponge Pre-Filter in Tank Water",
-                            type = ReminderType.FILTER_CLEAN,
-                            intervalDays = 14,
-                            nextDueMillis = ReminderScheduleCalculator.computeNextDueMillis(
-                                dueInDays = 9,
-                                reminderHour = ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR,
-                                reminderMinute = ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE,
-                                nowMillis = nowMillis
-                            ),
-                            enabled = true,
-                            reminderHour = ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR,
-                            reminderMinute = ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE
-                        )
-                    )
-                )
-            }
         }
     }
 }

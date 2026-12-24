@@ -38,7 +38,8 @@ data class TankEntity(
     val photoZoom: Float = 1f,
     val photoRotationDeg: Float = 0f,
     val photoUpdatedAt: Long = 0L,
-    val lightHoursPerDay: Float = 8f
+    val lightHoursPerDay: Float = 8f,
+    val isPlanted: Boolean = false
 )
 
 @Entity(
@@ -256,4 +257,30 @@ data class TankStockWithSpecies(
         entityColumn = "id"
     )
     val species: SpeciesEntity
+)
+
+@Entity(
+    tableName = "species_care_cache",
+    indices = [
+        Index(value = ["scientificName"])
+    ]
+)
+data class SpeciesCareCacheEntity(
+    @PrimaryKey val slug: String,
+    val scientificName: String,
+    val commonNames: String = "",
+    val rawJson: String,
+    val sourceUrl: String,
+    val maxLengthCm: Double? = null,
+    val tempMinC: Double? = null,
+    val tempMaxC: Double? = null,
+    val phMin: Double? = null,
+    val phMax: Double? = null,
+    val diet: String? = null,
+    val breedingSummary: String? = null,
+    val tankGallons: String? = null,
+    val groupOf: Int? = null,
+    val iucnStatus: String? = null,
+    val lede: String? = null,
+    val fetchedAtMillis: Long
 )

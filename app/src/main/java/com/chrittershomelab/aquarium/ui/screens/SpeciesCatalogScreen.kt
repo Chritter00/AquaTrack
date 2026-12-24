@@ -15,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -32,7 +35,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,6 +64,7 @@ import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,17 +90,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -100,6 +115,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
@@ -108,8 +126,10 @@ import com.chrittershomelab.aquarium.data.remote.ImportedSpeciesDraft
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.SpeciesCompatibility
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
+import com.chrittershomelab.aquarium.domain.model.AquaristAtlasSpeciesCare
 import com.chrittershomelab.aquarium.domain.model.FishBaseSpecies
 import com.chrittershomelab.aquarium.domain.model.GrowthRate
+import com.chrittershomelab.aquarium.domain.model.HobbyVariant
 import com.chrittershomelab.aquarium.domain.model.PlantCatalogItem
 import com.chrittershomelab.aquarium.domain.model.PlantNutrients
 import com.chrittershomelab.aquarium.domain.model.SizeStage
@@ -139,14 +159,15 @@ fun SpeciesCatalogScreen(
     onAddToTank: (Long, SpeciesEntity, Int, SizeStage) -> Unit,
     onAddCustomSpecies: (String, String, SpeciesCategory, Double, Double, Double, GrowthRate) -> Unit,
     onFishBaseSpeciesClick: (FishBaseSpecies) -> Unit,
+    onHobbyVariantClick: (HobbyVariant) -> Unit = {},
     onRetryFishBasePhotoFetch: (String) -> Unit,
     onSelectFishBasePhotoCandidate: (SpeciesPhotoCandidate) -> Unit,
-    onSaveFishBaseSpecies: (String, String, SpeciesCategory, Double, Double, Double, GrowthRate) -> Unit,
+    onSaveFishBaseSpecies: (String, String, SpeciesCategory, Double, Double, Double, GrowthRate, Boolean, Int) -> Unit,
     onDismissFishBaseDraft: () -> Unit,
     onPlantSpeciesClick: (PlantCatalogItem) -> Unit,
     onRetryPlantPhotoFetch: (String) -> Unit,
     onSelectPlantPhotoCandidate: (SpeciesPhotoCandidate) -> Unit,
-    onSavePlantSpecies: (String, String, SpeciesCategory, Double, Double, Double, GrowthRate) -> Unit,
+    onSavePlantSpecies: (String, String, SpeciesCategory, Double, Double, Double, GrowthRate, Boolean, Int) -> Unit,
     onDismissPlantDraft: () -> Unit,
     onOpenImportUrlDialog: (String) -> Unit = {},
     onImportUrlChange: (String) -> Unit = {},
@@ -161,6 +182,7 @@ fun SpeciesCatalogScreen(
     onRefreshPhotoCandidates: () -> Unit,
     onSelectPhotoCandidate: (SpeciesPhotoCandidate) -> Unit,
     onImportLocalPhoto: (Uri) -> Unit,
+    onImportPhotoFromUrl: (String) -> Unit = {},
     onTogglePhotoVerified: (SpeciesEntity, Boolean) -> Unit,
     onClearPhoto: (SpeciesEntity) -> Unit,
     onRenameSpecies: (SpeciesEntity, String) -> Unit,
@@ -168,7 +190,9 @@ fun SpeciesCatalogScreen(
     onClosePhotoPicker: () -> Unit,
     onConsumeSnackbar: () -> Unit,
     contentPadding: PaddingValues,
-    hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D
+    hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+    pendingEditSpeciesId: Long? = null,
+    onConsumePendingEditSpecies: () -> Unit = {}
 ) {
     var speciesForAddDialog by remember { mutableStateOf<SpeciesEntity?>(null) }
     var showCustomSpeciesDialog by remember { mutableStateOf(false) }
@@ -177,6 +201,7 @@ fun SpeciesCatalogScreen(
     var selectedSpeciesIds by remember { mutableStateOf(emptySet<Long>()) }
     var speciesPendingDelete by remember { mutableStateOf<List<SpeciesEntity>>(emptyList()) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
 
     val visibleSpeciesIds = remember(uiState.speciesList) {
         uiState.speciesList.map { it.id }.toSet()
@@ -198,6 +223,18 @@ fun SpeciesCatalogScreen(
             snackbarHostState.showSnackbar(msg)
             onConsumeSnackbar()
         }
+    }
+
+    LaunchedEffect(pendingEditSpeciesId, uiState.allSpeciesById, uiState.speciesList) {
+        val targetId = pendingEditSpeciesId ?: return@LaunchedEffect
+        val targetSpecies = uiState.allSpeciesById[targetId] ?: return@LaunchedEffect
+        val listIndex = uiState.speciesList.indexOfFirst { it.id == targetId }
+        if (listIndex >= 0) {
+            // Offset accounts for header/search/filter items preceding the local species list
+            listState.scrollToItem(listIndex + 1)
+        }
+        onOpenPhotoPicker(targetSpecies)
+        onConsumePendingEditSpecies()
     }
 
     BackHandler(enabled = isSelectionMode) {
@@ -238,6 +275,7 @@ fun SpeciesCatalogScreen(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -382,9 +420,9 @@ fun SpeciesCatalogScreen(
 
             item {
                 val searchPlaceholder = when (uiState.selectedCategory) {
-                    SpeciesCategory.FISH -> "Search catalog or FishBase (names, synonyms)..."
+                    SpeciesCategory.FISH -> "Search catalog or Aquarist Atlas (names, L-codes)..."
                     SpeciesCategory.PLANT -> "Search catalog or plants (names, synonyms)..."
-                    else -> "Search catalog, FishBase, or plants..."
+                    else -> "Search catalog, Aquarist Atlas, or plants..."
                 }
                 OutlinedTextField(
                     value = uiState.searchQuery,
@@ -435,6 +473,7 @@ fun SpeciesCatalogScreen(
                 fishBaseCompatibleCategory &&
                 (
                     uiState.isSearchingFishBase ||
+                        uiState.hobbyVariantResults.isNotEmpty() ||
                         uiState.fishBaseResults.isNotEmpty() ||
                         uiState.fishBaseSearchError != null
                     )
@@ -528,7 +567,7 @@ fun SpeciesCatalogScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Add from FishBase",
+                                text = "Add from Aquarist Atlas",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             if (uiState.isSearchingFishBase) {
@@ -547,7 +586,7 @@ fun SpeciesCatalogScreen(
                                     )
                                 }
                             } else {
-                                val count = uiState.fishBaseResults.size
+                                val count = uiState.hobbyVariantResults.size + uiState.fishBaseResults.size
                                 Text(
                                     text = "$count ${if (count == 1) "match" else "matches"}",
                                     style = MaterialTheme.typography.labelMedium,
@@ -574,14 +613,40 @@ fun SpeciesCatalogScreen(
                         }
                     }
 
-                    items(uiState.fishBaseResults, key = { "fb_${it.specCode}" }) { fbSpecies ->
-                        FishBaseResultCard(
-                            species = fbSpecies,
-                            inLocalCatalog = uiState.localScientificNames.contains(
-                                fbSpecies.scientificName.trim().lowercase()
-                            ),
-                            onClick = { onFishBaseSpeciesClick(fbSpecies) }
+                    items(uiState.hobbyVariantResults, key = { "variant_${it.id}" }) { variant ->
+                        HobbyVariantResultCard(
+                            variant = variant,
+                            onClick = { onHobbyVariantClick(variant) }
                         )
+                    }
+
+                    items(
+                        uiState.fishBaseResults,
+                        key = { "fb_${it.slug.ifBlank { it.specCode.toString() }}_${it.variantId ?: "base"}" }
+                    ) { fbSpecies ->
+                        if (fbSpecies.isVariant) {
+                            val variantItem = HobbyVariant(
+                                id = fbSpecies.variantId ?: fbSpecies.slug,
+                                parentSlug = fbSpecies.slug,
+                                parentScientificName = fbSpecies.parentScientificName ?: fbSpecies.scientificName,
+                                displayName = fbSpecies.displayCommonName,
+                                tradeCode = fbSpecies.variantTradeCode,
+                                notes = fbSpecies.variantNotes,
+                                parameterOverrides = fbSpecies.parameterOverrides
+                            )
+                            HobbyVariantResultCard(
+                                variant = variantItem,
+                                onClick = { onFishBaseSpeciesClick(fbSpecies) }
+                            )
+                        } else {
+                            FishBaseResultCard(
+                                species = fbSpecies,
+                                inLocalCatalog = uiState.localScientificNames.contains(
+                                    fbSpecies.scientificName.trim().lowercase()
+                                ),
+                                onClick = { onFishBaseSpeciesClick(fbSpecies) }
+                            )
+                        }
                     }
                 }
 
@@ -690,10 +755,13 @@ fun SpeciesCatalogScreen(
         AddCustomSpeciesDialog(
             fishBaseDraft = draft,
             isSaving = uiState.isSavingFishBaseSpecies,
+            activeTankName = uiState.selectedTank?.name,
+            defaultAddToActiveTank = true,
             onRetryDraftPhoto = onRetryFishBasePhotoFetch,
             onSelectDraftCandidate = onSelectFishBasePhotoCandidate,
             onDismiss = onDismissFishBaseDraft,
-            onSave = onSaveFishBaseSpecies
+            onSave = { _, _, _, _, _, _, _ -> },
+            onSaveDraft = onSaveFishBaseSpecies
         )
     }
 
@@ -702,10 +770,13 @@ fun SpeciesCatalogScreen(
             plantDraft = draft,
             isSaving = uiState.isSavingPlantSpecies,
             hardnessUnit = hardnessUnit,
+            activeTankName = uiState.selectedTank?.name,
+            defaultAddToActiveTank = true,
             onRetryDraftPhoto = onRetryPlantPhotoFetch,
             onSelectDraftCandidate = onSelectPlantPhotoCandidate,
             onDismiss = onDismissPlantDraft,
-            onSave = onSavePlantSpecies
+            onSave = { _, _, _, _, _, _, _ -> },
+            onSaveDraft = onSavePlantSpecies
         )
     }
 
@@ -735,6 +806,7 @@ fun SpeciesCatalogScreen(
             onRefreshCandidates = onRefreshPhotoCandidates,
             onSelectCandidate = onSelectPhotoCandidate,
             onImportLocalPhoto = onImportLocalPhoto,
+            onImportPhotoFromUrl = onImportPhotoFromUrl,
             onToggleVerified = onTogglePhotoVerified,
             onClearPhoto = onClearPhoto,
             onRenameSpecies = onRenameSpecies,
@@ -1323,7 +1395,13 @@ private fun SpeciesCatalogCard(
                 ) {
                     Icon(Icons.Rounded.ImageSearch, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Verify / Photo")
+                    Text(
+                        if (species.category == SpeciesCategory.PLANT && !species.cachedImageUri.isNullOrBlank()) {
+                            "Pick another photo"
+                        } else {
+                            "Verify / Photo"
+                        }
+                    )
                 }
                 FilledTonalButton(
                     onClick = onAddToTankClick,
@@ -1422,6 +1500,70 @@ private fun AddSpeciesToTankDialog(
 }
 
 @Composable
+private fun HobbyVariantResultCard(
+    variant: HobbyVariant,
+    onClick: () -> Unit
+) {
+    val statuses = AquaTrackThemeTokens.statusColors
+    val tradeCode = variant.normalizedTradeCode
+
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = variant.displayName,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "Variant of ${variant.parentScientificName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (tradeCode != null) {
+                        StatusBadge(text = tradeCode, palette = statuses.moderate)
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Add ${variant.displayName}",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            variant.notes?.takeIf { it.isNotBlank() }?.let { note ->
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FishBaseResultCard(
     species: FishBaseSpecies,
     inLocalCatalog: Boolean,
@@ -1429,10 +1571,13 @@ private fun FishBaseResultCard(
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
     val maxInches = species.maxLengthInches()
-    val sizeText = if (species.maxLengthCm > 0.0 && maxInches > 0.0) {
-        "Max: ${formatOneDecimal(maxInches)}\" (${formatOneDecimal(species.maxLengthCm)} cm)"
-    } else {
-        "Max length unlisted"
+    val sizeText = when {
+        species.maxLengthCm > 0.0 && maxInches > 0.0 ->
+            "Max: ${formatOneDecimal(maxInches)}\" (${formatOneDecimal(species.maxLengthCm)} cm)"
+        species.section.isNotBlank() ->
+            species.section
+        else ->
+            "Tap to fetch care facts"
     }
 
     Card(
@@ -1637,16 +1782,21 @@ private fun AddCustomSpeciesDialog(
     externalImportDraft: ImportedSpeciesDraft? = null,
     isSaving: Boolean = false,
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+    activeTankName: String? = null,
+    defaultAddToActiveTank: Boolean = false,
     onRetryDraftPhoto: (String) -> Unit = {},
     onSelectDraftCandidate: (SpeciesPhotoCandidate) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (String, String, SpeciesCategory, Double, Double, Double, GrowthRate) -> Unit,
+    onSaveDraft: ((String, String, SpeciesCategory, Double, Double, Double, GrowthRate, Boolean, Int) -> Unit)? = null,
     onSaveImported: (
         String, String, SpeciesCategory, Double, Double, Double, GrowthRate,
         Double?, Double?, Double?, Double?, Double?, Double?, Double?, Double?
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> }
 ) {
-    val draftKey = fishBaseDraft?.source?.specCode?.let { "fb_$it" }
+    val draftKey = fishBaseDraft?.variant?.id?.let { "variant_$it" }
+        ?: fishBaseDraft?.source?.slug?.takeIf { it.isNotBlank() }?.let { "atlas_$it" }
+        ?: fishBaseDraft?.source?.specCode?.let { "fb_$it" }
         ?: plantDraft?.source?.slug?.let { "plant_$it" }
         ?: externalImportDraft?.sourceUrl?.let { "url_$it" }
     var commonName by remember(draftKey) {
@@ -1714,12 +1864,36 @@ private fun AddCustomSpeciesDialog(
         mutableStateOf(externalImportDraft?.maxKh?.let { formatOneDecimal(it) }.orEmpty())
     }
     var errorText by remember(draftKey) { mutableStateOf<String?>(null) }
+    val showAddToTankOption = (fishBaseDraft != null || plantDraft != null) && !activeTankName.isNullOrBlank()
+    var addToActiveTank by remember(draftKey, showAddToTankOption, defaultAddToActiveTank) {
+        mutableStateOf(showAddToTankOption && defaultAddToActiveTank)
+    }
+    var tankQuantity by remember(draftKey) { mutableIntStateOf(1) }
+
+    // Update prefilled size & bioload once Aquarist Atlas care facts arrive.
+    val loadedCareSlug = fishBaseDraft?.careSheet?.slug
+    LaunchedEffect(draftKey, loadedCareSlug) {
+        val care = fishBaseDraft?.careSheet ?: return@LaunchedEffect
+        val inches = care.adultSizeInches
+        if (inches != null && inches > 0.0) {
+            adultSizeText = formatOneDecimal(fishBaseDraft.prefillAdultSizeIn)
+            scoreText = formatOneDecimal(fishBaseDraft.prefillBioloadScore)
+        }
+    }
 
     val dialogTitle = when {
-        fishBaseDraft != null -> "Add FishBase Species"
+        fishBaseDraft?.variant != null -> "Add Hobby Variant"
+        fishBaseDraft != null -> "Add from Aquarist Atlas"
         plantDraft != null -> "Add Plant Species"
         externalImportDraft != null -> "Review Imported Species"
         else -> "Add Custom Species"
+    }
+
+    val saveButtonLabel = when {
+        isSaving -> "Saving..."
+        showAddToTankOption && addToActiveTank -> "Save & Add to Tank"
+        showAddToTankOption && !addToActiveTank -> "Save to Catalog"
+        else -> "Save"
     }
 
     AlertDialog(
@@ -1743,14 +1917,23 @@ private fun AddCustomSpeciesDialog(
                         selectedCandidate = fishBaseDraft.selectedCandidate,
                         photoErrorMessage = fishBaseDraft.photoErrorMessage,
                         photoInfoMessage = fishBaseDraft.photoInfoMessage,
+                        isBaseSpeciesFallback = fishBaseDraft.isUsingBaseSpeciesPhotoFallback,
                         onRetryPhoto = { onRetryDraftPhoto(scientificName) },
                         onSelectCandidate = onSelectDraftCandidate
                     )
+                    val variant = fishBaseDraft.variant
                     val fbMeta = buildString {
-                        append("FishBase #${fishBaseDraft.source.specCode}")
+                        if (variant != null) {
+                            append("Variant of ${fishBaseDraft.prefillScientificName}")
+                            variant.normalizedTradeCode?.let { append(" • $it") }
+                        } else if (fishBaseDraft.source.section.isNotBlank()) {
+                            append(fishBaseDraft.source.section)
+                        } else {
+                            append("Aquarist Atlas")
+                        }
                         if (fishBaseDraft.source.maxLengthCm > 0.0) {
                             append(" • Max ${formatOneDecimal(fishBaseDraft.source.maxLengthCm)} cm")
-                        } else {
+                        } else if (!fishBaseDraft.isLoadingCare) {
                             append(" • Length unlisted (defaulted to 2.0\")")
                         }
                         if (fishBaseDraft.source.isBrackishTolerant) {
@@ -1761,6 +1944,19 @@ private fun AddCustomSpeciesDialog(
                         text = fbMeta,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    variant?.notes?.takeIf { it.isNotBlank() && fishBaseDraft.careSheet == null }?.let { note ->
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AquaristAtlasCareCard(
+                        isLoading = fishBaseDraft.isLoadingCare,
+                        careSheet = fishBaseDraft.careSheet,
+                        errorMessage = fishBaseDraft.careErrorMessage,
+                        fallbackAtlasUrl = fishBaseDraft.source.atlasUrl
                     )
                 }
 
@@ -1971,6 +2167,82 @@ private fun AddCustomSpeciesDialog(
                         ExtractedCareMetadataCard(draft = externalImportDraft)
                     }
                 }
+                if (showAddToTankOption && activeTankName != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (addToActiveTank) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { addToActiveTank = !addToActiveTank }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Checkbox(
+                                    checked = addToActiveTank,
+                                    onCheckedChange = { addToActiveTank = it }
+                                )
+                                Text(
+                                    text = "Also add to $activeTankName",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (addToActiveTank) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, bottom = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Quantity",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            enabled = tankQuantity > 1,
+                                            onClick = { if (tankQuantity > 1) tankQuantity-- }
+                                        ) {
+                                            Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity")
+                                        }
+                                        Text(
+                                            text = "$tankQuantity",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+                                        IconButton(
+                                            onClick = { tankQuantity++ }
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = "Increase quantity")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 errorText?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -2012,6 +2284,18 @@ private fun AddCustomSpeciesDialog(
                             khMinText.toDoubleOrNull(),
                             khMaxText.toDoubleOrNull()
                         )
+                    } else if (onSaveDraft != null && (fishBaseDraft != null || plantDraft != null)) {
+                        onSaveDraft(
+                            commonName,
+                            scientificName,
+                            category,
+                            size,
+                            if (category == SpeciesCategory.PLANT) 0.0 else score,
+                            if (category == SpeciesCategory.PLANT) score else 0.0,
+                            growthRate,
+                            showAddToTankOption && addToActiveTank,
+                            tankQuantity.coerceAtLeast(1)
+                        )
                     } else {
                         onSave(
                             commonName,
@@ -2025,7 +2309,7 @@ private fun AddCustomSpeciesDialog(
                     }
                 }
             ) {
-                Text(if (isSaving) "Saving..." else "Save")
+                Text(saveButtonLabel)
             }
         },
         dismissButton = {
@@ -2400,10 +2684,51 @@ private fun DraftPhotoPreviewCard(
     selectedCandidate: SpeciesPhotoCandidate?,
     photoErrorMessage: String?,
     photoInfoMessage: String?,
+    isBaseSpeciesFallback: Boolean = false,
     onRetryPhoto: () -> Unit,
     onSelectCandidate: (SpeciesPhotoCandidate) -> Unit
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val thumbnailListState = rememberLazyListState()
+    var lightboxCandidate by remember { mutableStateOf<SpeciesPhotoCandidate?>(null) }
+
+    val selectedIndex = remember(photoCandidates, selectedCandidate?.id) {
+        if (selectedCandidate == null) {
+            0
+        } else {
+            photoCandidates.indexOfFirst { it.id == selectedCandidate.id }.coerceAtLeast(0)
+        }
+    }
+    val pagerState = rememberPagerState(
+        initialPage = selectedIndex,
+        pageCount = { photoCandidates.size.coerceAtLeast(1) }
+    )
+
+    // Keep pager aligned if selectedCandidate changes externally (e.g., thumbnail tap or new fetch).
+    LaunchedEffect(selectedIndex, photoCandidates.size) {
+        if (photoCandidates.isNotEmpty() && selectedIndex in photoCandidates.indices && pagerState.currentPage != selectedIndex) {
+            pagerState.animateScrollToPage(selectedIndex)
+        }
+    }
+
+    // Propagate user swipes back to the caller's selected candidate and scroll thumbnail strip into view.
+    LaunchedEffect(pagerState.settledPage, photoCandidates) {
+        val page = pagerState.settledPage
+        if (photoCandidates.isNotEmpty() && page in photoCandidates.indices) {
+            val candidate = photoCandidates[page]
+            if (candidate.id != selectedCandidate?.id) {
+                onSelectCandidate(candidate)
+            }
+            thumbnailListState.animateScrollToItem(page)
+        }
+    }
+
+    val activeCandidate = if (photoCandidates.isNotEmpty()) {
+        photoCandidates.getOrElse(pagerState.currentPage) { selectedCandidate ?: photoCandidates.first() }
+    } else {
+        selectedCandidate
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -2415,122 +2740,241 @@ private fun DraftPhotoPreviewCard(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Full-width hero image preview with swipeable HorizontalPager
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 10f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when {
-                        isFetchingPhoto -> {
+                when {
+                    isFetchingPhoto -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(24.dp)
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Text(
+                                text = if (isPlant) "Fetching Wikimedia & plant photos..." else "Fetching species photo...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        selectedCandidate != null -> {
+                    }
+
+                    photoCandidates.isNotEmpty() -> {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            val candidate = photoCandidates[page]
                             SubcomposeAsyncImage(
                                 model = ImageRequest.Builder(context)
-                                    .data(selectedCandidate.previewUrl)
+                                    .data(candidate.previewUrl)
                                     .crossfade(true)
                                     .build(),
-                                contentDescription = displayName,
+                                contentDescription = "$displayName (${candidate.sourceName})",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.matchParentSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable { lightboxCandidate = candidate },
                                 loading = {
                                     Box(
-                                        modifier = Modifier.matchParentSize(),
+                                        modifier = Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         CircularProgressIndicator(
                                             strokeWidth = 2.dp,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(28.dp)
                                         )
                                     }
                                 },
                                 error = {
                                     Box(
-                                        modifier = Modifier.matchParentSize(),
+                                        modifier = Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.BrokenImage,
                                             contentDescription = "Photo unavailable",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(36.dp)
                                         )
                                     }
                                 }
                             )
                         }
-                        else -> {
+                    }
+
+                    else -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(16.dp)
+                        ) {
                             Icon(
                                 imageVector = if (isPlant) Icons.Rounded.Eco else Icons.Rounded.Pets,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = if (photoErrorMessage != null) "Photo lookup unavailable" else "No photo match found",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = photoErrorMessage ?: photoInfoMessage ?: "You can verify or pick a photo later.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = when {
-                            isFetchingPhoto -> "Fetching iNaturalist photo..."
-                            selectedCandidate != null -> "Photo match (${selectedCandidate.sourceName})"
-                            photoErrorMessage != null -> "Photo lookup unavailable"
-                            else -> "No photo match found"
-                        },
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = when {
-                            isFetchingPhoto -> "Searching $scientificName"
-                            selectedCandidate != null -> selectedCandidate.matchedTaxon.ifBlank { scientificName }
-                            photoErrorMessage != null -> photoErrorMessage
-                            else -> photoInfoMessage ?: "You can verify or pick a photo later."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                // Subtle top-left source badge overlay
+                if (!isFetchingPhoto && activeCandidate != null) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Black.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                    ) {
+                        Text(
+                            text = if (photoCandidates.size > 1) {
+                                "${activeCandidate.sourceName} • ${pagerState.currentPage + 1}/${photoCandidates.size}"
+                            } else {
+                                activeCandidate.sourceName
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
+                // Subtle top-right retry/refresh button overlay
                 if (!isFetchingPhoto) {
-                    IconButton(onClick = onRetryPhoto) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                    ) {
+                        IconButton(
+                            onClick = onRetryPhoto,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Retry photo lookup",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Subtle bottom-left fallback notice when showing wild-type/base species photos for a variant
+                if (!isFetchingPhoto && activeCandidate != null && isBaseSpeciesFallback) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, bottom = 8.dp, end = 44.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                    ) {
+                        Text(
+                            text = "Showing base species photo ($scientificName)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Subtle bottom-right zoom affordance overlay
+                if (!isFetchingPhoto && activeCandidate != null) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp),
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f)
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Retry photo lookup"
+                            imageVector = Icons.Rounded.ZoomIn,
+                            contentDescription = "Tap image to zoom",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(16.dp)
                         )
                     }
                 }
             }
 
+            // Caption line showing matched taxon / search status
+            Text(
+                text = when {
+                    isFetchingPhoto -> "Searching $scientificName"
+                    activeCandidate != null -> activeCandidate.matchedTaxon.ifBlank { scientificName }
+                    photoErrorMessage != null -> photoErrorMessage
+                    else -> photoInfoMessage ?: "Swipe or retry to check for another match."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // Larger 64.dp horizontal thumbnail strip with active border highlight
             if (photoCandidates.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(photoCandidates, key = { it.id }) { candidate ->
-                        val isSelected = selectedCandidate?.id == candidate.id
+                LazyRow(
+                    state = thumbnailListState,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(photoCandidates, key = { _, item -> item.id }) { index, candidate ->
+                        val isSelected = pagerState.currentPage == index || selectedCandidate?.id == candidate.id
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
+                                    width = if (isSelected) 2.5.dp else 1.dp,
                                     color = if (isSelected) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(10.dp)
                                 )
-                                .clickable { onSelectCandidate(candidate) }
+                                .clickable {
+                                    onSelectCandidate(candidate)
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(index)
+                                    }
+                                }
                         ) {
                             SubcomposeAsyncImage(
                                 model = ImageRequest.Builder(context)
@@ -2544,6 +2988,310 @@ private fun DraftPhotoPreviewCard(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    lightboxCandidate?.let { candidate ->
+        PhotoZoomLightboxDialog(
+            plantName = displayName.ifBlank { scientificName },
+            scientificName = scientificName,
+            candidate = candidate,
+            onDismiss = { lightboxCandidate = null }
+        )
+    }
+}
+
+@Composable
+private fun PhotoZoomLightboxDialog(
+    plantName: String,
+    scientificName: String,
+    candidate: SpeciesPhotoCandidate,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    val transformableState = rememberTransformableState { zoomChange, panChange, _ ->
+        val newScale = (scale * zoomChange).coerceIn(1f, 5f)
+        scale = newScale
+        offset = if (newScale > 1f) {
+            offset + panChange
+        } else {
+            Offset.Zero
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.96f))
+        ) {
+            SubcomposeAsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(candidate.imageUrl.ifBlank { candidate.previewUrl })
+                    .crossfade(true)
+                    .build(),
+                contentDescription = plantName,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+                    .transformable(state = transformableState),
+                loading = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                },
+                error = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BrokenImage,
+                            contentDescription = "Photo unavailable",
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                    }
+                }
+            )
+
+            // Top bar with plant name and close button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = plantName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (scientificName.isNotBlank() && !scientificName.equals(plantName, ignoreCase = true)) {
+                        Text(
+                            text = scientificName,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontStyle = FontStyle.Italic,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close fullscreen preview",
+                        tint = Color.White
+                    )
+                }
+            }
+
+            // Bottom credit / source bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = buildString {
+                        append(candidate.sourceName)
+                        if (candidate.license.isNotBlank()) {
+                            append(" • ${candidate.license}")
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White
+                )
+                if (candidate.attribution.isNotBlank()) {
+                    Text(
+                        text = candidate.attribution,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Pinch to zoom • Drag to pan",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.55f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AquaristAtlasCareCard(
+    isLoading: Boolean,
+    careSheet: AquaristAtlasSpeciesCare?,
+    errorMessage: String?,
+    fallbackAtlasUrl: String?
+) {
+    val uriHandler = LocalUriHandler.current
+    val statuses = AquaTrackThemeTokens.statusColors
+    val linkUrl = careSheet?.effectiveAttributionUrl ?: fallbackAtlasUrl
+
+    if (!isLoading && careSheet == null && errorMessage == null && linkUrl == null) return
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Care Facts",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (isLoading) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "Fetching...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (careSheet?.fromCache == true) {
+                    StatusBadge(text = "Cached offline", palette = statuses.optimal)
+                }
+            }
+
+            if (careSheet != null) {
+                val sizeParts = buildList {
+                    careSheet.adultSizeInches?.let { add("${formatOneDecimal(it)}\"") }
+                    careSheet.maxLengthCm?.takeIf { it > 0.0 }?.let { add("${formatOneDecimal(it)} cm") }
+                }
+                if (sizeParts.isNotEmpty()) {
+                    Text(
+                        text = "Max size: ${sizeParts.joinToString(" / ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val tempMinF = careSheet.tempMinF
+                val tempMaxF = careSheet.tempMaxF
+                if (tempMinF != null && tempMaxF != null) {
+                    val tempC = if (careSheet.tempMinC != null && careSheet.tempMaxC != null) {
+                        " (${formatOneDecimal(careSheet.tempMinC)}–${formatOneDecimal(careSheet.tempMaxC)}°C)"
+                    } else {
+                        ""
+                    }
+                    Text(
+                        text = "Temp: ${formatOneDecimal(tempMinF)}–${formatOneDecimal(tempMaxF)}°F$tempC",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (careSheet.phMin != null && careSheet.phMax != null) {
+                    Text(
+                        text = "pH: ${formatOneDecimal(careSheet.phMin)}–${formatOneDecimal(careSheet.phMax)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                careSheet.tankGallons?.let { gallons ->
+                    val groupSuffix = careSheet.groupOf?.let { " • Group of $it+" }.orEmpty()
+                    Text(
+                        text = "Tank: $gallons$groupSuffix",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                careSheet.diet?.let { diet ->
+                    Text(
+                        text = "Diet: $diet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                careSheet.breedingSummary?.let { breeding ->
+                    Text(
+                        text = "Breeding: $breeding",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                careSheet.iucnStatus?.let { status ->
+                    val label = careSheet.iucnStatusLabel?.let { "$status ($it)" } ?: status
+                    Text(
+                        text = "IUCN: $label",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                careSheet.hobbyNote?.takeIf { it.isNotBlank() }?.let { note ->
+                    Text(
+                        text = "Variant note: $note",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            } else if (errorMessage != null) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (linkUrl != null) {
+                Text(
+                    text = "Source: Aquarist Atlas ↗",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable {
+                        runCatching { uriHandler.openUri(linkUrl) }
+                    }
+                )
             }
         }
     }

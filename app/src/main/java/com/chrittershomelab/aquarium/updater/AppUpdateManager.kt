@@ -56,6 +56,12 @@ class AppUpdateManager(
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<AppUpdateUiState> = _uiState.asStateFlow()
 
+    private val _whatsNewDialog = MutableStateFlow<WhatsNewDialogState?>(null)
+    val whatsNewDialog: StateFlow<WhatsNewDialogState?> = _whatsNewDialog.asStateFlow()
+
+    @Volatile
+    private var isCheckingWhatsNew = false
+
     init {
         cleanupStalePartFiles()
     }
@@ -267,6 +273,49 @@ class AppUpdateManager(
         managerScope.launch {
             checkForUpdates(userInitiated)
         }
+    }
+
+    /**
+     * Checks GitHub Releases once on the first launch after an app update and populates
+     * [whatsNewDialog] with sanitized, end-user-friendly release notes.
+     *
+     * Never runs in debug builds and makes no network request once the installed
+     * version code has already been acknowledged.
+     */
+    suspend fun checkForWhatsNewAfterUpdate() {
+        if (BuildConfig.DEBUG) return
+
+        val currentVersionCode = BuildConfig.VERSION_CODE
+        val lastSeenVersionCode = preferences.getLastSeenVersionCode()
+        if (currentVersionCode <= lastSeenVersionCode) return
+        if (isCheckingWhatsNew || _whatsNewDialog.value != null) return
+
+        isCheckingWhatsNew = true
+        try {
+            val matchingRelease = withContext(Dispatchers.IO) {
+                val listBody = executeGitHubGet(AppUpdateParser.RELEASES_LIST_API_URL)
+                AppUpdateParser.parseReleaseForVersionJson(listBody, BuildConfig.VERSION_NAME)
+                    .getOrThrow()
+            } ?: return
+
+            val blocks = ChangelogSanitizer.sanitizeToBlocks(matchingRelease.body)
+            _whatsNewDialog.value = WhatsNewDialogState(
+                versionName = BuildConfig.VERSION_NAME,
+                blocks = blocks
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            // Stay silent offline or on API errors; leave lastSeenVersionCode unchanged
+            // so the notes can be fetched on a later launch when connectivity returns.
+        } finally {
+            isCheckingWhatsNew = false
+        }
+    }
+
+    fun dismissWhatsNew() {
+        preferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        _whatsNewDialog.value = null
     }
 
     fun startDownloadAndInstall(release: GitHubReleaseInfo? = _uiState.value.latestRelease) {

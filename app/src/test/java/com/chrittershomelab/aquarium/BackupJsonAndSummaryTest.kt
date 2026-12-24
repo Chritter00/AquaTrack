@@ -37,9 +37,10 @@ class BackupJsonAndSummaryTest {
                 heightIn = 21.0,
                 gallons = 75.0,
                 hasCo2 = true,
-                waterType = WaterType.PLANTED_FRESHWATER,
+                waterType = WaterType.FRESHWATER,
                 notes = "Dual canister",
-                sizePreset = TankSizePreset.GALLON_75.name
+                sizePreset = TankSizePreset.GALLON_75.name,
+                isPlanted = true
             )
         )
         val filtrations = listOf(
@@ -231,8 +232,9 @@ class BackupJsonAndSummaryTest {
             heightIn = 21.0,
             gallons = 75.0,
             hasCo2 = true,
-            waterType = WaterType.PLANTED_FRESHWATER,
-            sizePreset = TankSizePreset.GALLON_75.name
+            waterType = WaterType.FRESHWATER,
+            sizePreset = TankSizePreset.GALLON_75.name,
+            isPlanted = true
         )
         val filters = listOf(
             TankFiltrationEntity(

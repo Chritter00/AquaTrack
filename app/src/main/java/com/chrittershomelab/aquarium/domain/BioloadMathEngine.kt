@@ -499,7 +499,7 @@ fun resolveBioloadBannerVisibility(
 }
 
 /**
- * Unified, single-source-of-truth visual state consumed identically by Home ("Footprint Bioload")
+ * Unified, single-source-of-truth visual state consumed identically by Home ("Tank Bioload")
  * and Bioload ("Net Tank Bioload") screens.
  */
 data class BioloadVisualState(

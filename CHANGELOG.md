@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.7-alpha (2026-12-23)
+
+### New Features & Improvements
+- **In-App "What's New" Dialog**: After updating to a new release, AquaTrack now shows a clean summary of what changed right inside the app.
+- **Expanded Species & Hobby Variant Search**: Added a curated hobby variant overlay and improved common and scientific name matching (including plant aliases) so popular morphs, strains, and aquarium plants are much easier to find.
+- **Species Care Data Caching**: Added local caching for richer species care profiles (length, temperature, pH, diet, breeding summary, tank size, group size, and conservation status) for faster, more reliable browsing.
+- **Dedicated Planted Tank Toggle**: Simplified tank water types by separating "Planted" into its own setting alongside Freshwater, Brackish, and Saltwater, with CO₂ injection options shown specifically for planted tanks.
+- **Improved Tank Editor Validation**: Refreshed the tank creation and editing dialog with clearer required-field indicators, inline validation messages, and a streamlined layout.
+- **Dismissible Parameter Conflicts**: You can now dismiss specific water parameter conflict alerts per tank while still being notified if new conflicts arise.
+- **Smoother Photo Verification & Editing Flow**: Jumping from the Home screen to verify or change a species photo now returns you directly to your residents list after saving.
+- **Upgraded Species Photo Lookup**: Significantly improved photo discovery, candidate scoring, and the photo verification picker sheet.
+
+### Bug Fixes
+- Fixed bioload calculations to only apply CO₂ injection modifiers when a tank is marked as planted.
+- Improved tank summaries to clearly report whether a tank is planted and whether CO₂ injection is enabled.
+- Ensured parameter conflict dismissal states are properly cleaned up when a tank is deleted.
+
+### Database & Compatibility
+- Lowered minimum supported Android version to Android 10 (API 29).
+- Automatically migrates existing planted freshwater tanks to Freshwater with the Planted toggle enabled, and adds local storage for cached species care data.
+
 ## v0.6-alpha (2026-12-23)
 
 ### Bug Fixes

@@ -155,6 +155,38 @@ object AppUpdateParser {
     }
 
     /**
+     * Parses the JSON array returned by GitHub's `/releases` endpoint and returns the
+     * non-draft release matching [versionName].
+     * Prefers an exact tag match for `v<versionName>` (or `<versionName>`), falling back
+     * to checking if `tag_name` contains [versionName].
+     */
+    fun parseReleaseForVersionJson(
+        jsonText: String,
+        versionName: String
+    ): Result<GitHubReleaseInfo?> {
+        return runCatching {
+            val normalizedVersion = versionName.trim().removePrefix("v").removePrefix("V")
+            if (normalizedVersion.isEmpty()) return@runCatching null
+            val expectedTag = "v$normalizedVersion"
+
+            val array = json.parseToJsonElement(jsonText).jsonArray
+            val nonDraftReleases = array.mapNotNull { element ->
+                val obj = element.jsonObject
+                val parsed = parseReleaseObject(obj).getOrNull() ?: return@mapNotNull null
+                if (parsed.isDraft) return@mapNotNull null
+                parsed
+            }
+
+            nonDraftReleases.firstOrNull {
+                it.tagName.equals(expectedTag, ignoreCase = true) ||
+                    it.tagName.equals(normalizedVersion, ignoreCase = true)
+            } ?: nonDraftReleases.firstOrNull {
+                it.tagName.contains(normalizedVersion, ignoreCase = true)
+            }
+        }
+    }
+
+    /**
      * Parses the JSON payload returned by GitHub's `/releases/latest` endpoint.
      */
     fun parseLatestReleaseJson(jsonText: String): Result<GitHubReleaseInfo> {

@@ -10,8 +10,10 @@ import com.chrittershomelab.aquarium.data.local.AquaTrackDatabase
 import com.chrittershomelab.aquarium.data.remote.ExternalSpeciesImporter
 import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
+import com.chrittershomelab.aquarium.data.repository.AquaristAtlasSpeciesRepository
 import com.chrittershomelab.aquarium.data.repository.FilterCatalogRepository
 import com.chrittershomelab.aquarium.data.repository.FishBaseRepository
+import com.chrittershomelab.aquarium.data.repository.HobbyVariantRepository
 import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
 import com.chrittershomelab.aquarium.data.repository.PlantRepository
 import com.chrittershomelab.aquarium.domain.HardnessUnit
@@ -45,13 +47,23 @@ class AppContainer(context: Context) {
         plantCareCatalogRepository = plantCareCatalogRepository,
         calendarSyncManager = calendarSyncManager
     )
-    val fishBaseRepository: FishBaseRepository = FishBaseRepository(appContext)
+    val hobbyVariantRepository: HobbyVariantRepository = HobbyVariantRepository(appContext)
+    val fishBaseRepository: FishBaseRepository = FishBaseRepository(
+        context = appContext,
+        hobbyVariantRepository = hobbyVariantRepository
+    )
+    val aquaristAtlasSpeciesRepository: AquaristAtlasSpeciesRepository =
+        AquaristAtlasSpeciesRepository(
+            careCacheDao = database.speciesCareCacheDao(),
+            okHttpClient = okHttpClient
+        )
     val plantRepository: PlantRepository = PlantRepository(appContext)
     val filterCatalogRepository: FilterCatalogRepository = FilterCatalogRepository(appContext)
     val speciesPhotoRepository: SpeciesPhotoRepository = SpeciesPhotoRepository(
         context = appContext,
         speciesDao = database.speciesDao(),
-        okHttpClient = okHttpClient
+        okHttpClient = okHttpClient,
+        appPreferences = preferences
     )
     val externalSpeciesImporter: ExternalSpeciesImporter = ExternalSpeciesImporter(
         baseOkHttpClient = okHttpClient
@@ -75,6 +87,8 @@ class AppContainer(context: Context) {
     val isExperiencedKeeper: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isExperiencedKeeper())
     val tankBannerStates: MutableStateFlow<Map<Long, TankBioloadBannerState>> =
         MutableStateFlow(preferences.loadAllTankBannerStates())
+    val dismissedConflictsByTank: MutableStateFlow<Map<Long, Set<String>>> =
+        MutableStateFlow(preferences.loadAllDismissedConflictSignatures())
 }
 
 class AquaTrackApp : Application(), ImageLoaderFactory {
@@ -94,6 +108,7 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
         }
         appScope.launch {
             container.repository.ensureSeededAndScheduled()
+            runCatching { container.fishBaseRepository.preloadAndLogSummary() }
             container.speciesPhotoRepository.reconcileStoredPhotoUris()
             if (container.preferences.isPostRestoreSyncNeeded()) {
                 container.preferences.clearPostRestoreSyncNeeded()

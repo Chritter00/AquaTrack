@@ -1,5 +1,10 @@
 package com.chrittershomelab.aquarium.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -114,11 +120,22 @@ fun RecommendedParametersCard(
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
     useCompactGrid: Boolean = false,
     cornerRadius: Dp = 12.dp,
-    onConflictClick: ((List<ParameterConflict>) -> Unit)? = null
+    dismissedConflictSignatures: Set<String> = emptySet(),
+    onConflictClick: ((List<ParameterConflict>) -> Unit)? = null,
+    onDismissConflicts: ((Set<String>) -> Unit)? = null
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
     var showStabilityInfoSheet by remember { mutableStateOf(false) }
     var selectedTipItem by remember { mutableStateOf<EvaluatedParameter?>(null) }
+
+    val activeConflicts = remember(recommendations, dismissedConflictSignatures) {
+        recommendations?.conflicts?.filterNot { it.signature in dismissedConflictSignatures }.orEmpty()
+    }
+    val hasActiveConflicts = activeConflicts.isNotEmpty()
+    var lastDisplayedConflicts by remember { mutableStateOf(activeConflicts) }
+    if (activeConflicts.isNotEmpty()) {
+        lastDisplayedConflicts = activeConflicts
+    }
 
     val evaluated = remember(recommendations, latestLog) {
         TankParameterCalculator.evaluateLog(recommendations, latestLog)
@@ -126,12 +143,13 @@ fun RecommendedParametersCard(
     val swingWarnings = remember(recentLogs) {
         TankParameterCalculator.detectSwings(recentLogs)
     }
-    val cardSummary = remember(recommendations, evaluated, latestLog, swingWarnings) {
+    val cardSummary = remember(recommendations, evaluated, latestLog, swingWarnings, activeConflicts) {
         TankParameterCalculator.summarizeCardStatus(
             recommendations = recommendations,
             evaluated = evaluated,
             latestLog = latestLog,
-            swingWarnings = swingWarnings
+            swingWarnings = swingWarnings,
+            activeConflicts = activeConflicts
         )
     }
 
@@ -149,10 +167,10 @@ fun RecommendedParametersCard(
         else -> MaterialTheme.colorScheme.outlineVariant
     }
 
-    val conflictClickModifier = if (recommendations != null && recommendations.hasConflicts && onConflictClick != null) {
+    val conflictClickModifier = if (hasActiveConflicts && onConflictClick != null) {
         Modifier
             .clip(RoundedCornerShape(999.dp))
-            .clickable(role = Role.Button) { onConflictClick(recommendations.conflicts) }
+            .clickable(role = Role.Button) { onConflictClick(activeConflicts) }
     } else {
         Modifier
     }
@@ -521,79 +539,111 @@ fun RecommendedParametersCard(
             }
 
             // Compatibility conflicts banner
-            if (recommendations.hasConflicts) {
-                val bannerShape = RoundedCornerShape(if (useCompactGrid) 14.dp else 10.dp)
-                val bannerClickModifier = if (onConflictClick != null) {
-                    Modifier
-                        .clip(bannerShape)
-                        .clickable(role = Role.Button) { onConflictClick(recommendations.conflicts) }
-                } else {
-                    Modifier
-                }
-                Surface(
-                    shape = bannerShape,
-                    color = statuses.danger.container.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, statuses.danger.accent.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(bannerClickModifier)
-                ) {
-                    Column(
+            AnimatedVisibility(
+                visible = hasActiveConflicts,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                val displayedConflicts = lastDisplayedConflicts
+                if (displayedConflicts.isNotEmpty()) {
+                    val bannerShape = RoundedCornerShape(if (useCompactGrid) 14.dp else 10.dp)
+                    val bannerClickModifier = if (onConflictClick != null) {
+                        Modifier
+                            .clip(bannerShape)
+                            .clickable(role = Role.Button) { onConflictClick(displayedConflicts) }
+                    } else {
+                        Modifier
+                    }
+                    Surface(
+                        shape = bannerShape,
+                        color = statuses.danger.container.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, statuses.danger.accent.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .then(bannerClickModifier)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = null,
-                                tint = statuses.danger.accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (useCompactGrid && recommendations.conflicts.size == 1) {
-                                    val c = recommendations.conflicts.first()
-                                    val highRange = c.parameter.formatRange(c.highMinSpecies.min, c.highMinSpecies.max, hardnessUnit)
-                                    val lowRange = c.parameter.formatRange(c.lowMaxSpecies.min, c.lowMaxSpecies.max, hardnessUnit)
-                                    "${c.parameter.label} Conflict: ${c.lowMaxSpecies.commonName} needs $lowRange, while ${c.highMinSpecies.commonName} needs $highRange."
-                                } else {
-                                    "Compatibility Conflict Detected"
-                                },
-                                style = if (useCompactGrid && recommendations.conflicts.size == 1) {
-                                    MaterialTheme.typography.bodySmall
-                                } else {
-                                    MaterialTheme.typography.labelMedium
-                                },
-                                fontWeight = FontWeight.Medium,
-                                color = statuses.danger.content,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (!useCompactGrid || recommendations.conflicts.size > 1) {
-                            recommendations.conflicts.forEach { conflict ->
-                                val desc = if (useCompactGrid) {
-                                    conflict.describe(hardnessUnit).replaceFirst(" conflict:", " Conflict:")
-                                } else {
-                                    "• ${conflict.describe(hardnessUnit)}"
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 12.dp,
+                                        top = 10.dp,
+                                        bottom = 10.dp,
+                                        end = if (onDismissConflicts != null) 44.dp else 12.dp
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = statuses.danger.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = if (useCompactGrid && displayedConflicts.size == 1) {
+                                            val c = displayedConflicts.first()
+                                            val highRange = c.parameter.formatRange(c.highMinSpecies.min, c.highMinSpecies.max, hardnessUnit)
+                                            val lowRange = c.parameter.formatRange(c.lowMaxSpecies.min, c.lowMaxSpecies.max, hardnessUnit)
+                                            "${c.parameter.label} Conflict: ${c.lowMaxSpecies.commonName} needs $lowRange, while ${c.highMinSpecies.commonName} needs $highRange."
+                                        } else {
+                                            "Compatibility Conflict Detected"
+                                        },
+                                        style = if (useCompactGrid && displayedConflicts.size == 1) {
+                                            MaterialTheme.typography.bodySmall
+                                        } else {
+                                            MaterialTheme.typography.labelMedium
+                                        },
+                                        fontWeight = FontWeight.Medium,
+                                        color = statuses.danger.content,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
-                                Text(
-                                    text = desc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = statuses.danger.content
-                                )
+                                if (!useCompactGrid || displayedConflicts.size > 1) {
+                                    displayedConflicts.forEach { conflict ->
+                                        val desc = if (useCompactGrid) {
+                                            conflict.describe(hardnessUnit).replaceFirst(" conflict:", " Conflict:")
+                                        } else {
+                                            "• ${conflict.describe(hardnessUnit)}"
+                                        }
+                                        Text(
+                                            text = desc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = statuses.danger.content
+                                        )
+                                    }
+                                }
+                                if (onConflictClick != null) {
+                                    Text(
+                                        text = "Tap to highlight conflicting species below",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = statuses.danger.accent.copy(alpha = 0.9f)
+                                    )
+                                }
                             }
-                        }
-                        if (onConflictClick != null) {
-                            Text(
-                                text = "Tap to highlight conflicting species below",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statuses.danger.accent.copy(alpha = 0.9f)
-                            )
+
+                            if (onDismissConflicts != null) {
+                                IconButton(
+                                    onClick = {
+                                        onDismissConflicts(displayedConflicts.map { it.signature }.toSet())
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss conflict warning",
+                                        tint = statuses.danger.content.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

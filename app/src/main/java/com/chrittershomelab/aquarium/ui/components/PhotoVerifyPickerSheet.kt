@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.domain.model.SpeciesPhotoCandidate
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.PhotoPickerUiState
@@ -75,6 +77,7 @@ fun PhotoVerifyPickerSheet(
     onRefreshCandidates: () -> Unit,
     onSelectCandidate: (SpeciesPhotoCandidate) -> Unit,
     onImportLocalPhoto: (Uri) -> Unit,
+    onImportPhotoFromUrl: (String) -> Unit = {},
     onToggleVerified: (SpeciesEntity, Boolean) -> Unit,
     onClearPhoto: (SpeciesEntity) -> Unit,
     onRenameSpecies: (SpeciesEntity, String) -> Unit,
@@ -91,6 +94,7 @@ fun PhotoVerifyPickerSheet(
     val statuses = AquaTrackThemeTokens.statusColors
     val species = state.species
     var showRenameDialog by remember(species.id) { mutableStateOf(false) }
+    var showPasteUrlDialog by remember(species.id) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -210,31 +214,45 @@ fun PhotoVerifyPickerSheet(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onRefreshCandidates,
                     enabled = !state.isFetchingCandidates && !state.isSavingPhoto,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Fetch API Photos")
                 }
-                OutlinedButton(
-                    onClick = {
-                        localPhotoLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    enabled = !state.isSavingPhoto,
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Local Photo")
+                    OutlinedButton(
+                        onClick = {
+                            localPhotoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !state.isSavingPhoto,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Local Photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = { showPasteUrlDialog = true },
+                        enabled = !state.isSavingPhoto,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Paste URL", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
 
@@ -284,7 +302,11 @@ fun PhotoVerifyPickerSheet(
                 }
             } else if (state.candidates.isNotEmpty()) {
                 Text(
-                    text = "Tap a candidate to cache offline & mark verified",
+                    text = if (species.category == SpeciesCategory.PLANT) {
+                        "Ranked for submerged aquarium photos • tap to cache & override"
+                    } else {
+                        "Tap a candidate to cache offline & mark verified"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -360,6 +382,113 @@ fun PhotoVerifyPickerSheet(
             },
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showPasteUrlDialog) {
+        val context = LocalContext.current
+        var urlInput by remember(species.id) { mutableStateOf("") }
+        var previewError by remember(urlInput) { mutableStateOf(false) }
+        val trimmedUrl = urlInput.trim()
+        val parsedScheme = runCatching { Uri.parse(trimmedUrl).scheme?.lowercase() }.getOrNull()
+        val isUrlSyntaxValid = (parsedScheme == "http" || parsedScheme == "https") &&
+            trimmedUrl.substringAfter("://", "").contains('.')
+        val showValidationError = trimmedUrl.isNotEmpty() && !isUrlSyntaxValid
+
+        AlertDialog(
+            onDismissRequest = { showPasteUrlDialog = false },
+            title = { Text("Paste Image URL") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Direct image URL (https://...)") },
+                        singleLine = true,
+                        isError = showValidationError,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (showValidationError) {
+                        Text(
+                            text = "Enter a valid http:// or https:// image URL.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (isUrlSyntaxValid) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SubcomposeAsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(trimmedUrl)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = "URL image preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp),
+                                loading = {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                                },
+                                onSuccess = { previewError = false },
+                                onError = { previewError = true },
+                                error = {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.BrokenImage,
+                                            contentDescription = "Preview failed",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                        Text(
+                                            text = "Could not load image preview",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        if (!previewError) {
+                            Text(
+                                text = "Image will be cached offline and marked Verified.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Paste a direct link to a JPG, PNG, or WebP image.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onImportPhotoFromUrl(trimmedUrl)
+                        showPasteUrlDialog = false
+                    },
+                    enabled = isUrlSyntaxValid && !state.isSavingPhoto
+                ) {
+                    Text("Save & Verify")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasteUrlDialog = false }) {
                     Text("Cancel")
                 }
             }

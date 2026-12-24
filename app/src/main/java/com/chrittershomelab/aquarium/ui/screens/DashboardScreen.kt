@@ -1,6 +1,7 @@
 package com.chrittershomelab.aquarium.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,11 +34,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
@@ -64,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,11 +78,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -116,9 +128,7 @@ import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
 import com.chrittershomelab.aquarium.ui.components.bioloadVisualStatePalette
 import com.chrittershomelab.aquarium.ui.components.toVisualState
 import com.chrittershomelab.aquarium.ui.components.copyToClipboard
-import com.chrittershomelab.aquarium.ui.components.formatEffectiveVolumeLabel
 import com.chrittershomelab.aquarium.ui.components.formatShortDateTime
-import com.chrittershomelab.aquarium.ui.components.formatSpecNumber
 import com.chrittershomelab.aquarium.ui.components.waterHealthPalette
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.theme.BioloadFilterOffset
@@ -132,6 +142,52 @@ private val DashboardCardSpacing = 18.dp
 private val DashboardCardPadding = 16.dp
 private val PillShape = RoundedCornerShape(999.dp)
 
+private fun Modifier.verticalLazyListScrollbar(
+    state: LazyListState,
+    color: Color,
+    width: Dp = 3.dp,
+    endPadding: Dp = 4.dp,
+    topInset: Dp = 8.dp,
+    bottomInset: Dp = 8.dp,
+    minThumbHeight: Dp = 32.dp
+): Modifier = drawWithContent {
+    drawContent()
+
+    val layoutInfo = state.layoutInfo
+    val totalItems = layoutInfo.totalItemsCount
+    val visibleItems = layoutInfo.visibleItemsInfo
+    if (totalItems == 0 || visibleItems.isEmpty()) return@drawWithContent
+    if (!state.canScrollForward && !state.canScrollBackward) return@drawWithContent
+
+    val topPx = topInset.toPx()
+    val bottomPx = bottomInset.toPx()
+    val trackHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
+
+    val averageItemSize = visibleItems.sumOf { it.size }.toFloat() / visibleItems.size
+    val estimatedTotalHeight = (averageItemSize * totalItems)
+        .coerceAtLeast(size.height + 1f)
+    val viewportHeight = layoutInfo.viewportSize.height.toFloat().coerceAtLeast(1f)
+
+    val firstVisible = visibleItems.first()
+    val scrollOffset = (firstVisible.index * averageItemSize) - firstVisible.offset
+    val maxScrollOffset = (estimatedTotalHeight - viewportHeight).coerceAtLeast(1f)
+    val progress = (scrollOffset / maxScrollOffset).coerceIn(0f, 1f)
+
+    val rawThumbHeight = (viewportHeight / estimatedTotalHeight) * trackHeight
+    val thumbHeight = rawThumbHeight.coerceIn(minThumbHeight.toPx().coerceAtMost(trackHeight), trackHeight)
+    val thumbTop = topPx + progress * (trackHeight - thumbHeight)
+    val thumbWidthPx = width.toPx()
+    val thumbLeft = size.width - endPadding.toPx() - thumbWidthPx
+    val cornerRadius = CornerRadius(thumbWidthPx / 2f, thumbWidthPx / 2f)
+
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(x = thumbLeft, y = thumbTop),
+        size = Size(width = thumbWidthPx, height = thumbHeight),
+        cornerRadius = cornerRadius
+    )
+}
+
 @Composable
 fun DashboardScreen(
     uiState: DashboardUiState,
@@ -141,7 +197,6 @@ fun DashboardScreen(
     onEditTankClick: (TankEntity) -> Unit,
     onOpenSettingsSheet: () -> Unit,
     onBuildTankSummary: () -> String?,
-    onOpenBioloadTab: () -> Unit,
     onOpenSpeciesTab: () -> Unit,
     onOpenWaterLogsTab: () -> Unit,
     onOpenRemindersTab: () -> Unit,
@@ -149,6 +204,10 @@ fun DashboardScreen(
     onUpdateStockQuantity: (TankStockWithSpecies, Int) -> Unit,
     onRemoveStock: (Long) -> Unit,
     onDismissWaterChangeBanner: (String?) -> Unit,
+    onDismissConflicts: (Set<String>) -> Unit = {},
+    onEditSpeciesClick: (Long) -> Unit = {},
+    scrollToResidentsPending: Boolean = false,
+    onConsumeScrollToResidents: () -> Unit = {},
     contentPadding: PaddingValues,
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D
 ) {
@@ -156,6 +215,16 @@ fun DashboardScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val bottomBarPadding = contentPadding.calculateBottomPadding()
+    val bottomBarPaddingPx = with(LocalDensity.current) { bottomBarPadding.roundToPx() }
+    val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
+    val showScrollDownHint by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0 &&
+                listState.canScrollForward
+        }
+    }
     var highlightedConflictNames by remember(uiState.tank?.id) { mutableStateOf<Set<String>>(emptySet()) }
     var conflictHighlightLabel by remember(uiState.tank?.id) { mutableStateOf<String?>(null) }
     var selectedResidentForEdit by remember { mutableStateOf<TankStockWithSpecies?>(null) }
@@ -173,6 +242,14 @@ fun DashboardScreen(
     LaunchedEffect(carouselState.hasInvertebrates, selectedResidentFilter) {
         if (selectedResidentFilter == ResidentFilter.INVERTEBRATES && !carouselState.hasInvertebrates) {
             selectedResidentFilter = ResidentFilter.ALL
+        }
+    }
+
+    LaunchedEffect(scrollToResidentsPending, uiState.tank?.id) {
+        if (scrollToResidentsPending && uiState.tank != null) {
+            val residentsIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            listState.scrollToItem(residentsIndex)
+            onConsumeScrollToResidents()
         }
     }
 
@@ -219,19 +296,31 @@ fun DashboardScreen(
                 }
             }
 
-            LazyColumn(
-                state = listState,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 14.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 24.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(DashboardCardSpacing)
+                    .weight(1f)
             ) {
+                val scrollbarColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                val backgroundColor = MaterialTheme.colorScheme.background
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalLazyListScrollbar(
+                            state = listState,
+                            color = scrollbarColor,
+                            bottomInset = bottomBarPadding + 8.dp
+                        ),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 14.dp,
+                        bottom = bottomBarPadding + 24.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(DashboardCardSpacing)
+                ) {
                 item(key = "tank_selector") {
                     TankSelectorBar(
                         tanks = tanks,
@@ -274,8 +363,7 @@ fun DashboardScreen(
                                             snackbarHostState.showSnackbar("Copied ${tank.name} summary.")
                                         }
                                     }
-                                },
-                                onOpenBioloadTab = onOpenBioloadTab
+                                }
                             )
                         }
                     }
@@ -295,7 +383,9 @@ fun DashboardScreen(
                             hardnessUnit = hardnessUnit,
                             useCompactGrid = true,
                             cornerRadius = DashboardCardRadius,
-                            onConflictClick = handleConflictClick
+                            dismissedConflictSignatures = uiState.dismissedConflictSignatures,
+                            onConflictClick = handleConflictClick,
+                            onDismissConflicts = onDismissConflicts
                         )
                     }
 
@@ -322,6 +412,78 @@ fun DashboardScreen(
                         )
                     }
                 }
+                }
+
+                // Soft vertical fade gradient scrim at bottom edge while more content exists below
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = canScrollForward,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(220)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = bottomBarPadding)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        backgroundColor.copy(alpha = 0.90f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                // Subtle floating down-chevron pill shown at top of Home screen to cue scrolling
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScrollDownHint,
+                    enter = fadeIn(animationSpec = tween(250)),
+                    exit = fadeOut(animationSpec = tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = bottomBarPadding + 10.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            scope.launch {
+                                val layoutInfo = listState.layoutInfo
+                                val total = layoutInfo.totalItemsCount
+                                if (total > 1) {
+                                    val visibleBottom = layoutInfo.viewportEndOffset - bottomBarPaddingPx
+                                    val nextIndex = layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.offset + it.size > visibleBottom }
+                                        ?.index
+                                        ?: (layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 1)
+                                    listState.animateScrollToItem(nextIndex.coerceIn(1, total - 1))
+                                }
+                            }
+                        },
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Scroll down to more cards"
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -342,6 +504,11 @@ fun DashboardScreen(
             ResidentQuickEditDialog(
                 item = liveItem,
                 onDismiss = { selectedResidentForEdit = null },
+                onEditSpecies = {
+                    val speciesId = liveItem.species.id
+                    selectedResidentForEdit = null
+                    onEditSpeciesClick(speciesId)
+                },
                 onDecrement = { onUpdateStockQuantity(liveItem, liveItem.stock.quantity - 1) },
                 onIncrement = { onUpdateStockQuantity(liveItem, liveItem.stock.quantity + 1) },
                 onRemove = {
@@ -428,8 +595,7 @@ private fun BioloadSnapshotCard(
     isExperiencedKeeper: Boolean,
     waterChangeBannerDismissedForTier: String?,
     onDismissWaterChangeTip: (String?) -> Unit,
-    onCopySummary: () -> Unit,
-    onOpenBioloadTab: () -> Unit
+    onCopySummary: () -> Unit
 ) {
     val visualState = remember(bioload, isExperiencedKeeper) {
         bioload.toVisualState(isExperiencedAcknowledged = isExperiencedKeeper)
@@ -443,18 +609,6 @@ private fun BioloadSnapshotCard(
             (enabledFilters.isNotEmpty() && bioload.turnoverRate < BioloadCalculator.MIN_TURNOVER_TARGET)
         )
     val walstadStatus = if (tank.isWalstadMethod) bioload.walstadBalanceStatus else null
-    val filterSummary = if (enabledFilters.isEmpty()) {
-        "Filter: None configured"
-    } else {
-        val names = enabledFilters.joinToString(" + ") { it.label.ifBlank { it.filterType.shortLabel } }
-        val gphText = formatSpecNumber(bioload.totalLoadedGph)
-        val ratedText = if (bioload.combinedRatedMaxGal > 0.0) {
-            " • Max ${formatSpecNumber(bioload.combinedRatedMaxGal)}g"
-        } else {
-            ""
-        }
-        "Filter: $names ($gphText GPH • ${bioload.turnoverRate}x turnover$ratedText)"
-    }
 
     Card(
         shape = RoundedCornerShape(DashboardCardRadius),
@@ -478,7 +632,7 @@ private fun BioloadSnapshotCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Footprint Bioload",
+                        text = "Tank Bioload",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -504,47 +658,12 @@ private fun BioloadSnapshotCard(
                     }
                 }
                 Text(
-                    text = "${bioload.footprintAreaSqIn.toInt()} sq in base • ${formatEffectiveVolumeLabel(bioload)}",
+                    text = "${BioloadCalculator.formatVolumeGal(tank.gallons)} gal",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-
-            // Hero metric
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "${formatOneDecimal(bioload.netBioloadPercent)}%",
-                        fontSize = 32.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accent
-                    )
-                    Text(
-                        text = visualState.headlineLabel,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    )
-                }
-                Text(
-                    text = visualState.subtitleText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                visualState.secondaryClarityText?.let { clarity ->
-                    Text(
-                        text = clarity,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
-                    )
-                }
             }
 
             // Under-filtration warning banner (< 3x turnover threshold) or dynamic Walstad balance banner
@@ -632,7 +751,8 @@ private fun BioloadSnapshotCard(
             BioloadSegmentedBar(
                 breakdown = bioload,
                 visualState = visualState,
-                hasCo2 = tank.hasCo2
+                hasCo2 = tank.isPlanted && tank.hasCo2,
+                showLegend = false
             )
 
             // 2×2 stat grid so full labels display cleanly with zero truncation
@@ -674,34 +794,6 @@ private fun BioloadSnapshotCard(
                         modifier = Modifier.weight(1f)
                     )
                 }
-            }
-
-            // Filter summary (wraps up to 2 lines to avoid truncating specs)
-            Text(
-                text = filterSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isUnderFiltered) statuses.danger.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            // Pill CTA button
-            FilledTonalButton(
-                onClick = onOpenBioloadTab,
-                shape = PillShape,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.primary
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Simulate & Tune Bioload",
-                    style = MaterialTheme.typography.labelLarge
-                )
             }
         }
     }
@@ -1137,11 +1229,6 @@ private fun ResidentsCarouselSection(
     onResidentClick: (TankStockWithSpecies) -> Unit
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
-    val carouselListState = rememberLazyListState()
-
-    LaunchedEffect(carouselState.effectiveFilter) {
-        carouselListState.scrollToItem(0)
-    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1269,16 +1356,15 @@ private fun ResidentsCarouselSection(
                 }
             }
         } else {
-            LazyRow(
-                state = carouselListState,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(end = 4.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(carouselState.displayedItems, key = { it.stock.id }) { item ->
+                carouselState.displayedItems.forEach { item ->
                     val isHighlighted = highlightedConflictNames.any {
                         it.equals(item.species.commonName, ignoreCase = true)
                     }
-                    ResidentCarouselCard(
+                    ResidentRowCard(
                         item = item,
                         isConflictHighlighted = isHighlighted,
                         onClick = { onResidentClick(item) }
@@ -1290,174 +1376,90 @@ private fun ResidentsCarouselSection(
 }
 
 @Composable
-private fun ResidentCarouselCard(
+private fun ResidentRowCard(
     item: TankStockWithSpecies,
     isConflictHighlighted: Boolean,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
     val statuses = AquaTrackThemeTokens.statusColors
-    val cardShape = RoundedCornerShape(18.dp)
-    val fallbackIcon = when (item.species.category) {
-        SpeciesCategory.FISH -> Icons.Rounded.SetMeal
-        SpeciesCategory.PLANT -> Icons.Rounded.Eco
-        SpeciesCategory.INVERTEBRATE -> Icons.Rounded.BugReport
-    }
-    val localFile = remember(item.species.cachedImageUri) {
-        SpeciesPhotoRepository.resolveLocalPhotoFile(context, item.species.cachedImageUri)
-    }
-    val imageModel: Any? = remember(item.species.cachedImageUri, localFile) {
-        when {
-            localFile != null -> localFile
-            !item.species.cachedImageUri.isNullOrBlank() &&
-                (item.species.cachedImageUri.startsWith("http://") || item.species.cachedImageUri.startsWith("https://")) ->
-                item.species.cachedImageUri
-            else -> null
-        }
-    }
 
     Card(
-        modifier = Modifier
-            .width(108.dp)
-            .clip(cardShape)
-            .clickable(role = Role.Button, onClick = onClick),
-        shape = cardShape,
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (isConflictHighlighted) {
-                statuses.danger.container.copy(alpha = 0.35f)
+                statuses.danger.container.copy(alpha = 0.25f)
             } else {
-                MaterialTheme.colorScheme.surfaceContainer
+                MaterialTheme.colorScheme.surfaceContainerLow
             }
         ),
         border = BorderStroke(
             width = if (isConflictHighlighted) 1.5.dp else 1.dp,
             color = if (isConflictHighlighted) {
-                statuses.danger.accent
+                statuses.danger.accent.copy(alpha = 0.85f)
             } else {
                 MaterialTheme.colorScheme.outlineVariant
             }
         )
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(86.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center
-            ) {
-                if (imageModel == null) {
-                    Icon(
-                        imageVector = fallbackIcon,
-                        contentDescription = item.species.commonName,
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                        modifier = Modifier.size(34.dp)
-                    )
-                } else {
-                    SubcomposeAsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(imageModel)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = item.species.commonName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
-                        loading = {
-                            Box(
-                                modifier = Modifier.matchParentSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        },
-                        error = {
-                            Box(
-                                modifier = Modifier.matchParentSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BrokenImage,
-                                    contentDescription = "Photo unavailable",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                    )
-                }
-
-                if (isConflictHighlighted) {
-                    Surface(
-                        shape = PillShape,
-                        color = statuses.danger.container,
-                        border = BorderStroke(1.dp, statuses.danger.accent),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = "Parameter conflict",
-                            tint = statuses.danger.accent,
-                            modifier = Modifier
-                                .padding(3.dp)
-                                .size(11.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            SpeciesThumbnail(
+                species = item.species,
+                size = 44.dp
+            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = item.species.commonName,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isConflictHighlighted) {
-                        statuses.danger.container
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (isConflictHighlighted) {
-                            statuses.danger.accent.copy(alpha = 0.6f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        }
-                    )
-                ) {
-                    Text(
-                        text = "x${item.stock.quantity}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isConflictHighlighted) {
-                            statuses.danger.content
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                if (isConflictHighlighted) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = "Parameter conflict",
+                        tint = statuses.danger.accent,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isConflictHighlighted) {
+                    statuses.danger.container
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (isConflictHighlighted) {
+                        statuses.danger.accent.copy(alpha = 0.6f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    }
+                )
+            ) {
+                Text(
+                    text = "x${item.stock.quantity}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isConflictHighlighted) {
+                        statuses.danger.content
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
             }
         }
     }
@@ -1467,6 +1469,7 @@ private fun ResidentCarouselCard(
 private fun ResidentQuickEditDialog(
     item: TankStockWithSpecies,
     onDismiss: () -> Unit,
+    onEditSpecies: () -> Unit,
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
     onRemove: () -> Unit
@@ -1475,17 +1478,29 @@ private fun ResidentQuickEditDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SpeciesThumbnail(species = item.species, size = 44.dp)
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(item.species.commonName, style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = item.species.scientificName,
                         style = MaterialTheme.typography.bodySmall,
                         fontStyle = FontStyle.Italic,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onEditSpecies,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit ${item.species.commonName}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

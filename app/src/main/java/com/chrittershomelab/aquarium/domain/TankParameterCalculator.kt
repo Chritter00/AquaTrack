@@ -151,6 +151,13 @@ data class ParameterConflict(
     val highMinSpecies: SpeciesBoundDriver,
     val lowMaxSpecies: SpeciesBoundDriver
 ) {
+    /**
+     * Stable, unit-independent identifier for this exact conflict pair and ranges,
+     * used to persist per-tank dismissal without hiding future conflicts.
+     */
+    val signature: String
+        get() = "${parameter.name}|${lowMaxSpecies.commonName}:${lowMaxSpecies.min}-${lowMaxSpecies.max}|${highMinSpecies.commonName}:${highMinSpecies.min}-${highMinSpecies.max}"
+
     fun describe(hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
         val paramLabel = parameter.label
         val highRange = parameter.formatRange(highMinSpecies.min, highMinSpecies.max, hardnessUnit)
@@ -444,13 +451,15 @@ object TankParameterCalculator {
         recommendations: TankParameterRecommendations?,
         evaluated: List<EvaluatedParameter>,
         latestLog: WaterLogEntity?,
-        swingWarnings: List<ParameterSwingWarning> = emptyList()
+        swingWarnings: List<ParameterSwingWarning> = emptyList(),
+        activeConflicts: List<ParameterConflict>? = null
     ): CardStatusSummary {
         if (recommendations == null || recommendations.totalActiveSpeciesCount == 0) {
             return CardStatusSummary("No Stock", CardSummarySeverity.NEUTRAL)
         }
-        if (recommendations.hasConflicts) {
-            val count = recommendations.conflicts.size
+        val effectiveConflicts = activeConflicts ?: recommendations.conflicts
+        if (effectiveConflicts.isNotEmpty()) {
+            val count = effectiveConflicts.size
             return CardStatusSummary(
                 label = "$count Conflict${if (count == 1) "" else "s"}",
                 severity = CardSummarySeverity.DANGER

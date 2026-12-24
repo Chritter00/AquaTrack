@@ -38,8 +38,15 @@ object TankSummaryFormatter {
                     "(${preset.shortLabel}) • ${formatDim(tank.gallons)} gal • Footprint: ${breakdown.footprintAreaSqIn.toInt()} sq in"
             )
             appendLine(
-                "Water: ${tank.waterType.displayName} • CO₂: ${if (tank.hasCo2) "Yes" else "No"}" +
-                    if (tank.isWalstadMethod) " • Walstad Method: Yes" else ""
+                buildString {
+                    append("Water: ${tank.waterType.displayName}")
+                    if (tank.isPlanted) {
+                        append(" • Planted: Yes • CO₂: ${if (tank.hasCo2) "Yes" else "No"}")
+                    } else {
+                        append(" • Planted: No")
+                    }
+                    if (tank.isWalstadMethod) append(" • Walstad Method: Yes")
+                }
             )
 
             if (enabledFilters.isEmpty()) {

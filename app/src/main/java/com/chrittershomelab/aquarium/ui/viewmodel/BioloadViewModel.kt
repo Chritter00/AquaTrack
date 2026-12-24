@@ -21,6 +21,7 @@ import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.domain.model.TankSizePreset
 import com.chrittershomelab.aquarium.domain.model.WaterType
+import com.chrittershomelab.aquarium.domain.model.normalizeTankPlantFlags
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -280,13 +281,23 @@ class BioloadViewModel(
         sizePreset: String? = null
     ) {
         val tank = uiState.value.savedTank ?: return
+        val normalized = normalizeTankPlantFlags(
+            waterType = waterType,
+            isPlanted = tank.isPlanted,
+            hasCo2 = hasCo2,
+            isWalstadMethod = tank.isWalstadMethod,
+            lightHoursPerDay = tank.lightHoursPerDay
+        )
         val updated = tank.copy(
             lengthIn = lengthIn.coerceAtLeast(1.0),
             widthIn = widthIn.coerceAtLeast(1.0),
             heightIn = heightIn.coerceAtLeast(1.0),
             gallons = gallons.coerceAtLeast(0.5),
-            hasCo2 = hasCo2,
-            waterType = waterType,
+            hasCo2 = normalized.hasCo2,
+            waterType = normalized.waterType,
+            isPlanted = normalized.isPlanted,
+            isWalstadMethod = normalized.isWalstadMethod,
+            lightHoursPerDay = normalized.lightHoursPerDay,
             sizePreset = sizePreset ?: tank.sizePreset
         )
         viewModelScope.launch {
@@ -294,19 +305,54 @@ class BioloadViewModel(
         }
     }
 
+    fun togglePlanted(isPlanted: Boolean) {
+        val tank = uiState.value.savedTank ?: return
+        val normalized = normalizeTankPlantFlags(
+            waterType = tank.waterType,
+            isPlanted = isPlanted,
+            hasCo2 = tank.hasCo2,
+            isWalstadMethod = tank.isWalstadMethod,
+            lightHoursPerDay = if (isPlanted && tank.lightHoursPerDay <= 0f) 8f else tank.lightHoursPerDay
+        )
+        viewModelScope.launch {
+            repository.saveTank(
+                tank.copy(
+                    isPlanted = normalized.isPlanted,
+                    hasCo2 = normalized.hasCo2,
+                    isWalstadMethod = normalized.isWalstadMethod,
+                    lightHoursPerDay = normalized.lightHoursPerDay
+                )
+            )
+        }
+    }
+
     fun toggleCo2(hasCo2: Boolean) {
         val tank = uiState.value.savedTank ?: return
+        val normalized = normalizeTankPlantFlags(
+            waterType = tank.waterType,
+            isPlanted = tank.isPlanted,
+            hasCo2 = hasCo2,
+            isWalstadMethod = tank.isWalstadMethod,
+            lightHoursPerDay = tank.lightHoursPerDay
+        )
         viewModelScope.launch {
-            repository.saveTank(tank.copy(hasCo2 = hasCo2))
+            repository.saveTank(tank.copy(hasCo2 = normalized.hasCo2))
         }
     }
 
     fun toggleWalstadMethod(isWalstadMethod: Boolean) {
         val tank = uiState.value.savedTank ?: return
         val currentFiltrations = uiState.value.workingFiltrations
+        val normalized = normalizeTankPlantFlags(
+            waterType = tank.waterType,
+            isPlanted = tank.isPlanted,
+            hasCo2 = tank.hasCo2,
+            isWalstadMethod = isWalstadMethod,
+            lightHoursPerDay = tank.lightHoursPerDay
+        )
         viewModelScope.launch {
-            repository.saveTank(tank.copy(isWalstadMethod = isWalstadMethod))
-            if (isWalstadMethod) {
+            repository.saveTank(tank.copy(isWalstadMethod = normalized.isWalstadMethod))
+            if (normalized.isWalstadMethod) {
                 val filtered = BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
                     isWalstadMethod = true,
                     filtrations = currentFiltrations

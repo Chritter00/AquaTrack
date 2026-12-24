@@ -1,0 +1,485 @@
+[
+  {
+    "id": "ceratopteris-thalictroides",
+    "commonName": "Water Sprite",
+    "scientificName": "Ceratopteris thalictroides",
+    "aliases": [
+      "water sprite",
+      "indian water sprite",
+      "indian fern",
+      "water fern",
+      "watersprite"
+    ],
+    "isStandalone": false
+  },
+  {
+    "id": "lobelia-cardinalis",
+    "commonName": "Cardinal Plant",
+    "scientificName": "Lobelia cardinalis",
+    "aliases": [
+      "cardinal",
+      "cardinal plant",
+      "cardinal flower",
+      "lobelia",
+      "dwarf cardinal",
+      "cardinial"
+    ],
+    "isStandalone": true,
+    "careOverrides": {
+      "placement": "Foreground / Midground",
+      "lightDemand": "Medium",
+      "co2Demand": "Optional",
+      "growthRate": "Slow",
+      "isFloater": false,
+      "isEpiphyte": false,
+      "tempRangeF": "60–79",
+      "phRange": "6.0–7.5"
+    }
+  },
+  {
+    "id": "bucephalandra-sp",
+    "commonName": "Bucephalandra",
+    "scientificName": "Bucephalandra sp.",
+    "aliases": [
+      "buce",
+      "buce plant",
+      "bruce",
+      "bruce plant",
+      "bucephalandra",
+      "buce sp",
+      "bucephalandra sp"
+    ],
+    "isStandalone": true,
+    "careOverrides": {
+      "placement": "Epiphyte / Midground",
+      "lightDemand": "Low–Medium",
+      "co2Demand": "Optional",
+      "growthRate": "Slow",
+      "isFloater": false,
+      "isEpiphyte": true,
+      "tempRangeF": "68–82",
+      "phRange": "6.0–7.5"
+    }
+  },
+  {
+    "id": "leptochilus-pteropus",
+    "commonName": "Java Fern",
+    "scientificName": "Microsorum pteropus",
+    "aliases": [
+      "java fern",
+      "microsorum pteropus",
+      "leptochilus pteropus",
+      "microsorum",
+      "javafern",
+      "java fen"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Epiphyte / Midground",
+      "isEpiphyte": true
+    }
+  },
+  {
+    "id": "microsorum-pteropus-windelv",
+    "commonName": "Windelov Java Fern",
+    "scientificName": "Microsorum pteropus 'Windeløv'",
+    "aliases": [
+      "windelov",
+      "windelov java fern",
+      "windeløv",
+      "lace java fern",
+      "crested java fern"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Epiphyte / Midground",
+      "isEpiphyte": true
+    }
+  },
+  {
+    "id": "anubias-barteri",
+    "commonName": "Anubias Barteri",
+    "scientificName": "Anubias barteri",
+    "aliases": [
+      "anubias",
+      "anubias barteri",
+      "broad leaf anubias",
+      "anubius"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Epiphyte / Midground",
+      "isEpiphyte": true
+    }
+  },
+  {
+    "id": "anubias-barteri-var-nana",
+    "commonName": "Anubias Nana",
+    "scientificName": "Anubias barteri var. nana",
+    "aliases": [
+      "anubias nana",
+      "nana",
+      "dwarf anubias",
+      "anubius nana"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Epiphyte / Foreground",
+      "isEpiphyte": true
+    }
+  },
+  {
+    "id": "anubias-barteri-var-nana-petite",
+    "commonName": "Anubias Nana Petite",
+    "scientificName": "Anubias barteri var. nana 'Petite'",
+    "aliases": [
+      "anubias nana petite",
+      "anubias petite",
+      "nana petite",
+      "petite anubias"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Epiphyte / Foreground",
+      "isEpiphyte": true
+    }
+  },
+  {
+    "id": "echinodorus-grisebachii-bleherae",
+    "commonName": "Amazon Sword",
+    "scientificName": "Echinodorus grisebachii 'Bleherae'",
+    "aliases": [
+      "amazon sword",
+      "broadleaf amazon sword",
+      "echinodorus bleheri",
+      "bleheri sword",
+      "sword plant"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Background"
+    }
+  },
+  {
+    "id": "echinodorus-grisebachii-amazonicus",
+    "commonName": "Narrow-Leaf Amazon Sword",
+    "scientificName": "Echinodorus grisebachii 'Amazonicus'",
+    "aliases": [
+      "amazonicus",
+      "narrow leaf amazon sword",
+      "echinodorus amazonicus"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Background"
+    }
+  },
+  {
+    "id": "sagittaria-subulata",
+    "commonName": "Dwarf Sagittaria",
+    "scientificName": "Sagittaria subulata",
+    "aliases": [
+      "dwarf sag",
+      "dwarf sagittaria",
+      "sag subulata",
+      "narrow leaf chain sword",
+      "dwarf sagitaria"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Foreground / Carpet"
+    }
+  },
+  {
+    "id": "eleocharis-parvula",
+    "commonName": "Dwarf Hairgrass",
+    "scientificName": "Eleocharis parvula",
+    "aliases": [
+      "dwarf hairgrass",
+      "hairgrass",
+      "dhg",
+      "dwarf spikerush",
+      "dwarf hair grass"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Foreground / Carpet"
+    }
+  },
+  {
+    "id": "hygrophila-difformis",
+    "commonName": "Water Wisteria",
+    "scientificName": "Hygrophila difformis",
+    "aliases": [
+      "water wisteria",
+      "wisteria",
+      "water wistera",
+      "hygro difformis"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Midground / Background"
+    }
+  },
+  {
+    "id": "pistia-stratiotes",
+    "commonName": "Water Lettuce",
+    "scientificName": "Pistia stratiotes",
+    "aliases": [
+      "water lettuce",
+      "dwarf water lettuce",
+      "water cabbage",
+      "dwl"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Floating",
+      "isFloater": true
+    }
+  },
+  {
+    "id": "ceratophyllum-demersum",
+    "commonName": "Hornwort",
+    "scientificName": "Ceratophyllum demersum",
+    "aliases": [
+      "hornwort",
+      "horn wart",
+      "coontail",
+      "fox tail"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Floating / Background",
+      "isFloater": true
+    }
+  },
+  {
+    "id": "taxiphyllum-barbieri",
+    "commonName": "Java Moss",
+    "scientificName": "Taxiphyllum barbieri",
+    "aliases": [
+      "java moss",
+      "javamoss",
+      "vesicularia dubyana",
+      "taxiphyllum barbieri"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Epiphyte / Moss",
+      "isEpiphyte": true
+    }
+  },
+  {
+    "id": "vesicularia-montagnei-christmas-moss",
+    "commonName": "Christmas Moss",
+    "scientificName": "Vesicularia montagnei 'Christmas Moss'",
+    "aliases": [
+      "christmas moss",
+      "xmas moss",
+      "x-mas moss",
+      "vesicularia montagnei"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Epiphyte / Moss",
+      "isEpiphyte": true
+    }
+  },
+  {
+    "id": "cryptocoryne-wendtii",
+    "commonName": "Cryptocoryne Wendtii",
+    "scientificName": "Cryptocoryne wendtii",
+    "aliases": [
+      "crypt wendtii",
+      "wendtii",
+      "cryptocoryne wendtii",
+      "wendts water trumpet",
+      "crypt",
+      "crypts"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Midground"
+    }
+  },
+  {
+    "id": "cryptocoryne-spiralis-var-spiralis",
+    "commonName": "Cryptocoryne Spiralis",
+    "scientificName": "Cryptocoryne spiralis var. spiralis",
+    "aliases": [
+      "crypt spiralis",
+      "cryptocoryne spiralis",
+      "spiralis"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Midground / Background"
+    }
+  },
+  {
+    "id": "cryptocoryne-crispatula-var-balansae",
+    "commonName": "Cryptocoryne Balansae",
+    "scientificName": "Cryptocoryne crispatula var. balansae",
+    "aliases": [
+      "crypt balansae",
+      "cryptocoryne balansae",
+      "balansae"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Background"
+    }
+  },
+  {
+    "id": "vallisneria-spiralis",
+    "commonName": "Italian Val",
+    "scientificName": "Vallisneria spiralis",
+    "aliases": [
+      "val",
+      "vallisneria",
+      "italian val",
+      "straight val",
+      "tape grass",
+      "valisneria"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Background"
+    }
+  },
+  {
+    "id": "vallisneria-americana",
+    "commonName": "Jungle Val",
+    "scientificName": "Vallisneria americana",
+    "aliases": [
+      "jungle val",
+      "jungle vallisneria",
+      "eel grass"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Background"
+    }
+  },
+  {
+    "id": "rotala-rotundifolia",
+    "commonName": "Rotala Rotundifolia",
+    "scientificName": "Rotala rotundifolia",
+    "aliases": [
+      "rotala",
+      "rotala rotundifolia",
+      "rotala indica",
+      "dwarf rotala"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Background"
+    }
+  },
+  {
+    "id": "ludwigia-repens",
+    "commonName": "Ludwigia Repens",
+    "scientificName": "Ludwigia repens",
+    "aliases": [
+      "ludwigia",
+      "ludwigia repens",
+      "creeping primrose willow",
+      "red ludwigia"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Midground / Background"
+    }
+  },
+  {
+    "id": "micranthemum-tweediei-monte-carlo",
+    "commonName": "Monte Carlo",
+    "scientificName": "Micranthemum tweediei 'Monte Carlo'",
+    "aliases": [
+      "monte carlo",
+      "montecarlo",
+      "mc",
+      "new zealand baby tears"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Foreground / Carpet"
+    }
+  },
+  {
+    "id": "alternanthera-reineckii",
+    "commonName": "Scarlet Temple",
+    "scientificName": "Alternanthera reineckii",
+    "aliases": [
+      "scarlet temple",
+      "ar",
+      "alternanthera reineckii",
+      "roseafolia"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Midground / Background"
+    }
+  },
+  {
+    "id": "phyllanthus-fluitans",
+    "commonName": "Red Root Floater",
+    "scientificName": "Phyllanthus fluitans",
+    "aliases": [
+      "red root floater",
+      "rrf",
+      "red root floaters"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Floating",
+      "isFloater": true
+    }
+  },
+  {
+    "id": "staurogyne-repens",
+    "commonName": "Staurogyne Repens",
+    "scientificName": "Staurogyne repens",
+    "aliases": [
+      "s repens",
+      "s. repens",
+      "staurogyne repens",
+      "stauro repens"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Foreground"
+    }
+  },
+  {
+    "id": "egeria-densa",
+    "commonName": "Anacharis",
+    "scientificName": "Egeria densa",
+    "aliases": [
+      "anacharis",
+      "elodea",
+      "brazilian waterweed",
+      "egeria densa"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Background / Floating"
+    }
+  },
+  {
+    "id": "salvinia-minima",
+    "commonName": "Water Spangles",
+    "scientificName": "Salvinia minima",
+    "aliases": [
+      "salvinia",
+      "salvinia minima",
+      "water spangles",
+      "common salvinia"
+    ],
+    "isStandalone": false,
+    "careOverrides": {
+      "placement": "Floating",
+      "isFloater": true
+    }
+  }
+]

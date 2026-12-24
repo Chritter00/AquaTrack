@@ -97,8 +97,7 @@ object BioloadCalculator {
         val waterTypeFactor = when (tank.waterType) {
             WaterType.SALTWATER -> 0.85
             WaterType.BRACKISH -> 0.92
-            WaterType.FRESHWATER,
-            WaterType.PLANTED_FRESHWATER -> 1.0
+            WaterType.FRESHWATER -> 1.0
         }
 
         // External filter water adds system dilution/turnover volume without increasing fish swim space.
@@ -163,7 +162,7 @@ object BioloadCalculator {
             tankVolumeGal = nominalGallons,
             grossStockingPct = grossStockingPct,
             filters = filterInputs,
-            hasCo2Injection = tank.hasCo2,
+            hasCo2Injection = tank.isPlanted && tank.hasCo2,
             plants = plantInputs,
             plantDensityPreset = plantDensityPreset,
             chemicalMedia = chemicalMedia,

@@ -15,13 +15,6 @@ class AppPreferences(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun isInitialSampleTankSeeded(): Boolean =
-        prefs.getBoolean(KEY_INITIAL_SAMPLE_TANK_SEEDED, false)
-
-    fun setInitialSampleTankSeeded(seeded: Boolean) {
-        prefs.edit { putBoolean(KEY_INITIAL_SAMPLE_TANK_SEEDED, seeded) }
-    }
-
     fun getSelectedTankId(): Long? {
         val value = prefs.getLong(KEY_SELECTED_TANK_ID, -1L)
         return value.takeIf { it > 0L }
@@ -75,7 +68,35 @@ class AppPreferences(context: Context) {
         prefs.edit {
             remove("$KEY_EXPERIENCED_KEEPER_TANK_PREFIX$tankId")
             remove("$KEY_WC_BANNER_DISMISSED_PREFIX$tankId")
+            remove("$KEY_DISMISSED_CONFLICTS_PREFIX$tankId")
         }
+    }
+
+    fun getDismissedConflictSignatures(tankId: Long): Set<String> =
+        prefs.getStringSet("$KEY_DISMISSED_CONFLICTS_PREFIX$tankId", null)?.toSet() ?: emptySet()
+
+    fun addDismissedConflictSignatures(tankId: Long, signatures: Set<String>) {
+        if (signatures.isEmpty()) return
+        val existing = getDismissedConflictSignatures(tankId)
+        val merged = (existing + signatures).toSet()
+        prefs.edit {
+            putStringSet("$KEY_DISMISSED_CONFLICTS_PREFIX$tankId", merged)
+        }
+    }
+
+    fun loadAllDismissedConflictSignatures(): Map<Long, Set<String>> {
+        val result = mutableMapOf<Long, Set<String>>()
+        for ((key, value) in prefs.all) {
+            if (key.startsWith(KEY_DISMISSED_CONFLICTS_PREFIX)) {
+                val tankId = key.removePrefix(KEY_DISMISSED_CONFLICTS_PREFIX).toLongOrNull() ?: continue
+                @Suppress("UNCHECKED_CAST")
+                val set = (value as? Set<String>)?.toSet().orEmpty()
+                if (set.isNotEmpty()) {
+                    result[tankId] = set
+                }
+            }
+        }
+        return result
     }
 
     fun loadAllTankBannerStates(): Map<Long, TankBioloadBannerState> {
@@ -130,19 +151,56 @@ class AppPreferences(context: Context) {
         }
     }
 
+    fun getSelectedPhotoUrlOverride(speciesId: Long): String? =
+        prefs.getString("$KEY_SELECTED_PHOTO_URL_OVERRIDE_PREFIX$speciesId", null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun setSelectedPhotoUrlOverride(speciesId: Long, url: String?) {
+        prefs.edit {
+            val trimmed = url?.trim()
+            if (trimmed.isNullOrEmpty()) {
+                remove("$KEY_SELECTED_PHOTO_URL_OVERRIDE_PREFIX$speciesId")
+            } else {
+                putString("$KEY_SELECTED_PHOTO_URL_OVERRIDE_PREFIX$speciesId", trimmed)
+            }
+        }
+    }
+
+    fun getSelectedPhotoUrlOverrideByKey(cacheKey: String): String? {
+        val normalized = cacheKey.trim()
+        if (normalized.isEmpty()) return null
+        return prefs.getString("$KEY_SELECTED_PHOTO_URL_OVERRIDE_KEY_PREFIX$normalized", null)
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun setSelectedPhotoUrlOverrideByKey(cacheKey: String, url: String?) {
+        val normalized = cacheKey.trim()
+        if (normalized.isEmpty()) return
+        prefs.edit {
+            val trimmed = url?.trim()
+            if (trimmed.isNullOrEmpty()) {
+                remove("$KEY_SELECTED_PHOTO_URL_OVERRIDE_KEY_PREFIX$normalized")
+            } else {
+                putString("$KEY_SELECTED_PHOTO_URL_OVERRIDE_KEY_PREFIX$normalized", trimmed)
+            }
+        }
+    }
+
     companion object {
         const val PREFS_NAME = "aquatrack_prefs"
-        const val KEY_INITIAL_SAMPLE_TANK_SEEDED = "initial_sample_tank_seeded"
         const val KEY_SELECTED_TANK_ID = "selected_tank_id"
         const val KEY_AUTO_PREFETCH_PHOTOS = "auto_prefetch_photos"
         const val KEY_HARDNESS_UNIT = "hardness_unit"
         const val KEY_EXPERIENCED_KEEPER = "experienced_keeper"
         const val KEY_EXPERIENCED_KEEPER_TANK_PREFIX = "experienced_keeper_tank_"
         const val KEY_WC_BANNER_DISMISSED_PREFIX = "wc_banner_dismissed_tier_tank_"
+        const val KEY_DISMISSED_CONFLICTS_PREFIX = "dismissed_conflicts_tank_"
         const val KEY_POST_RESTORE_SYNC_NEEDED = "post_restore_sync_needed"
         const val KEY_LAST_RESTORE_TIMESTAMP_MILLIS = "last_restore_timestamp_millis"
         const val KEY_BACKUP_QUOTA_EXCEEDED = "backup_quota_exceeded"
         const val KEY_CALENDAR_SYNC_ENABLED = "calendar_sync_enabled"
         const val KEY_TARGET_CALENDAR_ID = "target_calendar_id"
+        const val KEY_SELECTED_PHOTO_URL_OVERRIDE_PREFIX = "selected_photo_url_override_"
+        const val KEY_SELECTED_PHOTO_URL_OVERRIDE_KEY_PREFIX = "selected_photo_url_override_key_"
     }
 }

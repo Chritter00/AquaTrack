@@ -45,9 +45,11 @@ import com.chrittershomelab.aquarium.AppContainer
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
+import com.chrittershomelab.aquarium.BuildConfig
 import com.chrittershomelab.aquarium.ui.components.AppUpdateBanner
 import com.chrittershomelab.aquarium.ui.components.BackupAndSettingsSheet
 import com.chrittershomelab.aquarium.ui.components.TankEditorDialog
+import com.chrittershomelab.aquarium.ui.components.WhatsNewDialog
 import com.chrittershomelab.aquarium.ui.screens.BioloadScreen
 import com.chrittershomelab.aquarium.ui.screens.DashboardScreen
 import com.chrittershomelab.aquarium.ui.screens.RemindersScreen
@@ -93,7 +95,16 @@ fun AquaTrackRoot(
     val hardnessUnit by mainViewModel.hardnessUnit.collectAsStateWithLifecycle()
     val backupSettingsState by mainViewModel.backupSettingsState.collectAsStateWithLifecycle()
     val prefetchProgress by mainViewModel.prefetchProgress.collectAsStateWithLifecycle()
+    val pendingEditSpeciesId by mainViewModel.pendingEditSpeciesId.collectAsStateWithLifecycle()
+    val scrollHomeToResidentsPending by mainViewModel.scrollHomeToResidentsPending.collectAsStateWithLifecycle()
     val updateState by container.appUpdateManager.uiState.collectAsStateWithLifecycle()
+    val whatsNewDialog by container.appUpdateManager.whatsNewDialog.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        if (!BuildConfig.DEBUG) {
+            container.appUpdateManager.checkForWhatsNewAfterUpdate()
+        }
+    }
 
     var showCreateTankDialog by remember { mutableStateOf(false) }
     var tankBeingEdited by remember { mutableStateOf<TankEntity?>(null) }
@@ -122,6 +133,16 @@ fun AquaTrackRoot(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    LaunchedEffect(speciesViewModel) {
+        speciesViewModel.photoPickerSavedEvent.collect {
+            if (mainViewModel.returnToHomeAfterEdit.value) {
+                speciesViewModel.closePhotoPicker()
+                mainViewModel.completeSpeciesEditFromHome(returnHome = true)
+                navigateToTab(AquaTrackDestination.DASHBOARD)
+            }
         }
     }
 
@@ -155,7 +176,14 @@ fun AquaTrackRoot(
                     val selected = currentRoute == destination.route
                     NavigationBarItem(
                         selected = selected,
-                        onClick = { navigateToTab(destination) },
+                        onClick = {
+                            if (destination != AquaTrackDestination.SPECIES &&
+                                mainViewModel.returnToHomeAfterEdit.value
+                            ) {
+                                mainViewModel.cancelPendingEditFlow()
+                            }
+                            navigateToTab(destination)
+                        },
                         icon = {
                             Icon(
                                 imageVector = destination.icon,
@@ -231,7 +259,6 @@ fun AquaTrackRoot(
                     onEditTankClick = { tankBeingEdited = it },
                     onOpenSettingsSheet = { showSettingsSheet = true },
                     onBuildTankSummary = dashboardViewModel::formatCurrentTankSummary,
-                    onOpenBioloadTab = { navigateToTab(AquaTrackDestination.BIOLOAD) },
                     onOpenSpeciesTab = { navigateToTab(AquaTrackDestination.SPECIES) },
                     onOpenWaterLogsTab = { navigateToTab(AquaTrackDestination.WATER_LOGS) },
                     onOpenRemindersTab = { navigateToTab(AquaTrackDestination.REMINDERS) },
@@ -243,6 +270,15 @@ fun AquaTrackRoot(
                     onDismissWaterChangeBanner = { tier ->
                         uiState.tank?.id?.let { mainViewModel.dismissWaterChangeBannerForTank(it, tier) }
                     },
+                    onDismissConflicts = { signatures ->
+                        uiState.tank?.id?.let { mainViewModel.dismissConflictsForTank(it, signatures) }
+                    },
+                    onEditSpeciesClick = { speciesId ->
+                        mainViewModel.requestEditSpeciesFromHome(speciesId)
+                        navigateToTab(AquaTrackDestination.SPECIES)
+                    },
+                    scrollToResidentsPending = scrollHomeToResidentsPending,
+                    onConsumeScrollToResidents = mainViewModel::consumeScrollHomeToResidents,
                     contentPadding = innerPadding,
                     hardnessUnit = hardnessUnit
                 )
@@ -258,6 +294,7 @@ fun AquaTrackRoot(
                     onEditTankClick = { tankBeingEdited = it },
                     onSelectSizePreset = bioloadViewModel::selectSizePreset,
                     onUpdateDimensions = bioloadViewModel::updateTankParameters,
+                    onTogglePlanted = bioloadViewModel::togglePlanted,
                     onToggleCo2 = bioloadViewModel::toggleCo2,
                     onToggleWalstadMethod = bioloadViewModel::toggleWalstadMethod,
                     onAddFilter = bioloadViewModel::addSandboxFilter,
@@ -290,6 +327,7 @@ fun AquaTrackRoot(
                     onAddToTank = speciesViewModel::addSpeciesToTank,
                     onAddCustomSpecies = speciesViewModel::addCustomSpecies,
                     onFishBaseSpeciesClick = speciesViewModel::openFishBaseEntry,
+                    onHobbyVariantClick = speciesViewModel::openHobbyVariantEntry,
                     onRetryFishBasePhotoFetch = speciesViewModel::retryFishBaseDraftPhotoFetch,
                     onSelectFishBasePhotoCandidate = speciesViewModel::selectDraftPhotoCandidate,
                     onSaveFishBaseSpecies = speciesViewModel::saveFishBaseEntry,
@@ -309,14 +347,20 @@ fun AquaTrackRoot(
                     onRefreshPhotoCandidates = speciesViewModel::refreshPhotoCandidates,
                     onSelectPhotoCandidate = speciesViewModel::selectPhotoCandidate,
                     onImportLocalPhoto = speciesViewModel::importLocalPhoto,
+                    onImportPhotoFromUrl = speciesViewModel::importPhotoFromUrl,
                     onTogglePhotoVerified = speciesViewModel::togglePhotoVerified,
                     onClearPhoto = speciesViewModel::clearPhoto,
                     onRenameSpecies = speciesViewModel::renameSpecies,
                     onDeleteSpecies = speciesViewModel::deleteSpeciesByIds,
-                    onClosePhotoPicker = speciesViewModel::closePhotoPicker,
+                    onClosePhotoPicker = {
+                        speciesViewModel.closePhotoPicker()
+                        mainViewModel.cancelPendingEditFlow()
+                    },
                     onConsumeSnackbar = speciesViewModel::consumeSnackbar,
                     contentPadding = innerPadding,
-                    hardnessUnit = hardnessUnit
+                    hardnessUnit = hardnessUnit,
+                    pendingEditSpeciesId = pendingEditSpeciesId,
+                    onConsumePendingEditSpecies = mainViewModel::consumePendingEditSpecies
                 )
             }
 
@@ -448,5 +492,14 @@ fun AquaTrackRoot(
             },
             onDismiss = { showSettingsSheet = false }
         )
+    }
+
+    if (!BuildConfig.DEBUG) {
+        whatsNewDialog?.let { state ->
+            WhatsNewDialog(
+                state = state,
+                onDismiss = { container.appUpdateManager.dismissWhatsNew() }
+            )
+        }
     }
 }

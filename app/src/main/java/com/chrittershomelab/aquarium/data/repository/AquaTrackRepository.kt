@@ -45,22 +45,13 @@ class AquaTrackRepository(
     private val reminderDao = database.maintenanceReminderDao()
 
     suspend fun ensureSeededAndScheduled() {
-        val existingTanks = tankDao.count()
-        if (existingTanks > 0) {
-            preferences?.setInitialSampleTankSeeded(true)
-        }
-        val allowSampleSeed = preferences?.isInitialSampleTankSeeded() != true
         val plantProfiles = runCatching {
             plantCareCatalogRepository?.loadByScientificName().orEmpty()
         }.getOrDefault(emptyMap())
         StarterCatalogSeed.ensureSeeded(
             database = database,
-            seedSampleTankIfEmpty = allowSampleSeed,
             plantProfilesBySci = plantProfiles
         )
-        if (tankDao.count() > 0) {
-            preferences?.setInitialSampleTankSeeded(true)
-        }
         val enabled = reminderDao.getEnabledReminders()
         reminderScheduler.syncAll(enabled)
     }
@@ -73,7 +64,6 @@ class AquaTrackRepository(
     suspend fun getAllTanks(): List<TankEntity> = tankDao.getAllTanks()
 
     suspend fun saveTank(tank: TankEntity): Long {
-        preferences?.setInitialSampleTankSeeded(true)
         return if (tank.id == 0L) {
             tankDao.insert(tank)
         } else {

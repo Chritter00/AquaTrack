@@ -9,6 +9,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
+import com.chrittershomelab.aquarium.data.local.entity.SpeciesCareCacheEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
@@ -403,3 +404,18 @@ data class ReminderCompletionResult(
     val previousNextDueMillis: Long,
     val completionLogId: Long
 )
+
+@Dao
+interface SpeciesCareCacheDao {
+    @Query("SELECT * FROM species_care_cache WHERE slug = :slug LIMIT 1")
+    suspend fun getBySlug(slug: String): SpeciesCareCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: SpeciesCareCacheEntity)
+
+    @Query("DELETE FROM species_care_cache WHERE slug = :slug")
+    suspend fun deleteBySlug(slug: String)
+
+    @Query("SELECT COUNT(*) FROM species_care_cache")
+    suspend fun count(): Int
+}

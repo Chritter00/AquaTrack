@@ -35,6 +35,7 @@ data class DashboardUiState(
     val overstockingCoverage: OverstockingCoverageResult? = null,
     val isExperiencedKeeper: Boolean = false,
     val waterChangeBannerDismissedForTier: String? = null,
+    val dismissedConflictSignatures: Set<String> = emptySet(),
     val recommendations: TankParameterRecommendations? = null,
     val latestWaterLog: WaterLogEntity? = null,
     val upcomingReminders: List<MaintenanceReminderEntity> = emptyList(),
@@ -47,7 +48,8 @@ class DashboardViewModel(
     private val repository: AquaTrackRepository,
     selectedTankIdFlow: StateFlow<Long?>,
     isExperiencedKeeperFlow: StateFlow<Boolean>,
-    tankBannerStatesFlow: StateFlow<Map<Long, TankBioloadBannerState>>
+    tankBannerStatesFlow: StateFlow<Map<Long, TankBioloadBannerState>>,
+    dismissedConflictsByTankFlow: StateFlow<Map<Long, Set<String>>>
 ) : ViewModel() {
 
     private val tankDataFlow = selectedTankIdFlow
@@ -93,12 +95,16 @@ class DashboardViewModel(
     val uiState: StateFlow<DashboardUiState> = combine(
         tankDataFlow,
         isExperiencedKeeperFlow,
-        tankBannerStatesFlow
-    ) { state, isExperiencedKeeper, bannerStates ->
-        val tankBanner = state.tank?.id?.let { bannerStates[it] } ?: TankBioloadBannerState()
+        tankBannerStatesFlow,
+        dismissedConflictsByTankFlow
+    ) { state, isExperiencedKeeper, bannerStates, dismissedConflictsMap ->
+        val tankId = state.tank?.id
+        val tankBanner = tankId?.let { bannerStates[it] } ?: TankBioloadBannerState()
+        val dismissedConflicts = tankId?.let { dismissedConflictsMap[it] }.orEmpty()
         state.copy(
             isExperiencedKeeper = isExperiencedKeeper,
-            waterChangeBannerDismissedForTier = tankBanner.waterChangeBannerDismissedForTier
+            waterChangeBannerDismissedForTier = tankBanner.waterChangeBannerDismissedForTier,
+            dismissedConflictSignatures = dismissedConflicts
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
 

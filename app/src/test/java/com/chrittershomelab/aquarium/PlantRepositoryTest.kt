@@ -18,13 +18,13 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class PlantRepositoryTest {
 
-    private fun resolveAssetFile(): File {
+    private fun resolveAssetFile(assetFileName: String = PlantRepository.ASSET_FILE_NAME): File {
         val candidates = listOf(
-            File("src/main/assets/${PlantRepository.ASSET_FILE_NAME}"),
-            File("app/src/main/assets/${PlantRepository.ASSET_FILE_NAME}")
+            File("src/main/assets/$assetFileName"),
+            File("app/src/main/assets/$assetFileName")
         )
         return candidates.firstOrNull { it.exists() }
-            ?: error("Could not locate ${PlantRepository.ASSET_FILE_NAME} from ${File(".").absolutePath}")
+            ?: error("Could not locate $assetFileName from ${File(".").absolutePath}")
     }
 
     @Test
@@ -139,5 +139,118 @@ class PlantRepositoryTest {
         assertEquals(0.0, slow.maxHeightInches(), 0.01)
         assertEquals(GrowthRate.SLOW, slow.estimatedGrowthRate())
         assertEquals("Hygrophila polysperma 'Sunset'", slow.fullScientificName)
+    }
+
+    @Test
+    fun plantAliasesLoadOnceCacheAndResolvePriorityQueries() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val plantsFile = resolveAssetFile(PlantRepository.ASSET_FILE_NAME)
+        val aliasesFile = resolveAssetFile(PlantRepository.ALIASES_ASSET_FILE_NAME)
+        val aliasOpenCount = AtomicInteger(0)
+
+        val repo = PlantRepository(
+            assetOpener = { plantsFile.inputStream() },
+            aliasAssetOpener = {
+                aliasOpenCount.incrementAndGet()
+                aliasesFile.inputStream()
+            },
+            ioDispatcher = dispatcher
+        )
+
+        // Not parsed until first query
+        assertEquals(0, aliasOpenCount.get())
+
+        // Water Sprite -> Ceratopteris thalictroides
+        val waterSprite = repo.search("water sprite")
+        assertEquals(1, aliasOpenCount.get())
+        assertTrue(waterSprite.isNotEmpty())
+        assertEquals("Ceratopteris thalictroides", waterSprite.first().scientificName)
+        assertEquals("Water Sprite", waterSprite.first().displayCommonName)
+
+        // Cardinal / Cardinal Plant -> Lobelia cardinalis (standalone with care overrides)
+        val cardinal = repo.search("cardinal")
+        assertEquals(1, aliasOpenCount.get())
+        assertTrue(cardinal.isNotEmpty())
+        assertEquals("Lobelia cardinalis", cardinal.first().scientificName)
+        assertEquals("Cardinal Plant", cardinal.first().displayCommonName)
+        assertEquals("Medium", cardinal.first().light)
+        assertEquals("Optional", cardinal.first().co2Added)
+        assertEquals("Slow", cardinal.first().growthRate)
+        assertEquals("6.0–7.5", cardinal.first().ph)
+
+        val cardinalPlant = repo.search("cardinal plant")
+        assertTrue(cardinalPlant.isNotEmpty())
+        assertEquals("Lobelia cardinalis", cardinalPlant.first().scientificName)
+
+        // Buce / Bruce / Buce Plant -> Bucephalandra sp. (standalone)
+        for (query in listOf("buce", "bruce", "buce plant", "bruce plant")) {
+            val results = repo.search(query)
+            assertTrue("Expected results for '$query'", results.isNotEmpty())
+            assertEquals("Bucephalandra sp.", results.first().scientificName)
+            assertEquals("Bucephalandra", results.first().displayCommonName)
+            assertEquals("Epiphyte", results.first().habit)
+        }
+
+        // Typo tolerance via Levenshtein distance <= 2 (query not present as literal alias)
+        val typoCardinal = repo.search("cardnall")
+        assertTrue(typoCardinal.any { it.scientificName == "Lobelia cardinalis" })
+
+        val typoBuce = repo.search("buce plan")
+        assertTrue(typoBuce.any { it.scientificName == "Bucephalandra sp." })
+
+        // Verify standalone entries are included in full catalog browsing
+        val allPlants = repo.getAll()
+        assertTrue(allPlants.any { it.slug == "bucephalandra-sp" })
+        assertTrue(allPlants.any { it.slug == "lobelia-cardinalis" })
+
+        // Verify non-standalone alias IDs map to real entries in aquarium_plants.json
+        val allSlugs = allPlants.map { it.slug }.toSet()
+        for (alias in repo.getAliases()) {
+            assertTrue(
+                "Expected alias id '${alias.id}' to exist in catalog",
+                alias.id in allSlugs
+            )
+        }
+    }
+
+    @Test
+    fun exactAliasMatchRanksAheadOfScientificNameMatch() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val baseJson = """
+            [
+              {
+                "slug": "alpha-beta",
+                "scientificName": "Alpha beta",
+                "commonNames": ["Base Alpha"]
+              },
+              {
+                "slug": "gamma-delta",
+                "scientificName": "Gamma delta",
+                "commonNames": ["Base Gamma"]
+              }
+            ]
+        """.trimIndent()
+        val aliasJson = """
+            [
+              {
+                "id": "gamma-delta",
+                "commonName": "Alpha Beta",
+                "scientificName": "Gamma delta",
+                "aliases": ["alpha beta"],
+                "isStandalone": false
+              }
+            ]
+        """.trimIndent()
+
+        val repo = PlantRepository(
+            assetOpener = { ByteArrayInputStream(baseJson.toByteArray(StandardCharsets.UTF_8)) },
+            aliasAssetOpener = { ByteArrayInputStream(aliasJson.toByteArray(StandardCharsets.UTF_8)) },
+            ioDispatcher = dispatcher
+        )
+
+        val results = repo.search("alpha beta")
+        assertEquals(2, results.size)
+        assertEquals("gamma-delta", results.first().slug)
+        assertEquals("Alpha Beta", results.first().displayCommonName)
     }
 }

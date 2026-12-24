@@ -134,7 +134,8 @@ class BioloadCalculatorTest {
             heightIn = 12.0,
             gallons = 20.0,
             hasCo2 = false,
-            waterType = WaterType.PLANTED_FRESHWATER
+            waterType = WaterType.FRESHWATER,
+            isPlanted = true
         )
 
         val plantsOnly = BioloadCalculator.calculate(lowTech, listOf(stock(hornwort, 20)))
@@ -161,7 +162,8 @@ class BioloadCalculatorTest {
             heightIn = 12.0,
             gallons = 20.0,
             hasCo2 = false,
-            waterType = WaterType.PLANTED_FRESHWATER
+            waterType = WaterType.FRESHWATER,
+            isPlanted = true
         )
         val co2Tank = baseTank.copy(hasCo2 = true)
 
@@ -174,6 +176,29 @@ class BioloadCalculatorTest {
     }
 
     @Test
+    fun co2OffsetDoesNotApplyWhenTankIsNotPlanted() {
+        val nonPlantedNoCo2 = TankEntity(
+            id = 1L,
+            name = "20G Long",
+            lengthIn = 30.0,
+            widthIn = 12.0,
+            heightIn = 12.0,
+            gallons = 20.0,
+            hasCo2 = false,
+            waterType = WaterType.FRESHWATER,
+            isPlanted = false
+        )
+        val nonPlantedWithStaleCo2 = nonPlantedNoCo2.copy(hasCo2 = true)
+
+        val stockList = listOf(stock(neonTetra, 12), stock(hornwort, 2))
+        val withoutCo2 = BioloadCalculator.calculate(nonPlantedNoCo2, stockList)
+        val withStaleCo2 = BioloadCalculator.calculate(nonPlantedWithStaleCo2, stockList)
+
+        assertEquals(withoutCo2.plantOffsetPercent, withStaleCo2.plantOffsetPercent, 0.001f)
+        assertEquals(withoutCo2.netBioloadPercent, withStaleCo2.netBioloadPercent, 0.001f)
+    }
+
+    @Test
     fun filtrationTypesAndRatingsAdjustNetBioloadAndCapStackedFilters() {
         val tank = TankEntity(
             id = 1L,
@@ -183,7 +208,8 @@ class BioloadCalculatorTest {
             heightIn = 16.0,
             gallons = 40.0,
             hasCo2 = false,
-            waterType = WaterType.PLANTED_FRESHWATER
+            waterType = WaterType.FRESHWATER,
+            isPlanted = true
         )
         val stockList = listOf(stock(neonTetra, 20), stock(pleco, 2), stock(hornwort, 20))
 
@@ -266,7 +292,7 @@ class BioloadCalculatorTest {
             heightIn = 12.0,
             gallons = 20.0,
             hasCo2 = false,
-            waterType = WaterType.PLANTED_FRESHWATER,
+            waterType = WaterType.FRESHWATER,
             isWalstadMethod = false
         )
         val stock = listOf(
@@ -310,8 +336,9 @@ class BioloadCalculatorTest {
             heightIn = 12.0,
             gallons = 10.0,
             hasCo2 = false,
-            waterType = WaterType.PLANTED_FRESHWATER,
-            isWalstadMethod = true
+            waterType = WaterType.FRESHWATER,
+            isWalstadMethod = true,
+            isPlanted = true
         )
         val stock = listOf(
             TankStockWithSpecies(

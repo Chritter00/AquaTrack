@@ -19,7 +19,8 @@ object AquaTrackViewModelFactories {
                 selectedTankIdFlow = container.selectedTankId,
                 hardnessUnitFlow = container.hardnessUnit,
                 isExperiencedKeeperFlow = container.isExperiencedKeeper,
-                tankBannerStatesFlow = container.tankBannerStates
+                tankBannerStatesFlow = container.tankBannerStates,
+                dismissedConflictsByTankFlow = container.dismissedConflictsByTank
             )
         }
     }
@@ -30,7 +31,8 @@ object AquaTrackViewModelFactories {
                 repository = container.repository,
                 selectedTankIdFlow = container.selectedTankId,
                 isExperiencedKeeperFlow = container.isExperiencedKeeper,
-                tankBannerStatesFlow = container.tankBannerStates
+                tankBannerStatesFlow = container.tankBannerStates,
+                dismissedConflictsByTankFlow = container.dismissedConflictsByTank
             )
         }
     }
@@ -54,6 +56,8 @@ object AquaTrackViewModelFactories {
                 repository = container.repository,
                 photoRepository = container.speciesPhotoRepository,
                 fishBaseRepository = container.fishBaseRepository,
+                hobbyVariantRepository = container.hobbyVariantRepository,
+                aquaristAtlasSpeciesRepository = container.aquaristAtlasSpeciesRepository,
                 plantRepository = container.plantRepository,
                 selectedTankIdFlow = container.selectedTankId,
                 plantCareCatalogRepository = container.plantCareCatalogRepository,

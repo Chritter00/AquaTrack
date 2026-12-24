@@ -1,0 +1,4052 @@
+[
+  {
+    "id": "osteogaster-aenea-venezuelan-orange-cory",
+    "parentSlug": "osteogaster-aenea",
+    "parentScientificName": "Osteogaster aenea",
+    "displayName": "Venezuelan Orange Cory",
+    "variantType": "regional_morph",
+    "tradeCode": "CW010",
+    "searchAliases": [
+      "venezuelan cory",
+      "orange cory",
+      "corydoras venezuelanus"
+    ],
+    "notes": "Slightly warmer-water regional variant from the Rio Orinoco basin.",
+    "parameterOverrides": null,
+    "photoQuery": "Venezuelan orange corydoras"
+  },
+  {
+    "id": "osteogaster-aenea-albino-bronze-cory",
+    "parentSlug": "osteogaster-aenea",
+    "parentScientificName": "Osteogaster aenea",
+    "displayName": "Albino Bronze Cory",
+    "variantType": "color_strain",
+    "tradeCode": null,
+    "searchAliases": [
+      "albino cory",
+      "albino corydoras"
+    ],
+    "notes": "Captive-bred albino strain of the bronze corydoras.",
+    "parameterOverrides": null,
+    "photoQuery": "Corydoras aeneus albino"
+  },
+  {
+    "id": "xiphophorus-maculatus-platinum-platy",
+    "parentSlug": "xiphophorus-maculatus",
+    "parentScientificName": "Xiphophorus maculatus",
+    "displayName": "Platinum Platy",
+    "variantType": "color_strain",
+    "tradeCode": null,
+    "searchAliases": [
+      "white platy",
+      "silver platy"
+    ],
+    "notes": "Captive-bred iridescent white color morph.",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-zebra-zebra-pleco",
+    "parentSlug": "hypancistrus-zebra",
+    "parentScientificName": "Hypancistrus zebra",
+    "displayName": "Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "L046",
+    "searchAliases": [
+      "L46",
+      "imperial zebra pleco"
+    ],
+    "notes": "High-demand black-and-white striped pleco from the Rio Xingu.",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistomus-feldbergae-ancistomus-feldbergae",
+    "parentSlug": "ancistomus-feldbergae",
+    "parentScientificName": "L012",
+    "displayName": "L012",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistomus feldbergae",
+    "searchAliases": [
+      "Ancistomus feldbergae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistomus-snethlageae-ancistomus-snethlageae",
+    "parentSlug": "ancistomus-snethlageae",
+    "parentScientificName": "L141",
+    "displayName": "L141",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistomus snethlageae",
+    "searchAliases": [
+      "Ancistomus snethlageae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistomus-sp-l387-ancistomus-sp-l387",
+    "parentSlug": "ancistomus-sp-l387",
+    "parentScientificName": "L387",
+    "displayName": "L387 (Ancistomus sp. L387)",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistomus sp. L387",
+    "searchAliases": [
+      "Ancistomus sp. L387"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistomus-spilomma-ancistomus-spilomma",
+    "parentSlug": "ancistomus-spilomma",
+    "parentScientificName": "L036",
+    "displayName": "L036",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistomus spilomma",
+    "searchAliases": [
+      "Ancistomus spilomma"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-aguaboensis-ancistrus-aguaboensis",
+    "parentSlug": "ancistrus-aguaboensis",
+    "parentScientificName": "L032",
+    "displayName": "Bristlenose Catfish",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus aguaboensis",
+    "searchAliases": [
+      "Ancistrus aguaboensis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-claro-ancistrus-claro",
+    "parentSlug": "ancistrus-claro",
+    "parentScientificName": "LDA008",
+    "displayName": "LDA008",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus claro",
+    "searchAliases": [
+      "Ancistrus claro"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-dolichopterus-ancistrus-dolichopterus",
+    "parentSlug": "ancistrus-dolichopterus",
+    "parentScientificName": "L183",
+    "displayName": "Starlight Bristlenose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus dolichopterus",
+    "searchAliases": [
+      "Ancistrus dolichopterus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-hoplogenys-ancistrus-hoplogenys",
+    "parentSlug": "ancistrus-hoplogenys",
+    "parentScientificName": "L059",
+    "displayName": "Orange Spotted Bristlenose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus hoplogenys",
+    "searchAliases": [
+      "Ancistrus hoplogenys"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-luzia-ancistrus-luzia",
+    "parentSlug": "ancistrus-luzia",
+    "parentScientificName": "L159",
+    "displayName": "L159",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus luzia",
+    "searchAliases": [
+      "Ancistrus luzia"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-macrophthalmus-ancistrus-macrophthalmus",
+    "parentSlug": "ancistrus-macrophthalmus",
+    "parentScientificName": "LDA074",
+    "displayName": "Large-Eyed Bristlenose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus macrophthalmus",
+    "searchAliases": [
+      "Ancistrus macrophthalmus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-maximus-ancistrus-maximus",
+    "parentSlug": "ancistrus-maximus",
+    "parentScientificName": "L110",
+    "displayName": "Giant Bristlenose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus maximus",
+    "searchAliases": [
+      "Ancistrus maximus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-nudiceps-ancistrus-nudiceps",
+    "parentSlug": "ancistrus-nudiceps",
+    "parentScientificName": "L304",
+    "displayName": "Naked-headed Bristlenose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus nudiceps",
+    "searchAliases": [
+      "Ancistrus nudiceps"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-pirareta-ancistrus-pirareta",
+    "parentSlug": "ancistrus-pirareta",
+    "parentScientificName": "LDA053",
+    "displayName": "LDA053",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus pirareta",
+    "searchAliases": [
+      "Ancistrus pirareta"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-ranunculus-ancistrus-ranunculus",
+    "parentSlug": "ancistrus-ranunculus",
+    "parentScientificName": "L034",
+    "displayName": "Medusa Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus ranunculus",
+    "searchAliases": [
+      "Ancistrus ranunculus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l089-ancistrus-sp-l089",
+    "parentSlug": "ancistrus-sp-l089",
+    "parentScientificName": "L089",
+    "displayName": "Purus Bristlenose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L089",
+    "searchAliases": [
+      "Ancistrus sp. L089"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l107-ancistrus-sp-l107",
+    "parentSlug": "ancistrus-sp-l107",
+    "parentScientificName": "L107",
+    "displayName": "Brilliant Bristlenose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L107",
+    "searchAliases": [
+      "Ancistrus sp. L107"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l120-ancistrus-sp-l120",
+    "parentSlug": "ancistrus-sp-l120",
+    "parentScientificName": "L120",
+    "displayName": "Black Fin Bristlenose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L120",
+    "searchAliases": [
+      "Ancistrus sp. L120"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l144-ancistrus-sp-l144",
+    "parentSlug": "ancistrus-sp-l144",
+    "parentScientificName": "L144",
+    "displayName": "Black-eyed Yellow Bristlenose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L144",
+    "searchAliases": [
+      "Ancistrus sp. L144"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l180-ancistrus-sp-l180",
+    "parentSlug": "ancistrus-sp-l180",
+    "parentScientificName": "L180",
+    "displayName": "L180 (Ancistrus sp. L180)",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L180",
+    "searchAliases": [
+      "Ancistrus sp. L180"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l181-ancistrus-sp-l181",
+    "parentSlug": "ancistrus-sp-l181",
+    "parentScientificName": "L181",
+    "displayName": "Peppermint Bushynose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L181",
+    "searchAliases": [
+      "Ancistrus sp. L181"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l255-ancistrus-sp-l255",
+    "parentSlug": "ancistrus-sp-l255",
+    "parentScientificName": "L255",
+    "displayName": "Spotted Medusa Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L255",
+    "searchAliases": [
+      "Ancistrus sp. L255"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l349-ancistrus-sp-l349",
+    "parentSlug": "ancistrus-sp-l349",
+    "parentScientificName": "L349",
+    "displayName": "Green Spotted Bushynose",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L349",
+    "searchAliases": [
+      "Ancistrus sp. L349"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l352-ancistrus-sp-l352",
+    "parentSlug": "ancistrus-sp-l352",
+    "parentScientificName": "L352",
+    "displayName": "L352 (Ancistrus sp. L352)",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L352",
+    "searchAliases": [
+      "Ancistrus sp. L352"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l486-ancistrus-sp-l486",
+    "parentSlug": "ancistrus-sp-l486",
+    "parentScientificName": "L486",
+    "displayName": "Rio Caura Bushynose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L486",
+    "searchAliases": [
+      "Ancistrus sp. L486"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-l519-ancistrus-sp-l519",
+    "parentSlug": "ancistrus-sp-l519",
+    "parentScientificName": "L519",
+    "displayName": "Honeycomb Bushynose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. L519",
+    "searchAliases": [
+      "Ancistrus sp. L519"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-sp-lda072-ancistrus-sp-lda072",
+    "parentSlug": "ancistrus-sp-lda072",
+    "parentScientificName": "LDA072",
+    "displayName": "LDA072 (Ancistrus sp. LDA072)",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus sp. LDA072",
+    "searchAliases": [
+      "Ancistrus sp. LDA072"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "ancistrus-yanesha-ancistrus-yanesha",
+    "parentSlug": "ancistrus-yanesha",
+    "parentScientificName": "L267",
+    "displayName": "L267 Four-Stripe Ancistrus",
+    "variantType": "trade_code",
+    "tradeCode": "Ancistrus yanesha",
+    "searchAliases": [
+      "Ancistrus yanesha"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aphanotorulus-ammophilus-aphanotorulus-ammophilus",
+    "parentSlug": "aphanotorulus-ammophilus",
+    "parentScientificName": "L094",
+    "displayName": "Cute Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Aphanotorulus ammophilus",
+    "searchAliases": [
+      "Aphanotorulus ammophilus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aphanotorulus-emarginatus-aphanotorulus-emarginatus",
+    "parentSlug": "aphanotorulus-emarginatus",
+    "parentScientificName": "L011",
+    "displayName": "Red Fin Thresher Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Aphanotorulus emarginatus",
+    "searchAliases": [
+      "Aphanotorulus emarginatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aphanotorulus-horridus-aphanotorulus-horridus",
+    "parentSlug": "aphanotorulus-horridus",
+    "parentScientificName": "L290",
+    "displayName": "Bristly Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Aphanotorulus horridus",
+    "searchAliases": [
+      "Aphanotorulus horridus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aspidoras-albater-aspidoras-albater",
+    "parentSlug": "aspidoras-albater",
+    "parentScientificName": "C035",
+    "displayName": "False Macropterus",
+    "variantType": "trade_code",
+    "tradeCode": "Aspidoras albater",
+    "searchAliases": [
+      "Aspidoras albater"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aspidoras-aldebaran-aspidoras-aldebaran",
+    "parentSlug": "aspidoras-aldebaran",
+    "parentScientificName": "CW141",
+    "displayName": "Aldebaran Aspidoras",
+    "variantType": "trade_code",
+    "tradeCode": "Aspidoras aldebaran",
+    "searchAliases": [
+      "Aspidoras aldebaran"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aspidoras-fuscoguttatus-aspidoras-fuscoguttatus",
+    "parentSlug": "aspidoras-fuscoguttatus",
+    "parentScientificName": "C119",
+    "displayName": "Darkspotted Catfish",
+    "variantType": "trade_code",
+    "tradeCode": "Aspidoras fuscoguttatus",
+    "searchAliases": [
+      "Aspidoras fuscoguttatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aspidoras-poecilus-aspidoras-poecilus",
+    "parentSlug": "aspidoras-poecilus",
+    "parentScientificName": "C037",
+    "displayName": "False Corydoras",
+    "variantType": "trade_code",
+    "tradeCode": "Aspidoras poecilus",
+    "searchAliases": [
+      "Aspidoras poecilus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "aspidoras-raimundi-aspidoras-raimundi",
+    "parentSlug": "aspidoras-raimundi",
+    "parentScientificName": "C125",
+    "displayName": "Ceara Bulldog Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Aspidoras raimundi",
+    "searchAliases": [
+      "Aspidoras raimundi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-beggini-baryancistrus-beggini",
+    "parentSlug": "baryancistrus-beggini",
+    "parentScientificName": "L239",
+    "displayName": "Blue-fin Panaque",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus beggini",
+    "searchAliases": [
+      "Baryancistrus beggini"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-chrysolomus-baryancistrus-chrysolomus",
+    "parentSlug": "baryancistrus-chrysolomus",
+    "parentScientificName": "L047",
+    "displayName": "Magnum Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus chrysolomus",
+    "searchAliases": [
+      "Baryancistrus chrysolomus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-hadrostomus-baryancistrus-hadrostomus",
+    "parentSlug": "baryancistrus-hadrostomus",
+    "parentScientificName": "L219",
+    "displayName": "L219 (Baryancistrus hadrostomus)",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus hadrostomus",
+    "searchAliases": [
+      "Baryancistrus hadrostomus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-isaaci-baryancistrus-isaaci",
+    "parentSlug": "baryancistrus-isaaci",
+    "parentScientificName": "L274",
+    "displayName": "Softspotted Snowball Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus isaaci",
+    "searchAliases": [
+      "Baryancistrus isaaci"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-micropunctatus-baryancistrus-micropunctatus",
+    "parentSlug": "baryancistrus-micropunctatus",
+    "parentScientificName": "L319",
+    "displayName": "Small Spotted Snowball Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus micropunctatus",
+    "searchAliases": [
+      "Baryancistrus micropunctatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-niveatus-baryancistrus-niveatus",
+    "parentSlug": "baryancistrus-niveatus",
+    "parentScientificName": "L026",
+    "displayName": "Snowball Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus niveatus",
+    "searchAliases": [
+      "Baryancistrus niveatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-quilombola-baryancistrus-quilombola",
+    "parentSlug": "baryancistrus-quilombola",
+    "parentScientificName": "L384",
+    "displayName": "L384 (Baryancistrus quilombola)",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus quilombola",
+    "searchAliases": [
+      "Baryancistrus quilombola"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-sp-l003-baryancistrus-sp-l003",
+    "parentSlug": "baryancistrus-sp-l003",
+    "parentScientificName": "L003",
+    "displayName": "Kieser Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus sp. L003",
+    "searchAliases": [
+      "Baryancistrus sp. L003"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-sp-l019-baryancistrus-sp-l019",
+    "parentSlug": "baryancistrus-sp-l019",
+    "parentScientificName": "L019",
+    "displayName": "L019 (Baryancistrus sp. L019)",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus sp. L019",
+    "searchAliases": [
+      "Baryancistrus sp. L019"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-sp-l115-baryancistrus-sp-l115",
+    "parentSlug": "baryancistrus-sp-l115",
+    "parentScientificName": "L115",
+    "displayName": "Mega Snowball Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus sp. L115",
+    "searchAliases": [
+      "Baryancistrus sp. L115"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-sp-l142-baryancistrus-sp-l142",
+    "parentSlug": "baryancistrus-sp-l142",
+    "parentScientificName": "L142",
+    "displayName": "Big White Spot Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus sp. L142",
+    "searchAliases": [
+      "Baryancistrus sp. L142"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "baryancistrus-xanthellus-baryancistrus-xanthellus",
+    "parentSlug": "baryancistrus-xanthellus",
+    "parentScientificName": "L018",
+    "displayName": "Gold Nugget Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Baryancistrus xanthellus",
+    "searchAliases": [
+      "Baryancistrus xanthellus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "brochis-sp-c156-brochis-sp-c156",
+    "parentSlug": "brochis-sp-c156",
+    "parentScientificName": "C156",
+    "displayName": "C156 (Brochis sp. C156)",
+    "variantType": "trade_code",
+    "tradeCode": "Brochis sp. C156",
+    "searchAliases": [
+      "Brochis sp. C156"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "brochis-sp-cw065-brochis-sp-cw065",
+    "parentSlug": "brochis-sp-cw065",
+    "parentScientificName": "CW065",
+    "displayName": "Super Schwartzi Hifin Longnose",
+    "variantType": "trade_code",
+    "tradeCode": "Brochis sp. CW065",
+    "searchAliases": [
+      "Brochis sp. CW065"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "brochis-sp-cw089-brochis-sp-cw089",
+    "parentSlug": "brochis-sp-cw089",
+    "parentScientificName": "CW089",
+    "displayName": "CW106",
+    "variantType": "trade_code",
+    "tradeCode": "Brochis sp. CW089",
+    "searchAliases": [
+      "Brochis sp. CW089"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-changae-chaetostoma-changae",
+    "parentSlug": "chaetostoma-changae",
+    "parentScientificName": "L334",
+    "displayName": "Broken Rubbernose",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma changae",
+    "searchAliases": [
+      "Chaetostoma changae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-dorsale-chaetostoma-dorsale",
+    "parentSlug": "chaetostoma-dorsale",
+    "parentScientificName": "L443",
+    "displayName": "Blackfinned Rubbernose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma dorsale",
+    "searchAliases": [
+      "Chaetostoma dorsale"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-formosae-chaetostoma-formosae",
+    "parentSlug": "chaetostoma-formosae",
+    "parentScientificName": "L187b",
+    "displayName": "Striped Bulldog Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma formosae",
+    "searchAliases": [
+      "Chaetostoma formosae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-joropo-chaetostoma-joropo",
+    "parentSlug": "chaetostoma-joropo",
+    "parentScientificName": "L445",
+    "displayName": "Joropo Rubbernose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma joropo",
+    "searchAliases": [
+      "Chaetostoma joropo"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-lineopunctatum-chaetostoma-lineopunctatum",
+    "parentSlug": "chaetostoma-lineopunctatum",
+    "parentScientificName": "L276",
+    "displayName": "Lined Rubbernose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma lineopunctatum",
+    "searchAliases": [
+      "Chaetostoma lineopunctatum"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-nudirostre-chaetostoma-nudirostre",
+    "parentSlug": "chaetostoma-nudirostre",
+    "parentScientificName": "L188",
+    "displayName": "Light Rubbernose",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma nudirostre",
+    "searchAliases": [
+      "Chaetostoma nudirostre"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-orientale-chaetostoma-orientale",
+    "parentSlug": "chaetostoma-orientale",
+    "parentScientificName": "L413",
+    "displayName": "Rubbernose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma orientale",
+    "searchAliases": [
+      "Chaetostoma orientale"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "chaetostoma-sacramento-chaetostoma-sacramento",
+    "parentSlug": "chaetostoma-sacramento",
+    "parentScientificName": "L455",
+    "displayName": "Ornate Rubbernose Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Chaetostoma sacramento",
+    "searchAliases": [
+      "Chaetostoma sacramento"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "colossimystax-pectegenitor-colossimystax-pectegenitor",
+    "parentSlug": "colossimystax-pectegenitor",
+    "parentScientificName": "L261",
+    "displayName": "L261",
+    "variantType": "trade_code",
+    "tradeCode": "Colossimystax pectegenitor",
+    "searchAliases": [
+      "Colossimystax pectegenitor"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "cordylancistrus-setosus-cordylancistrus-setosus",
+    "parentSlug": "cordylancistrus-setosus",
+    "parentScientificName": "L225",
+    "displayName": "L225 (Cordylancistrus setosus)",
+    "variantType": "trade_code",
+    "tradeCode": "Cordylancistrus setosus",
+    "searchAliases": [
+      "Cordylancistrus setosus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-albolineatus-corydoras-albolineatus",
+    "parentSlug": "corydoras-albolineatus",
+    "parentScientificName": "C056",
+    "displayName": "White Stripe Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras albolineatus",
+    "searchAliases": [
+      "Corydoras albolineatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-amapaensis-corydoras-amapaensis",
+    "parentSlug": "corydoras-amapaensis",
+    "parentScientificName": "CW121",
+    "displayName": "Amapa Corydoras",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras amapaensis",
+    "searchAliases": [
+      "Corydoras amapaensis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-arcuatus-corydoras-arcuatus",
+    "parentSlug": "corydoras-arcuatus",
+    "parentScientificName": "CW036",
+    "displayName": "Skunk Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras arcuatus",
+    "searchAliases": [
+      "Corydoras arcuatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-areio-corydoras-areio",
+    "parentSlug": "corydoras-areio",
+    "parentScientificName": "C070",
+    "displayName": "Hump Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras areio",
+    "searchAliases": [
+      "Corydoras areio"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-aurofrenatus-corydoras-aurofrenatus",
+    "parentSlug": "corydoras-aurofrenatus",
+    "parentScientificName": "CW005",
+    "displayName": "Gold-bridled Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras aurofrenatus",
+    "searchAliases": [
+      "Corydoras aurofrenatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-benattii-corydoras-benattii",
+    "parentSlug": "corydoras-benattii",
+    "parentScientificName": "C022",
+    "displayName": "Speckled Xingu Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras benattii",
+    "searchAliases": [
+      "Corydoras benattii"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-bethanae-corydoras-bethanae",
+    "parentSlug": "corydoras-bethanae",
+    "parentScientificName": "CW006",
+    "displayName": "Arc-striped Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras bethanae",
+    "searchAliases": [
+      "Corydoras bethanae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-bondi-corydoras-bondi",
+    "parentSlug": "corydoras-bondi",
+    "parentScientificName": "C031",
+    "displayName": "Bond's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras bondi",
+    "searchAliases": [
+      "Corydoras bondi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-caramater-corydoras-caramater",
+    "parentSlug": "corydoras-caramater",
+    "parentScientificName": "CW083",
+    "displayName": "Caramater Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras caramater",
+    "searchAliases": [
+      "Corydoras caramater"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-colossus-corydoras-colossus",
+    "parentSlug": "corydoras-colossus",
+    "parentScientificName": "CW045",
+    "displayName": "Colossus Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras colossus",
+    "searchAliases": [
+      "Corydoras colossus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-cruziensis-corydoras-cruziensis",
+    "parentSlug": "corydoras-cruziensis",
+    "parentScientificName": "C012",
+    "displayName": "Santa Cruz Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras cruziensis",
+    "searchAliases": [
+      "Corydoras cruziensis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-desana-corydoras-desana",
+    "parentSlug": "corydoras-desana",
+    "parentScientificName": "CW011",
+    "displayName": "Desana Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras desana",
+    "searchAliases": [
+      "Corydoras desana"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-eques-corydoras-eques",
+    "parentSlug": "corydoras-eques",
+    "parentScientificName": "CW043",
+    "displayName": "Horseman Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras eques",
+    "searchAliases": [
+      "Corydoras eques"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-eversi-corydoras-eversi",
+    "parentSlug": "corydoras-eversi",
+    "parentScientificName": "C065",
+    "displayName": "Guarana Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras eversi",
+    "searchAliases": [
+      "Corydoras eversi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-fulleri-corydoras-fulleri",
+    "parentSlug": "corydoras-fulleri",
+    "parentScientificName": "C115",
+    "displayName": "Fuller's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras fulleri",
+    "searchAliases": [
+      "Corydoras fulleri"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-granti-corydoras-granti",
+    "parentSlug": "corydoras-granti",
+    "parentScientificName": "C020",
+    "displayName": "Skunk Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras granti",
+    "searchAliases": [
+      "Corydoras granti"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-gryphus-corydoras-gryphus",
+    "parentSlug": "corydoras-gryphus",
+    "parentScientificName": "C007",
+    "displayName": "Dragon Fin Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras gryphus",
+    "searchAliases": [
+      "Corydoras gryphus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-incolicana-corydoras-incolicana",
+    "parentSlug": "corydoras-incolicana",
+    "parentScientificName": "C001",
+    "displayName": "Icana Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras incolicana",
+    "searchAliases": [
+      "Corydoras incolicana"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-isbrueckeri-corydoras-isbrueckeri",
+    "parentSlug": "corydoras-isbrueckeri",
+    "parentScientificName": "C050",
+    "displayName": "Isbr\u00fccker's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras isbrueckeri",
+    "searchAliases": [
+      "Corydoras isbrueckeri"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-kanei-corydoras-kanei",
+    "parentSlug": "corydoras-kanei",
+    "parentScientificName": "C026",
+    "displayName": "Kane's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras kanei",
+    "searchAliases": [
+      "Corydoras kanei"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-knaacki-corydoras-knaacki",
+    "parentSlug": "corydoras-knaacki",
+    "parentScientificName": "CW032",
+    "displayName": "Knaack's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras knaacki",
+    "searchAliases": [
+      "Corydoras knaacki"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-longipinnis-corydoras-longipinnis",
+    "parentSlug": "corydoras-longipinnis",
+    "parentScientificName": "CW003",
+    "displayName": "Long-finned Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras longipinnis",
+    "searchAliases": [
+      "Corydoras longipinnis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-loxozonus-corydoras-loxozonus",
+    "parentSlug": "corydoras-loxozonus",
+    "parentScientificName": "C079",
+    "displayName": "Slant-bar Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras loxozonus",
+    "searchAliases": [
+      "Corydoras loxozonus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-maclurei-corydoras-maclurei",
+    "parentSlug": "corydoras-maclurei",
+    "parentScientificName": "CW016",
+    "displayName": "CW016",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras maclurei",
+    "searchAliases": [
+      "Corydoras maclurei"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-maculifer-corydoras-maculifer",
+    "parentSlug": "corydoras-maculifer",
+    "parentScientificName": "C069",
+    "displayName": "Dotted Corydoras",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras maculifer",
+    "searchAliases": [
+      "Corydoras maculifer"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-mamore-corydoras-mamore",
+    "parentSlug": "corydoras-mamore",
+    "parentScientificName": "C011",
+    "displayName": "Marmore Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras mamore",
+    "searchAliases": [
+      "Corydoras mamore"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-multimaculatus-corydoras-multimaculatus",
+    "parentSlug": "corydoras-multimaculatus",
+    "parentScientificName": "C059",
+    "displayName": "Many-spotted Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras multimaculatus",
+    "searchAliases": [
+      "Corydoras multimaculatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-noelkempffi-corydoras-noelkempffi",
+    "parentSlug": "corydoras-noelkempffi",
+    "parentScientificName": "C058",
+    "displayName": "Meander Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras noelkempffi",
+    "searchAliases": [
+      "Corydoras noelkempffi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-ortegai-corydoras-ortegai",
+    "parentSlug": "corydoras-ortegai",
+    "parentScientificName": "CW031",
+    "displayName": "Loreto Panda Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras ortegai",
+    "searchAliases": [
+      "Corydoras ortegai"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-osteocarus-corydoras-osteocarus",
+    "parentSlug": "corydoras-osteocarus",
+    "parentScientificName": "C060",
+    "displayName": "Bonehead Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras osteocarus",
+    "searchAliases": [
+      "Corydoras osteocarus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-pantanalensis-corydoras-pantanalensis",
+    "parentSlug": "corydoras-pantanalensis",
+    "parentScientificName": "C005",
+    "displayName": "Pantanal Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras pantanalensis",
+    "searchAliases": [
+      "Corydoras pantanalensis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-parallelus-corydoras-parallelus",
+    "parentSlug": "corydoras-parallelus",
+    "parentScientificName": "C002",
+    "displayName": "Two-line Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras parallelus",
+    "searchAliases": [
+      "Corydoras parallelus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-pinheiroi-corydoras-pinheiroi",
+    "parentSlug": "corydoras-pinheiroi",
+    "parentScientificName": "C025",
+    "displayName": "Mario's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras pinheiroi",
+    "searchAliases": [
+      "Corydoras pinheiroi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sarareensis-corydoras-sarareensis",
+    "parentSlug": "corydoras-sarareensis",
+    "parentScientificName": "C023",
+    "displayName": "Sarare Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sarareensis",
+    "searchAliases": [
+      "Corydoras sarareensis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-seussi-corydoras-seussi",
+    "parentSlug": "corydoras-seussi",
+    "parentScientificName": "C027",
+    "displayName": "Seuss' Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras seussi",
+    "searchAliases": [
+      "Corydoras seussi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-aff-c16-corydoras-sp-aff-c16",
+    "parentSlug": "corydoras-sp-aff-c16",
+    "parentScientificName": "C016",
+    "displayName": "C016 (Corydoras sp. \"aff. C16\")",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. \"aff. C16\"",
+    "searchAliases": [
+      "Corydoras sp. \"aff. C16\""
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c039-corydoras-sp-c039",
+    "parentSlug": "corydoras-sp-c039",
+    "parentScientificName": "C039",
+    "displayName": "C039 (Corydoras sp. C039)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C039",
+    "searchAliases": [
+      "Corydoras sp. C039"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c040-corydoras-sp-c040",
+    "parentSlug": "corydoras-sp-c040",
+    "parentScientificName": "C040",
+    "displayName": "C040 (Corydoras sp. C040)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C040",
+    "searchAliases": [
+      "Corydoras sp. C040"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c053-corydoras-sp-c053",
+    "parentSlug": "corydoras-sp-c053",
+    "parentScientificName": "C053",
+    "displayName": "C053 (Corydoras sp. C053)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C053",
+    "searchAliases": [
+      "Corydoras sp. C053"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c071-corydoras-sp-c071",
+    "parentSlug": "corydoras-sp-c071",
+    "parentScientificName": "C071",
+    "displayName": "C071 (Corydoras sp. C071)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C071",
+    "searchAliases": [
+      "Corydoras sp. C071"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c091-corydoras-sp-c091",
+    "parentSlug": "corydoras-sp-c091",
+    "parentScientificName": "C091",
+    "displayName": "\"Heiko\"",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C091",
+    "searchAliases": [
+      "Corydoras sp. C091"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c123-corydoras-sp-c123",
+    "parentSlug": "corydoras-sp-c123",
+    "parentScientificName": "C123",
+    "displayName": "Yellow Fin Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C123",
+    "searchAliases": [
+      "Corydoras sp. C123"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c124-corydoras-sp-c124",
+    "parentSlug": "corydoras-sp-c124",
+    "parentScientificName": "C124",
+    "displayName": "\"Huangana\"",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C124",
+    "searchAliases": [
+      "Corydoras sp. C124"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c126-corydoras-sp-c126",
+    "parentSlug": "corydoras-sp-c126",
+    "parentScientificName": "C126",
+    "displayName": "C126 (Corydoras sp. C126)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C126",
+    "searchAliases": [
+      "Corydoras sp. C126"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c140-corydoras-sp-c140",
+    "parentSlug": "corydoras-sp-c140",
+    "parentScientificName": "C140",
+    "displayName": "\"Red Spot\"",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C140",
+    "searchAliases": [
+      "Corydoras sp. C140"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c141-corydoras-sp-c141",
+    "parentSlug": "corydoras-sp-c141",
+    "parentScientificName": "C141",
+    "displayName": "C141 (Corydoras sp. C141)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C141",
+    "searchAliases": [
+      "Corydoras sp. C141"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-c142-corydoras-sp-c142",
+    "parentSlug": "corydoras-sp-c142",
+    "parentScientificName": "C142",
+    "displayName": "Golden Neck Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. C142",
+    "searchAliases": [
+      "Corydoras sp. C142"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw012-corydoras-sp-cw012",
+    "parentSlug": "corydoras-sp-cw012",
+    "parentScientificName": "CW012",
+    "displayName": "CW012 (Corydoras sp. CW012)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW012",
+    "searchAliases": [
+      "Corydoras sp. CW012"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw026-corydoras-sp-cw026",
+    "parentSlug": "corydoras-sp-cw026",
+    "parentScientificName": "CW026",
+    "displayName": "CW026 (Corydoras sp. CW026)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW026",
+    "searchAliases": [
+      "Corydoras sp. CW026"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw037-corydoras-sp-cw037",
+    "parentSlug": "corydoras-sp-cw037",
+    "parentScientificName": "CW037",
+    "displayName": "\"Uruara\"",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW037",
+    "searchAliases": [
+      "Corydoras sp. CW037"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw062-corydoras-sp-cw062",
+    "parentSlug": "corydoras-sp-cw062",
+    "parentScientificName": "CW062",
+    "displayName": "CW062 (Corydoras sp. CW062)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW062",
+    "searchAliases": [
+      "Corydoras sp. CW062"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw098-corydoras-sp-cw098",
+    "parentSlug": "corydoras-sp-cw098",
+    "parentScientificName": "CW098",
+    "displayName": "CW098 (Corydoras sp. CW098)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW098",
+    "searchAliases": [
+      "Corydoras sp. CW098"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw111-corydoras-sp-cw111",
+    "parentSlug": "corydoras-sp-cw111",
+    "parentScientificName": "CW111",
+    "displayName": "Vulcan Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW111",
+    "searchAliases": [
+      "Corydoras sp. CW111"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw113-corydoras-sp-cw113",
+    "parentSlug": "corydoras-sp-cw113",
+    "parentScientificName": "CW113",
+    "displayName": "CW113 (Corydoras sp. CW113)",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW113",
+    "searchAliases": [
+      "Corydoras sp. CW113"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-sp-cw127-corydoras-sp-cw127",
+    "parentSlug": "corydoras-sp-cw127",
+    "parentScientificName": "CW127",
+    "displayName": "Super Parallelus Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras sp. CW127",
+    "searchAliases": [
+      "Corydoras sp. CW127"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-stenocephalus-corydoras-stenocephalus",
+    "parentSlug": "corydoras-stenocephalus",
+    "parentScientificName": "C017",
+    "displayName": "Huangana Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras stenocephalus",
+    "searchAliases": [
+      "Corydoras stenocephalus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-thanatos-corydoras-thanatos",
+    "parentSlug": "corydoras-thanatos",
+    "parentScientificName": "CW146",
+    "displayName": "Death Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras thanatos",
+    "searchAliases": [
+      "Corydoras thanatos"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-tukano-corydoras-tukano",
+    "parentSlug": "corydoras-tukano",
+    "parentScientificName": "C064",
+    "displayName": "Tucano Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras tukano",
+    "searchAliases": [
+      "Corydoras tukano"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-virginiae-corydoras-virginiae",
+    "parentSlug": "corydoras-virginiae",
+    "parentScientificName": "C004",
+    "displayName": "Miguelito Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras virginiae",
+    "searchAliases": [
+      "Corydoras virginiae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "corydoras-xinguensis-corydoras-xinguensis",
+    "parentSlug": "corydoras-xinguensis",
+    "parentScientificName": "C055",
+    "displayName": "Xingu Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Corydoras xinguensis",
+    "searchAliases": [
+      "Corydoras xinguensis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "dekeyseria-picta-dekeyseria-picta",
+    "parentSlug": "dekeyseria-picta",
+    "parentScientificName": "L052",
+    "displayName": "L052",
+    "variantType": "trade_code",
+    "tradeCode": "Dekeyseria picta",
+    "searchAliases": [
+      "Dekeyseria picta"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "dekeyseria-scaphirhynchus-dekeyseria-scaphirhynchus",
+    "parentSlug": "dekeyseria-scaphirhynchus",
+    "parentScientificName": "L151",
+    "displayName": "Flat-head Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Dekeyseria scaphirhynchus",
+    "searchAliases": [
+      "Dekeyseria scaphirhynchus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "dolichancistrus-fuesslii-dolichancistrus-fuesslii",
+    "parentSlug": "dolichancistrus-fuesslii",
+    "parentScientificName": "L442",
+    "displayName": "L442 (Dolichancistrus fuesslii)",
+    "variantType": "trade_code",
+    "tradeCode": "Dolichancistrus fuesslii",
+    "searchAliases": [
+      "Dolichancistrus fuesslii"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "gastrodermus-nijsseni-gastrodermus-nijsseni",
+    "parentSlug": "gastrodermus-nijsseni",
+    "parentScientificName": "C111",
+    "displayName": "Nijssen's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Gastrodermus nijsseni",
+    "searchAliases": [
+      "Gastrodermus nijsseni"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "guyanancistrus-brevispinis-guyanancistrus-brevispinis",
+    "parentSlug": "guyanancistrus-brevispinis",
+    "parentScientificName": "L041",
+    "displayName": "L041",
+    "variantType": "trade_code",
+    "tradeCode": "Guyanancistrus brevispinis",
+    "searchAliases": [
+      "Guyanancistrus brevispinis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "harttia-fowleri-harttia-fowleri",
+    "parentSlug": "harttia-fowleri",
+    "parentScientificName": "L040",
+    "displayName": "Fowler's Hook-fin Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Harttia fowleri",
+    "searchAliases": [
+      "Harttia fowleri"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hemiancistrus-guahiborum-hemiancistrus-guahiborum",
+    "parentSlug": "hemiancistrus-guahiborum",
+    "parentScientificName": "L106",
+    "displayName": "L106",
+    "variantType": "trade_code",
+    "tradeCode": "Hemiancistrus guahiborum",
+    "searchAliases": [
+      "Hemiancistrus guahiborum"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hemiancistrus-sp-l128-hemiancistrus-sp-l128",
+    "parentSlug": "hemiancistrus-sp-l128",
+    "parentScientificName": "L128",
+    "displayName": "Blue Phantom Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hemiancistrus sp. L128",
+    "searchAliases": [
+      "Hemiancistrus sp. L128"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hopliancistrus-munduruku-hopliancistrus-munduruku",
+    "parentSlug": "hopliancistrus-munduruku",
+    "parentScientificName": "L361",
+    "displayName": "L361 (Hopliancistrus munduruku)",
+    "variantType": "trade_code",
+    "tradeCode": "Hopliancistrus munduruku",
+    "searchAliases": [
+      "Hopliancistrus munduruku"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hopliancistrus-tricornis-hopliancistrus-tricornis",
+    "parentSlug": "hopliancistrus-tricornis",
+    "parentScientificName": "L212",
+    "displayName": "L212",
+    "variantType": "trade_code",
+    "tradeCode": "Hopliancistrus tricornis",
+    "searchAliases": [
+      "Hopliancistrus tricornis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hopliancistrus-wolverine-hopliancistrus-wolverine",
+    "parentSlug": "hopliancistrus-wolverine",
+    "parentScientificName": "L017",
+    "displayName": "Wolverine Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hopliancistrus wolverine",
+    "searchAliases": [
+      "Hopliancistrus wolverine"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hopliancistrus-xavante-hopliancistrus-xavante",
+    "parentSlug": "hopliancistrus-xavante",
+    "parentScientificName": "L422",
+    "displayName": "Xavante Hopliancistrus",
+    "variantType": "trade_code",
+    "tradeCode": "Hopliancistrus xavante",
+    "searchAliases": [
+      "Hopliancistrus xavante"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hopliancistrus-xikrin-hopliancistrus-xikrin",
+    "parentSlug": "hopliancistrus-xikrin",
+    "parentScientificName": "L171",
+    "displayName": "L171",
+    "variantType": "trade_code",
+    "tradeCode": "Hopliancistrus xikrin",
+    "searchAliases": [
+      "Hopliancistrus xikrin"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-noxium-hoplisoma-noxium",
+    "parentSlug": "hoplisoma-noxium",
+    "parentScientificName": "CW004",
+    "displayName": "Tapaj\u00f3s Spotted Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma noxium",
+    "searchAliases": [
+      "Hoplisoma noxium"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sipaliwini-hoplisoma-sipaliwini",
+    "parentSlug": "hoplisoma-sipaliwini",
+    "parentScientificName": "CW114",
+    "displayName": "Nail Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sipaliwini",
+    "searchAliases": [
+      "Hoplisoma sipaliwini"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-c084-hoplisoma-sp-c084",
+    "parentSlug": "hoplisoma-sp-c084",
+    "parentScientificName": "C084",
+    "displayName": "Mega Metae Hoplisoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. C084",
+    "searchAliases": [
+      "Hoplisoma sp. C084"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-c096-hoplisoma-sp-c096",
+    "parentSlug": "hoplisoma-sp-c096",
+    "parentScientificName": "C096",
+    "displayName": "C096 (Hoplisoma sp. C096)",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. C096",
+    "searchAliases": [
+      "Hoplisoma sp. C096"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-c121-hoplisoma-sp-c121",
+    "parentSlug": "hoplisoma-sp-c121",
+    "parentScientificName": "C121",
+    "displayName": "Blushing Adolfo's Hoplisoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. C121",
+    "searchAliases": [
+      "Hoplisoma sp. C121"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-cw021-hoplisoma-sp-cw021",
+    "parentSlug": "hoplisoma-sp-cw021",
+    "parentScientificName": "CW021",
+    "displayName": "Broadstriped Hoplisoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. CW021",
+    "searchAliases": [
+      "Hoplisoma sp. CW021"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-cw027-hoplisoma-sp-cw027",
+    "parentSlug": "hoplisoma-sp-cw027",
+    "parentScientificName": "C154",
+    "displayName": "Spotted Highfin Hoplisoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. CW027",
+    "searchAliases": [
+      "Hoplisoma sp. CW027"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-cw049-hoplisoma-sp-cw049",
+    "parentSlug": "hoplisoma-sp-cw049",
+    "parentScientificName": "CW049",
+    "displayName": "Black Diamond Hoplisoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. CW049",
+    "searchAliases": [
+      "Hoplisoma sp. CW049"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-cw051-hoplisoma-sp-cw051",
+    "parentSlug": "hoplisoma-sp-cw051",
+    "parentScientificName": "CW051",
+    "displayName": "Black Saddled Hoplisoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. CW051",
+    "searchAliases": [
+      "Hoplisoma sp. CW051"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-cw091-hoplisoma-sp-cw091",
+    "parentSlug": "hoplisoma-sp-cw091",
+    "parentScientificName": "CW091",
+    "displayName": "CW091 (Hoplisoma sp. CW091)",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. CW091",
+    "searchAliases": [
+      "Hoplisoma sp. CW091"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-cw104-hoplisoma-sp-cw104",
+    "parentSlug": "hoplisoma-sp-cw104",
+    "parentScientificName": "CW104",
+    "displayName": "Norhora's Hoplisoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. CW104",
+    "searchAliases": [
+      "Hoplisoma sp. CW104"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hoplisoma-sp-cw107-hoplisoma-sp-cw107",
+    "parentSlug": "hoplisoma-sp-cw107",
+    "parentScientificName": "CW107",
+    "displayName": "CW107 (Hoplisoma sp. CW107)",
+    "variantType": "trade_code",
+    "tradeCode": "Hoplisoma sp. CW107",
+    "searchAliases": [
+      "Hoplisoma sp. CW107"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-contradens-hypancistrus-contradens",
+    "parentSlug": "hypancistrus-contradens",
+    "parentScientificName": "L201",
+    "displayName": "Orinoco Polka-dot Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus contradens",
+    "searchAliases": [
+      "Hypancistrus contradens"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-debilittera-hypancistrus-debilittera",
+    "parentSlug": "hypancistrus-debilittera",
+    "parentScientificName": "L129",
+    "displayName": "Colombian Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus debilittera",
+    "searchAliases": [
+      "Hypancistrus debilittera"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-furunculus-hypancistrus-furunculus",
+    "parentSlug": "hypancistrus-furunculus",
+    "parentScientificName": "L199",
+    "displayName": "L199",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus furunculus",
+    "searchAliases": [
+      "Hypancistrus furunculus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-inspector-hypancistrus-inspector",
+    "parentSlug": "hypancistrus-inspector",
+    "parentScientificName": "L102",
+    "displayName": "Snowball Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus inspector",
+    "searchAliases": [
+      "Hypancistrus inspector"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-lunaorum-hypancistrus-lunaorum",
+    "parentSlug": "hypancistrus-lunaorum",
+    "parentScientificName": "L339",
+    "displayName": "Luna Angel Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus lunaorum",
+    "searchAliases": [
+      "Hypancistrus lunaorum"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-margaritatus-hypancistrus-margaritatus",
+    "parentSlug": "hypancistrus-margaritatus",
+    "parentScientificName": "L404",
+    "displayName": "Pearlspotted Angel Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus margaritatus",
+    "searchAliases": [
+      "Hypancistrus margaritatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-seideli-hypancistrus-seideli",
+    "parentSlug": "hypancistrus-seideli",
+    "parentScientificName": "L066",
+    "displayName": "King Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus seideli",
+    "searchAliases": [
+      "Hypancistrus seideli"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l004-hypancistrus-sp-l004",
+    "parentSlug": "hypancistrus-sp-l004",
+    "parentScientificName": "L004",
+    "displayName": "Angelicus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L004",
+    "searchAliases": [
+      "Hypancistrus sp. L004"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l070-hypancistrus-sp-l070",
+    "parentSlug": "hypancistrus-sp-l070",
+    "parentScientificName": "L070",
+    "displayName": "Zombie Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L070",
+    "searchAliases": [
+      "Hypancistrus sp. L070"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l136-hypancistrus-sp-l136",
+    "parentSlug": "hypancistrus-sp-l136",
+    "parentScientificName": "L136",
+    "displayName": "Spotted Angel Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L136",
+    "searchAliases": [
+      "Hypancistrus sp. L136"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l173-hypancistrus-sp-l173",
+    "parentSlug": "hypancistrus-sp-l173",
+    "parentScientificName": "L173",
+    "displayName": "Wavy Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L173",
+    "searchAliases": [
+      "Hypancistrus sp. L173"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l250-hypancistrus-sp-l250",
+    "parentSlug": "hypancistrus-sp-l250",
+    "parentScientificName": "L250",
+    "displayName": "L250 (Hypancistrus sp. L250)",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L250",
+    "searchAliases": [
+      "Hypancistrus sp. L250"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l260-hypancistrus-sp-l260",
+    "parentSlug": "hypancistrus-sp-l260",
+    "parentScientificName": "L260",
+    "displayName": "Queen Arabesque Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L260",
+    "searchAliases": [
+      "Hypancistrus sp. L260"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l262-hypancistrus-sp-l262",
+    "parentSlug": "hypancistrus-sp-l262",
+    "parentScientificName": "L262",
+    "displayName": "L262 (Hypancistrus sp. L262)",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L262",
+    "searchAliases": [
+      "Hypancistrus sp. L262"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l270-hypancistrus-sp-l270",
+    "parentSlug": "hypancistrus-sp-l270",
+    "parentScientificName": "L270",
+    "displayName": "Chocolate Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L270",
+    "searchAliases": [
+      "Hypancistrus sp. L270"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l316-hypancistrus-sp-l316",
+    "parentSlug": "hypancistrus-sp-l316",
+    "parentScientificName": "L316",
+    "displayName": "Jari Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L316",
+    "searchAliases": [
+      "Hypancistrus sp. L316"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l340-hypancistrus-sp-l340",
+    "parentSlug": "hypancistrus-sp-l340",
+    "parentScientificName": "L340",
+    "displayName": "Mega Clown Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L340",
+    "searchAliases": [
+      "Hypancistrus sp. L340"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l401-hypancistrus-sp-l401",
+    "parentSlug": "hypancistrus-sp-l401",
+    "parentScientificName": "L401",
+    "displayName": "Yellow Zebra",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L401",
+    "searchAliases": [
+      "Hypancistrus sp. L401"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l411-hypancistrus-sp-l411",
+    "parentSlug": "hypancistrus-sp-l411",
+    "parentScientificName": "L411",
+    "displayName": "L411 (Hypancistrus sp. L411)",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L411",
+    "searchAliases": [
+      "Hypancistrus sp. L411"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l428-hypancistrus-sp-l428",
+    "parentSlug": "hypancistrus-sp-l428",
+    "parentScientificName": "L428",
+    "displayName": "Curu\u00e1 Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L428",
+    "searchAliases": [
+      "Hypancistrus sp. L428"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l450-hypancistrus-sp-l450",
+    "parentSlug": "hypancistrus-sp-l450",
+    "parentScientificName": "L450",
+    "displayName": "Broadstriped Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L450",
+    "searchAliases": [
+      "Hypancistrus sp. L450"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l471-hypancistrus-sp-l471",
+    "parentSlug": "hypancistrus-sp-l471",
+    "parentScientificName": "L471",
+    "displayName": "Mini Snowball Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L471",
+    "searchAliases": [
+      "Hypancistrus sp. L471"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l475-hypancistrus-sp-l475",
+    "parentSlug": "hypancistrus-sp-l475",
+    "parentScientificName": "L475",
+    "displayName": "Nhamunda Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L475",
+    "searchAliases": [
+      "Hypancistrus sp. L475"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l500-hypancistrus-sp-l500",
+    "parentSlug": "hypancistrus-sp-l500",
+    "parentScientificName": "L500",
+    "displayName": "L500 (Hypancistrus sp. L500)",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L500",
+    "searchAliases": [
+      "Hypancistrus sp. L500"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-sp-l501-hypancistrus-sp-l501",
+    "parentSlug": "hypancistrus-sp-l501",
+    "parentScientificName": "L501",
+    "displayName": "Snowball pleco (L501)",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus sp. L501",
+    "searchAliases": [
+      "Hypancistrus sp. L501"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-yudja-hypancistrus-yudja",
+    "parentSlug": "hypancistrus-yudja",
+    "parentScientificName": "L174",
+    "displayName": "Ozelot Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus yudja",
+    "searchAliases": [
+      "Hypancistrus yudja"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypancistrus-zebra-hypancistrus-zebra",
+    "parentSlug": "hypancistrus-zebra",
+    "parentScientificName": "L046",
+    "displayName": "Zebra Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypancistrus zebra",
+    "searchAliases": [
+      "Hypancistrus zebra"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypoptopoma-inexspectatum-hypoptopoma-inexspectatum",
+    "parentSlug": "hypoptopoma-inexspectatum",
+    "parentScientificName": "LDA013",
+    "displayName": "Longfinned Hypoptopoma",
+    "variantType": "trade_code",
+    "tradeCode": "Hypoptopoma inexspectatum",
+    "searchAliases": [
+      "Hypoptopoma inexspectatum"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-auroguttatus-hypostomus-auroguttatus",
+    "parentSlug": "hypostomus-auroguttatus",
+    "parentScientificName": "LDA035",
+    "displayName": "Gold Speckled Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus auroguttatus",
+    "searchAliases": [
+      "Hypostomus auroguttatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-carinatus-hypostomus-carinatus",
+    "parentSlug": "hypostomus-carinatus",
+    "parentScientificName": "L166",
+    "displayName": "Blackspotted Orange Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus carinatus",
+    "searchAliases": [
+      "Hypostomus carinatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-cochliodon-hypostomus-cochliodon",
+    "parentSlug": "hypostomus-cochliodon",
+    "parentScientificName": "L310",
+    "displayName": "Cochliodon Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus cochliodon",
+    "searchAliases": [
+      "Hypostomus cochliodon"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-faveolus-hypostomus-faveolus",
+    "parentSlug": "hypostomus-faveolus",
+    "parentScientificName": "L037",
+    "displayName": "Honeycomb Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus faveolus",
+    "searchAliases": [
+      "Hypostomus faveolus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-fuscomaculatus-hypostomus-fuscomaculatus",
+    "parentSlug": "hypostomus-fuscomaculatus",
+    "parentScientificName": "L233",
+    "displayName": "L233",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus fuscomaculatus",
+    "searchAliases": [
+      "Hypostomus fuscomaculatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-latifrons-hypostomus-latifrons",
+    "parentSlug": "hypostomus-latifrons",
+    "parentScientificName": "L051",
+    "displayName": "Paraguay Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus latifrons",
+    "searchAliases": [
+      "Hypostomus latifrons"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-macushi-hypostomus-macushi",
+    "parentSlug": "hypostomus-macushi",
+    "parentScientificName": "L303",
+    "displayName": "L303",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus macushi",
+    "searchAliases": [
+      "Hypostomus macushi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-mutucae-hypostomus-mutucae",
+    "parentSlug": "hypostomus-mutucae",
+    "parentScientificName": "LDA010",
+    "displayName": "Mutuca Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus mutucae",
+    "searchAliases": [
+      "Hypostomus mutucae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-nematopterus-hypostomus-nematopterus",
+    "parentSlug": "hypostomus-nematopterus",
+    "parentScientificName": "L060",
+    "displayName": "Thread-finned Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus nematopterus",
+    "searchAliases": [
+      "Hypostomus nematopterus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-nigromaculatus-hypostomus-nigromaculatus",
+    "parentSlug": "hypostomus-nigromaculatus",
+    "parentScientificName": "LDA012",
+    "displayName": "LDA012",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus nigromaculatus",
+    "searchAliases": [
+      "Hypostomus nigromaculatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-peckoltoides-hypostomus-peckoltoides",
+    "parentSlug": "hypostomus-peckoltoides",
+    "parentScientificName": "L390",
+    "displayName": "L390",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus peckoltoides",
+    "searchAliases": [
+      "Hypostomus peckoltoides"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-plecostomoides-hypostomus-plecostomoides",
+    "parentSlug": "hypostomus-plecostomoides",
+    "parentScientificName": "LDA038",
+    "displayName": "Brown Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus plecostomoides",
+    "searchAliases": [
+      "Hypostomus plecostomoides"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-rhantos-hypostomus-rhantos",
+    "parentSlug": "hypostomus-rhantos",
+    "parentScientificName": "L242",
+    "displayName": "L242",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus rhantos",
+    "searchAliases": [
+      "Hypostomus rhantos"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-soniae-hypostomus-soniae",
+    "parentSlug": "hypostomus-soniae",
+    "parentScientificName": "L137",
+    "displayName": "Blue-Eyed Red Fin Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus soniae",
+    "searchAliases": [
+      "Hypostomus soniae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-sp-l231-hypostomus-sp-l231",
+    "parentSlug": "hypostomus-sp-l231",
+    "parentScientificName": "L231",
+    "displayName": "Yellow Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus sp. L231",
+    "searchAliases": [
+      "Hypostomus sp. L231"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-sp-l360-hypostomus-sp-l360",
+    "parentSlug": "hypostomus-sp-l360",
+    "parentScientificName": "L360",
+    "displayName": "Yellowseam Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus sp. L360",
+    "searchAliases": [
+      "Hypostomus sp. L360"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-ternetzi-hypostomus-ternetzi",
+    "parentSlug": "hypostomus-ternetzi",
+    "parentScientificName": "LDA055",
+    "displayName": "Ternetz's Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus ternetzi",
+    "searchAliases": [
+      "Hypostomus ternetzi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-velhomonge-hypostomus-velhomonge",
+    "parentSlug": "hypostomus-velhomonge",
+    "parentScientificName": "L078",
+    "displayName": "Old Monk Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus velhomonge",
+    "searchAliases": [
+      "Hypostomus velhomonge"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "hypostomus-weberi-hypostomus-weberi",
+    "parentSlug": "hypostomus-weberi",
+    "parentScientificName": "L167",
+    "displayName": "L167",
+    "variantType": "trade_code",
+    "tradeCode": "Hypostomus weberi",
+    "searchAliases": [
+      "Hypostomus weberi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "isorineloricaria-villarsi-isorineloricaria-villarsi",
+    "parentSlug": "isorineloricaria-villarsi",
+    "parentScientificName": "L153",
+    "displayName": "L153 (Isorineloricaria villarsi)",
+    "variantType": "trade_code",
+    "tradeCode": "Isorineloricaria villarsi",
+    "searchAliases": [
+      "Isorineloricaria villarsi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "lasiancistrus-caucanus-lasiancistrus-caucanus",
+    "parentSlug": "lasiancistrus-caucanus",
+    "parentScientificName": "L312",
+    "displayName": "Cauca Whiskered Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Lasiancistrus caucanus",
+    "searchAliases": [
+      "Lasiancistrus caucanus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "lasiancistrus-saetiger-lasiancistrus-saetiger",
+    "parentSlug": "lasiancistrus-saetiger",
+    "parentScientificName": "L322",
+    "displayName": "L322",
+    "variantType": "trade_code",
+    "tradeCode": "Lasiancistrus saetiger",
+    "searchAliases": [
+      "Lasiancistrus saetiger"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "lasiancistrus-schomburgkii-lasiancistrus-schomburgkii",
+    "parentSlug": "lasiancistrus-schomburgkii",
+    "parentScientificName": "L302",
+    "displayName": "L302",
+    "variantType": "trade_code",
+    "tradeCode": "Lasiancistrus schomburgkii",
+    "searchAliases": [
+      "Lasiancistrus schomburgkii"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "lasiancistrus-sp-l178-lasiancistrus-sp-l178",
+    "parentSlug": "lasiancistrus-sp-l178",
+    "parentScientificName": "L178",
+    "displayName": "Red Fin Lasiancistrus",
+    "variantType": "trade_code",
+    "tradeCode": "Lasiancistrus sp. L178",
+    "searchAliases": [
+      "Lasiancistrus sp. L178"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "lasiancistrus-tentaculatus-lasiancistrus-tentaculatus",
+    "parentSlug": "lasiancistrus-tentaculatus",
+    "parentScientificName": "L092",
+    "displayName": "Woodeating Lasiancistrus",
+    "variantType": "trade_code",
+    "tradeCode": "Lasiancistrus tentaculatus",
+    "searchAliases": [
+      "Lasiancistrus tentaculatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "leporacanthicus-galaxias-leporacanthicus-galaxias",
+    "parentSlug": "leporacanthicus-galaxias",
+    "parentScientificName": "L007",
+    "displayName": "Galaxy Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Leporacanthicus galaxias",
+    "searchAliases": [
+      "Leporacanthicus galaxias"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "leporacanthicus-heterodon-leporacanthicus-heterodon",
+    "parentSlug": "leporacanthicus-heterodon",
+    "parentScientificName": "L172",
+    "displayName": "Golden Vampire Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Leporacanthicus heterodon",
+    "searchAliases": [
+      "Leporacanthicus heterodon"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "leporacanthicus-joselimai-leporacanthicus-joselimai",
+    "parentSlug": "leporacanthicus-joselimai",
+    "parentScientificName": "L264",
+    "displayName": "Sultan Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Leporacanthicus joselimai",
+    "searchAliases": [
+      "Leporacanthicus joselimai"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "leporacanthicus-sp-l241-leporacanthicus-sp-l241",
+    "parentSlug": "leporacanthicus-sp-l241",
+    "parentScientificName": "L241",
+    "displayName": "L241 (Leporacanthicus sp. L241)",
+    "variantType": "trade_code",
+    "tradeCode": "Leporacanthicus sp. L241",
+    "searchAliases": [
+      "Leporacanthicus sp. L241"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "leporacanthicus-sp-l314-leporacanthicus-sp-l314",
+    "parentSlug": "leporacanthicus-sp-l314",
+    "parentScientificName": "L314",
+    "displayName": "L314 (Leporacanthicus sp. L314)",
+    "variantType": "trade_code",
+    "tradeCode": "Leporacanthicus sp. L314",
+    "searchAliases": [
+      "Leporacanthicus sp. L314"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "leporacanthicus-sp-l326-leporacanthicus-sp-l326",
+    "parentSlug": "leporacanthicus-sp-l326",
+    "parentScientificName": "L326",
+    "displayName": "L326 (Leporacanthicus sp. L326)",
+    "variantType": "trade_code",
+    "tradeCode": "Leporacanthicus sp. L326",
+    "searchAliases": [
+      "Leporacanthicus sp. L326"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "leporacanthicus-triactis-leporacanthicus-triactis",
+    "parentSlug": "leporacanthicus-triactis",
+    "parentScientificName": "L091",
+    "displayName": "Three Beacon Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Leporacanthicus triactis",
+    "searchAliases": [
+      "Leporacanthicus triactis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "lithoxancistrus-orinoco-lithoxancistrus-orinoco",
+    "parentSlug": "lithoxancistrus-orinoco",
+    "parentScientificName": "L126",
+    "displayName": "Large Snouted Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Lithoxancistrus orinoco",
+    "searchAliases": [
+      "Lithoxancistrus orinoco"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "loricaria-birindellii-loricaria-birindellii",
+    "parentSlug": "loricaria-birindellii",
+    "parentScientificName": "L010",
+    "displayName": "Birindelli's Whiptail",
+    "variantType": "trade_code",
+    "tradeCode": "Loricaria birindellii",
+    "searchAliases": [
+      "Loricaria birindellii"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "loricaria-cataphracta-loricaria-cataphracta",
+    "parentSlug": "loricaria-cataphracta",
+    "parentScientificName": "L062",
+    "displayName": "Cataphract Whiptail",
+    "variantType": "trade_code",
+    "tradeCode": "Loricaria cataphracta",
+    "searchAliases": [
+      "Loricaria cataphracta"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "loricariidae-sp-l205-loricariidae-sp-l205",
+    "parentSlug": "loricariidae-sp-l205",
+    "parentScientificName": "L205",
+    "displayName": "Andes Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Loricariidae sp. L205",
+    "searchAliases": [
+      "Loricariidae sp. L205"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "megalancistrus-parananus-megalancistrus-parananus",
+    "parentSlug": "megalancistrus-parananus",
+    "parentScientificName": "L113",
+    "displayName": "L113",
+    "variantType": "trade_code",
+    "tradeCode": "Megalancistrus parananus",
+    "searchAliases": [
+      "Megalancistrus parananus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "micracanthicus-vandragti-micracanthicus-vandragti",
+    "parentSlug": "micracanthicus-vandragti",
+    "parentScientificName": "L280",
+    "displayName": "L280 (Micracanthicus vandragti)",
+    "variantType": "trade_code",
+    "tradeCode": "Micracanthicus vandragti",
+    "searchAliases": [
+      "Micracanthicus vandragti"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "neoplecostomus-microps-neoplecostomus-microps",
+    "parentSlug": "neoplecostomus-microps",
+    "parentScientificName": "LDA034",
+    "displayName": "Small-eyed Neoplecostomus",
+    "variantType": "trade_code",
+    "tradeCode": "Neoplecostomus microps",
+    "searchAliases": [
+      "Neoplecostomus microps"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "osteogaster-oharai-osteogaster-oharai",
+    "parentSlug": "osteogaster-oharai",
+    "parentScientificName": "CW068",
+    "displayName": "CW068",
+    "variantType": "trade_code",
+    "tradeCode": "Osteogaster oharai",
+    "searchAliases": [
+      "Osteogaster oharai"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "osteogaster-sp-cw009-osteogaster-sp-cw009",
+    "parentSlug": "osteogaster-sp-cw009",
+    "parentScientificName": "CW009",
+    "displayName": "Green Laser Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Osteogaster sp. CW009",
+    "searchAliases": [
+      "Osteogaster sp. CW009"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "osteogaster-sp-cw010-osteogaster-sp-cw010",
+    "parentSlug": "osteogaster-sp-cw010",
+    "parentScientificName": "CW010",
+    "displayName": "Gold Laser Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Osteogaster sp. CW010",
+    "searchAliases": [
+      "Osteogaster sp. CW010"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "osteogaster-sp-cw023-osteogaster-sp-cw023",
+    "parentSlug": "osteogaster-sp-cw023",
+    "parentScientificName": "CW023",
+    "displayName": "Gold Stripe Osteogaster",
+    "variantType": "trade_code",
+    "tradeCode": "Osteogaster sp. CW023",
+    "searchAliases": [
+      "Osteogaster sp. CW023"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "otocinclus-vittatus-otocinclus-vittatus",
+    "parentSlug": "otocinclus-vittatus",
+    "parentScientificName": "LDA023",
+    "displayName": "Common Otocinclus",
+    "variantType": "trade_code",
+    "tradeCode": "Otocinclus vittatus",
+    "searchAliases": [
+      "Otocinclus vittatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-albivermis-panaqolus-albivermis",
+    "parentSlug": "panaqolus-albivermis",
+    "parentScientificName": "L204",
+    "displayName": "Flash Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus albivermis",
+    "searchAliases": [
+      "Panaqolus albivermis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-albomaculatus-panaqolus-albomaculatus",
+    "parentSlug": "panaqolus-albomaculatus",
+    "parentScientificName": "LDA031",
+    "displayName": "Mustard Spot Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus albomaculatus",
+    "searchAliases": [
+      "Panaqolus albomaculatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-changae-panaqolus-changae",
+    "parentSlug": "panaqolus-changae",
+    "parentScientificName": "L226",
+    "displayName": "L226",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus changae",
+    "searchAliases": [
+      "Panaqolus changae"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-claustellifer-panaqolus-claustellifer",
+    "parentSlug": "panaqolus-claustellifer",
+    "parentScientificName": "L306",
+    "displayName": "Takutu Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus claustellifer",
+    "searchAliases": [
+      "Panaqolus claustellifer"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-maccus-panaqolus-maccus",
+    "parentSlug": "panaqolus-maccus",
+    "parentScientificName": "L104",
+    "displayName": "Clown Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus maccus",
+    "searchAliases": [
+      "Panaqolus maccus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-nix-panaqolus-nix",
+    "parentSlug": "panaqolus-nix",
+    "parentScientificName": "L395",
+    "displayName": "Madeira Prince Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus nix",
+    "searchAliases": [
+      "Panaqolus nix"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-nocturnus-panaqolus-nocturnus",
+    "parentSlug": "panaqolus-nocturnus",
+    "parentScientificName": "L329",
+    "displayName": "Dusky Panaque",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus nocturnus",
+    "searchAliases": [
+      "Panaqolus nocturnus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l002-panaqolus-sp-l002",
+    "parentSlug": "panaqolus-sp-l002",
+    "parentScientificName": "L002",
+    "displayName": "Tiger Peckoltia",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L002",
+    "searchAliases": [
+      "Panaqolus sp. L002"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l169-panaqolus-sp-l169",
+    "parentSlug": "panaqolus-sp-l169",
+    "parentScientificName": "L169",
+    "displayName": "Gold Stripe Panaque",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L169",
+    "searchAliases": [
+      "Panaqolus sp. L169"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l206-panaqolus-sp-l206",
+    "parentSlug": "panaqolus-sp-l206",
+    "parentScientificName": "L206",
+    "displayName": "L206 (Panaqolus sp. L206)",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L206",
+    "searchAliases": [
+      "Panaqolus sp. L206"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l271-panaqolus-sp-l271",
+    "parentSlug": "panaqolus-sp-l271",
+    "parentScientificName": "L271",
+    "displayName": "L271 (Panaqolus sp. L271)",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L271",
+    "searchAliases": [
+      "Panaqolus sp. L271"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l351-panaqolus-sp-l351",
+    "parentSlug": "panaqolus-sp-l351",
+    "parentScientificName": "L351",
+    "displayName": "L351 (Panaqolus sp. L351)",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L351",
+    "searchAliases": [
+      "Panaqolus sp. L351"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l374-panaqolus-sp-l374",
+    "parentSlug": "panaqolus-sp-l374",
+    "parentScientificName": "L374",
+    "displayName": "Anapu Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L374",
+    "searchAliases": [
+      "Panaqolus sp. L374"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l397-panaqolus-sp-l397",
+    "parentSlug": "panaqolus-sp-l397",
+    "parentScientificName": "L397",
+    "displayName": "Tangerine Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L397",
+    "searchAliases": [
+      "Panaqolus sp. L397"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-sp-l403-panaqolus-sp-l403",
+    "parentSlug": "panaqolus-sp-l403",
+    "parentScientificName": "L403",
+    "displayName": "L403 (Panaqolus sp. L403)",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus sp. L403",
+    "searchAliases": [
+      "Panaqolus sp. L403"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaqolus-tankei-panaqolus-tankei",
+    "parentSlug": "panaqolus-tankei",
+    "parentScientificName": "L398",
+    "displayName": "L398",
+    "variantType": "trade_code",
+    "tradeCode": "Panaqolus tankei",
+    "searchAliases": [
+      "Panaqolus tankei"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaque-armbrusteri-panaque-armbrusteri",
+    "parentSlug": "panaque-armbrusteri",
+    "parentScientificName": "L027",
+    "displayName": "Tapaj\u00f3s Royal Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaque armbrusteri",
+    "searchAliases": [
+      "Panaque armbrusteri"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaque-bathyphilus-panaque-bathyphilus",
+    "parentSlug": "panaque-bathyphilus",
+    "parentScientificName": "L090",
+    "displayName": "Papa Panaque",
+    "variantType": "trade_code",
+    "tradeCode": "Panaque bathyphilus",
+    "searchAliases": [
+      "Panaque bathyphilus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaque-nigrolineatus-panaque-nigrolineatus",
+    "parentSlug": "panaque-nigrolineatus",
+    "parentScientificName": "L190",
+    "displayName": "Royal Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaque nigrolineatus",
+    "searchAliases": [
+      "Panaque nigrolineatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaque-schaeferi-panaque-schaeferi",
+    "parentSlug": "panaque-schaeferi",
+    "parentScientificName": "L203",
+    "displayName": "Titanic Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaque schaeferi",
+    "searchAliases": [
+      "Panaque schaeferi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaque-sp-l191-panaque-sp-l191",
+    "parentSlug": "panaque-sp-l191",
+    "parentScientificName": "L191",
+    "displayName": "Dull-eyed Royal Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaque sp. L191",
+    "searchAliases": [
+      "Panaque sp. L191"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "panaque-titan-panaque-titan",
+    "parentSlug": "panaque-titan",
+    "parentScientificName": "L418",
+    "displayName": "Shampupa Royal Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Panaque titan",
+    "searchAliases": [
+      "Panaque titan"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "paralithoxus-planquettei-paralithoxus-planquettei",
+    "parentSlug": "paralithoxus-planquettei",
+    "parentScientificName": "L044",
+    "displayName": "L044 (Paralithoxus planquettei)",
+    "variantType": "trade_code",
+    "tradeCode": "Paralithoxus planquettei",
+    "searchAliases": [
+      "Paralithoxus planquettei"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "parancistrus-aurantiacus-parancistrus-aurantiacus",
+    "parentSlug": "parancistrus-aurantiacus",
+    "parentScientificName": "L056",
+    "displayName": "Chubby Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Parancistrus aurantiacus",
+    "searchAliases": [
+      "Parancistrus aurantiacus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "parancistrus-nudiventris-parancistrus-nudiventris",
+    "parentSlug": "parancistrus-nudiventris",
+    "parentScientificName": "L031",
+    "displayName": "Peppermint Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Parancistrus nudiventris",
+    "searchAliases": [
+      "Parancistrus nudiventris"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pareiorhaphis-bahiana-pareiorhaphis-bahiana",
+    "parentSlug": "pareiorhaphis-bahiana",
+    "parentScientificName": "LDA017",
+    "displayName": "Bahia Bristlemouth Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pareiorhaphis bahiana",
+    "searchAliases": [
+      "Pareiorhaphis bahiana"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pareiorhaphis-garbei-pareiorhaphis-garbei",
+    "parentSlug": "pareiorhaphis-garbei",
+    "parentScientificName": "LDA090",
+    "displayName": "Cascudo",
+    "variantType": "trade_code",
+    "tradeCode": "Pareiorhaphis garbei",
+    "searchAliases": [
+      "Pareiorhaphis garbei"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "parotocinclus-jumbo-parotocinclus-jumbo",
+    "parentSlug": "parotocinclus-jumbo",
+    "parentScientificName": "LDA025",
+    "displayName": "Goby Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Parotocinclus jumbo",
+    "searchAliases": [
+      "Parotocinclus jumbo"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-amjikin-peckoltia-amjikin",
+    "parentSlug": "peckoltia-amjikin",
+    "parentScientificName": "L038",
+    "displayName": "Amjikin Peckoltia",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia amjikin",
+    "searchAliases": [
+      "Peckoltia amjikin"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-braueri-peckoltia-braueri",
+    "parentSlug": "peckoltia-braueri",
+    "parentScientificName": "L121",
+    "displayName": "Worm-Line Peckoltia",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia braueri",
+    "searchAliases": [
+      "Peckoltia braueri"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-brevis-peckoltia-brevis",
+    "parentSlug": "peckoltia-brevis",
+    "parentScientificName": "LDA078",
+    "displayName": "LDA078",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia brevis",
+    "searchAliases": [
+      "Peckoltia brevis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-caenosa-peckoltia-caenosa",
+    "parentSlug": "peckoltia-caenosa",
+    "parentScientificName": "LDA020",
+    "displayName": "LDA020",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia caenosa",
+    "searchAliases": [
+      "Peckoltia caenosa"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-compta-peckoltia-compta",
+    "parentSlug": "peckoltia-compta",
+    "parentScientificName": "L134",
+    "displayName": "Leopard Frog Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia compta",
+    "searchAliases": [
+      "Peckoltia compta"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-lineola-peckoltia-lineola",
+    "parentSlug": "peckoltia-lineola",
+    "parentScientificName": "L202",
+    "displayName": "Shortlined Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia lineola",
+    "searchAliases": [
+      "Peckoltia lineola"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-lujani-peckoltia-lujani",
+    "parentSlug": "peckoltia-lujani",
+    "parentScientificName": "L127",
+    "displayName": "Lujan's Peckoltia",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia lujani",
+    "searchAliases": [
+      "Peckoltia lujani"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-multispinis-peckoltia-multispinis",
+    "parentSlug": "peckoltia-multispinis",
+    "parentScientificName": "L049",
+    "displayName": "Bristlemouth Catfish",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia multispinis",
+    "searchAliases": [
+      "Peckoltia multispinis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-oligospila-peckoltia-oligospila",
+    "parentSlug": "peckoltia-oligospila",
+    "parentScientificName": "L006",
+    "displayName": "Brown Dot Peckoltia",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia oligospila",
+    "searchAliases": [
+      "Peckoltia oligospila"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-pankimpuju-peckoltia-pankimpuju",
+    "parentSlug": "peckoltia-pankimpuju",
+    "parentScientificName": "L350",
+    "displayName": "Coal Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia pankimpuju",
+    "searchAliases": [
+      "Peckoltia pankimpuju"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-sabaji-peckoltia-sabaji",
+    "parentSlug": "peckoltia-sabaji",
+    "parentScientificName": "L075",
+    "displayName": "L075",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia sabaji",
+    "searchAliases": [
+      "Peckoltia sabaji"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-sp-l008-peckoltia-sp-l008",
+    "parentSlug": "peckoltia-sp-l008",
+    "parentScientificName": "L008",
+    "displayName": "Leopard Peckoltia",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia sp. L008",
+    "searchAliases": [
+      "Peckoltia sp. L008"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-sp-l209-peckoltia-sp-l209",
+    "parentSlug": "peckoltia-sp-l209",
+    "parentScientificName": "L209",
+    "displayName": "Red Tiger Peckoltia",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia sp. L209",
+    "searchAliases": [
+      "Peckoltia sp. L209"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-sp-l265-peckoltia-sp-l265",
+    "parentSlug": "peckoltia-sp-l265",
+    "parentScientificName": "L265",
+    "displayName": "L265 (Peckoltia sp. L265)",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia sp. L265",
+    "searchAliases": [
+      "Peckoltia sp. L265"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-sp-l278-peckoltia-sp-l278",
+    "parentSlug": "peckoltia-sp-l278",
+    "parentScientificName": "L278",
+    "displayName": "Apure Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia sp. L278",
+    "searchAliases": [
+      "Peckoltia sp. L278"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-vittata-peckoltia-vittata",
+    "parentSlug": "peckoltia-vittata",
+    "parentScientificName": "L015",
+    "displayName": "L015",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia vittata",
+    "searchAliases": [
+      "Peckoltia vittata"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltia-wernekei-peckoltia-wernekei",
+    "parentSlug": "peckoltia-wernekei",
+    "parentScientificName": "L243",
+    "displayName": "Orange Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltia wernekei",
+    "searchAliases": [
+      "Peckoltia wernekei"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "peckoltichthys-bachi-peckoltichthys-bachi",
+    "parentSlug": "peckoltichthys-bachi",
+    "parentScientificName": "L146",
+    "displayName": "Bola Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Peckoltichthys bachi",
+    "searchAliases": [
+      "Peckoltichthys bachi"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-leopardus-pseudacanthicus-leopardus",
+    "parentSlug": "pseudacanthicus-leopardus",
+    "parentScientificName": "L600",
+    "displayName": "Leopard Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus leopardus",
+    "searchAliases": [
+      "Pseudacanthicus leopardus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-major-pseudacanthicus-major",
+    "parentSlug": "pseudacanthicus-major",
+    "parentScientificName": "L186",
+    "displayName": "L186",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus major",
+    "searchAliases": [
+      "Pseudacanthicus major"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-nyktos-pseudacanthicus-nyktos",
+    "parentSlug": "pseudacanthicus-nyktos",
+    "parentScientificName": "L185",
+    "displayName": "Night Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus nyktos",
+    "searchAliases": [
+      "Pseudacanthicus nyktos"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-pirarara-pseudacanthicus-pirarara",
+    "parentSlug": "pseudacanthicus-pirarara",
+    "parentScientificName": "L025",
+    "displayName": "Scarlet Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus pirarara",
+    "searchAliases": [
+      "Pseudacanthicus pirarara"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-pitanga-pseudacanthicus-pitanga",
+    "parentSlug": "pseudacanthicus-pitanga",
+    "parentScientificName": "L024",
+    "displayName": "Redfin Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus pitanga",
+    "searchAliases": [
+      "Pseudacanthicus pitanga"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l063-pseudacanthicus-sp-l063",
+    "parentSlug": "pseudacanthicus-sp-l063",
+    "parentScientificName": "L063",
+    "displayName": "Brown-finned Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L063",
+    "searchAliases": [
+      "Pseudacanthicus sp. L063"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l065-pseudacanthicus-sp-l065",
+    "parentSlug": "pseudacanthicus-sp-l065",
+    "parentScientificName": "L065",
+    "displayName": "Blizzard Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L065",
+    "searchAliases": [
+      "Pseudacanthicus sp. L065"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l079-pseudacanthicus-sp-l079",
+    "parentSlug": "pseudacanthicus-sp-l079",
+    "parentScientificName": "L079",
+    "displayName": "L079 (Pseudacanthicus sp. L079)",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L079",
+    "searchAliases": [
+      "Pseudacanthicus sp. L079"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l097-pseudacanthicus-sp-l097",
+    "parentSlug": "pseudacanthicus-sp-l097",
+    "parentScientificName": "L097",
+    "displayName": "Polka Dot Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L097",
+    "searchAliases": [
+      "Pseudacanthicus sp. L097"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l114-pseudacanthicus-sp-l114",
+    "parentSlug": "pseudacanthicus-sp-l114",
+    "parentScientificName": "L114",
+    "displayName": "L114 (Pseudacanthicus sp. L114)",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L114",
+    "searchAliases": [
+      "Pseudacanthicus sp. L114"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l273-pseudacanthicus-sp-l273",
+    "parentSlug": "pseudacanthicus-sp-l273",
+    "parentScientificName": "L273",
+    "displayName": "Titanicus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L273",
+    "searchAliases": [
+      "Pseudacanthicus sp. L273"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l282-pseudacanthicus-sp-l282",
+    "parentSlug": "pseudacanthicus-sp-l282",
+    "parentScientificName": "L282",
+    "displayName": "King Galaxy Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L282",
+    "searchAliases": [
+      "Pseudacanthicus sp. L282"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-sp-l427-pseudacanthicus-sp-l427",
+    "parentSlug": "pseudacanthicus-sp-l427",
+    "parentScientificName": "L427",
+    "displayName": "Jatapu Leopard Cactus Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus sp. L427",
+    "searchAliases": [
+      "Pseudacanthicus sp. L427"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudacanthicus-spinosus-pseudacanthicus-spinosus",
+    "parentSlug": "pseudacanthicus-spinosus",
+    "parentScientificName": "L096",
+    "displayName": "Spiny Monster Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudacanthicus spinosus",
+    "searchAliases": [
+      "Pseudacanthicus spinosus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudancistrus-asurini-pseudancistrus-asurini",
+    "parentSlug": "pseudancistrus-asurini",
+    "parentScientificName": "L067",
+    "displayName": "L067 (Pseudancistrus asurini)",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudancistrus asurini",
+    "searchAliases": [
+      "Pseudancistrus asurini"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudancistrus-nigrescens-pseudancistrus-nigrescens",
+    "parentSlug": "pseudancistrus-nigrescens",
+    "parentScientificName": "L299",
+    "displayName": "Headspotted Stream Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudancistrus nigrescens",
+    "searchAliases": [
+      "Pseudancistrus nigrescens"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudancistrus-zawadzkii-pseudancistrus-zawadzkii",
+    "parentSlug": "pseudancistrus-zawadzkii",
+    "parentScientificName": "L321",
+    "displayName": "L321 (Pseudancistrus zawadzkii)",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudancistrus zawadzkii",
+    "searchAliases": [
+      "Pseudancistrus zawadzkii"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudolithoxus-anthrax-pseudolithoxus-anthrax",
+    "parentSlug": "pseudolithoxus-anthrax",
+    "parentScientificName": "L235",
+    "displayName": "L235",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudolithoxus anthrax",
+    "searchAliases": [
+      "Pseudolithoxus anthrax"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudolithoxus-dumus-pseudolithoxus-dumus",
+    "parentSlug": "pseudolithoxus-dumus",
+    "parentScientificName": "L244",
+    "displayName": "L244",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudolithoxus dumus",
+    "searchAliases": [
+      "Pseudolithoxus dumus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudolithoxus-kelsorum-pseudolithoxus-kelsorum",
+    "parentSlug": "pseudolithoxus-kelsorum",
+    "parentScientificName": "L189",
+    "displayName": "L189 (Pseudolithoxus kelsorum)",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudolithoxus kelsorum",
+    "searchAliases": [
+      "Pseudolithoxus kelsorum"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudolithoxus-kinja-pseudolithoxus-kinja",
+    "parentSlug": "pseudolithoxus-kinja",
+    "parentScientificName": "L385",
+    "displayName": "L385 (Pseudolithoxus kinja)",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudolithoxus kinja",
+    "searchAliases": [
+      "Pseudolithoxus kinja"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudolithoxus-tigris-pseudolithoxus-tigris",
+    "parentSlug": "pseudolithoxus-tigris",
+    "parentScientificName": "L257",
+    "displayName": "Tiger Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudolithoxus tigris",
+    "searchAliases": [
+      "Pseudolithoxus tigris"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudorinelepis-genibarbis-pseudorinelepis-genibarbis",
+    "parentSlug": "pseudorinelepis-genibarbis",
+    "parentScientificName": "L095",
+    "displayName": "Pinecone Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudorinelepis genibarbis",
+    "searchAliases": [
+      "Pseudorinelepis genibarbis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pseudorinelepis-sp-l152-pseudorinelepis-sp-l152",
+    "parentSlug": "pseudorinelepis-sp-l152",
+    "parentScientificName": "L152",
+    "displayName": "Orinoco Pinecone Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pseudorinelepis sp. L152",
+    "searchAliases": [
+      "Pseudorinelepis sp. L152"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pterygoplichthys-gibbiceps-pterygoplichthys-gibbiceps",
+    "parentSlug": "pterygoplichthys-gibbiceps",
+    "parentScientificName": "L165",
+    "displayName": "Sailfin Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pterygoplichthys gibbiceps",
+    "searchAliases": [
+      "Pterygoplichthys gibbiceps"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pterygoplichthys-joselimaianus-pterygoplichthys-joselimaianus",
+    "parentSlug": "pterygoplichthys-joselimaianus",
+    "parentScientificName": "L001",
+    "displayName": "Gold-spot Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pterygoplichthys joselimaianus",
+    "searchAliases": [
+      "Pterygoplichthys joselimaianus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pterygoplichthys-lituratus-pterygoplichthys-lituratus",
+    "parentSlug": "pterygoplichthys-lituratus",
+    "parentScientificName": "L196",
+    "displayName": "Maze King Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Pterygoplichthys lituratus",
+    "searchAliases": [
+      "Pterygoplichthys lituratus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pterygoplichthys-multiradiatus-pterygoplichthys-multiradiatus",
+    "parentSlug": "pterygoplichthys-multiradiatus",
+    "parentScientificName": "L154",
+    "displayName": "Orinoco Sailfin Catfish",
+    "variantType": "trade_code",
+    "tradeCode": "Pterygoplichthys multiradiatus",
+    "searchAliases": [
+      "Pterygoplichthys multiradiatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "pterygoplichthys-pardalis-pterygoplichthys-pardalis",
+    "parentSlug": "pterygoplichthys-pardalis",
+    "parentScientificName": "L021",
+    "displayName": "Amazon Sailfin Catfish",
+    "variantType": "trade_code",
+    "tradeCode": "Pterygoplichthys pardalis",
+    "searchAliases": [
+      "Pterygoplichthys pardalis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "rineloricaria-sp-l010a-rineloricaria-sp-l010a",
+    "parentSlug": "rineloricaria-sp-l010a",
+    "parentScientificName": "L010a",
+    "displayName": "Red Lizard Whiptail",
+    "variantType": "trade_code",
+    "tradeCode": "Rineloricaria sp. L010a",
+    "searchAliases": [
+      "Rineloricaria sp. L010a"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scleromystax-lacerdai-scleromystax-lacerdai",
+    "parentSlug": "scleromystax-lacerdai",
+    "parentScientificName": "C015",
+    "displayName": "Lacerda's Cory",
+    "variantType": "trade_code",
+    "tradeCode": "Scleromystax lacerdai",
+    "searchAliases": [
+      "Scleromystax lacerdai"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scleromystax-sp-c112-scleromystax-sp-c112",
+    "parentSlug": "scleromystax-sp-c112",
+    "parentScientificName": "C112",
+    "displayName": "Baianinho II",
+    "variantType": "trade_code",
+    "tradeCode": "Scleromystax sp. C112",
+    "searchAliases": [
+      "Scleromystax sp. C112"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scleromystax-sp-c113-scleromystax-sp-c113",
+    "parentSlug": "scleromystax-sp-c113",
+    "parentScientificName": "C113",
+    "displayName": "Baianinho",
+    "variantType": "trade_code",
+    "tradeCode": "Scleromystax sp. C113",
+    "searchAliases": [
+      "Scleromystax sp. C113"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Corydoras).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scobinancistrus-aureatus-scobinancistrus-aureatus",
+    "parentSlug": "scobinancistrus-aureatus",
+    "parentScientificName": "L014",
+    "displayName": "Sunshine Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Scobinancistrus aureatus",
+    "searchAliases": [
+      "Scobinancistrus aureatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scobinancistrus-pariolispos-scobinancistrus-pariolispos",
+    "parentSlug": "scobinancistrus-pariolispos",
+    "parentScientificName": "L133",
+    "displayName": "Golden Cloud Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Scobinancistrus pariolispos",
+    "searchAliases": [
+      "Scobinancistrus pariolispos"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scobinancistrus-raonii-scobinancistrus-raonii",
+    "parentSlug": "scobinancistrus-raonii",
+    "parentScientificName": "L082",
+    "displayName": "L082 (Scobinancistrus raonii)",
+    "variantType": "trade_code",
+    "tradeCode": "Scobinancistrus raonii",
+    "searchAliases": [
+      "Scobinancistrus raonii"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scobinancistrus-sp-l253-scobinancistrus-sp-l253",
+    "parentSlug": "scobinancistrus-sp-l253",
+    "parentScientificName": "L253",
+    "displayName": "Thousand Spots Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Scobinancistrus sp. L253",
+    "searchAliases": [
+      "Scobinancistrus sp. L253"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "scobinancistrus-sp-l368-scobinancistrus-sp-l368",
+    "parentSlug": "scobinancistrus-sp-l368",
+    "parentScientificName": "L368",
+    "displayName": "Moon Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Scobinancistrus sp. L368",
+    "searchAliases": [
+      "Scobinancistrus sp. L368"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "spectracanthicus-immaculatus-spectracanthicus-immaculatus",
+    "parentSlug": "spectracanthicus-immaculatus",
+    "parentScientificName": "L269",
+    "displayName": "L269",
+    "variantType": "trade_code",
+    "tradeCode": "Spectracanthicus immaculatus",
+    "searchAliases": [
+      "Spectracanthicus immaculatus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "spectracanthicus-punctatissimus-spectracanthicus-punctatissimus",
+    "parentSlug": "spectracanthicus-punctatissimus",
+    "parentScientificName": "L016",
+    "displayName": "Spotted Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Spectracanthicus punctatissimus",
+    "searchAliases": [
+      "Spectracanthicus punctatissimus"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "spectracanthicus-sp-l353-spectracanthicus-sp-l353",
+    "parentSlug": "spectracanthicus-sp-l353",
+    "parentScientificName": "L353",
+    "displayName": "Night Sky Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Spectracanthicus sp. L353",
+    "searchAliases": [
+      "Spectracanthicus sp. L353"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "spectracanthicus-sp-l391-spectracanthicus-sp-l391",
+    "parentSlug": "spectracanthicus-sp-l391",
+    "parentScientificName": "L391",
+    "displayName": "Starry Sky Pleco",
+    "variantType": "trade_code",
+    "tradeCode": "Spectracanthicus sp. L391",
+    "searchAliases": [
+      "Spectracanthicus sp. L391"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "spectracanthicus-tocantinensis-spectracanthicus-tocantinensis",
+    "parentSlug": "spectracanthicus-tocantinensis",
+    "parentScientificName": "L086",
+    "displayName": "L086 (Spectracanthicus tocantinensis)",
+    "variantType": "trade_code",
+    "tradeCode": "Spectracanthicus tocantinensis",
+    "searchAliases": [
+      "Spectracanthicus tocantinensis"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  },
+  {
+    "id": "spectracanthicus-zuanoni-spectracanthicus-zuanoni",
+    "parentSlug": "spectracanthicus-zuanoni",
+    "parentScientificName": "L020",
+    "displayName": "L020",
+    "variantType": "trade_code",
+    "tradeCode": "Spectracanthicus zuanoni",
+    "searchAliases": [
+      "Spectracanthicus zuanoni"
+    ],
+    "notes": "Auto-imported from Aquarist Atlas (Plecos).",
+    "parameterOverrides": null
+  }
+]

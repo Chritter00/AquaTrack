@@ -6,9 +6,71 @@ import kotlin.math.roundToInt
 
 enum class WaterType(val displayName: String) {
     FRESHWATER("Freshwater"),
-    PLANTED_FRESHWATER("Planted Freshwater"),
     BRACKISH("Brackish"),
-    SALTWATER("Marine")
+    SALTWATER("Marine");
+
+    companion object {
+        const val LEGACY_PLANTED_FRESHWATER = "PLANTED_FRESHWATER"
+
+        /** Options shown in the Water Type selector in display order: Freshwater, Marine, Brackish. */
+        val selectableOptions: List<WaterType> = listOf(FRESHWATER, SALTWATER, BRACKISH)
+
+        /**
+         * Parses a persisted/backup [raw] water type string, mapping legacy `PLANTED_FRESHWATER`
+         * cleanly to [FRESHWATER] with `isLegacyPlanted = true`.
+         */
+        fun parseWithLegacyPlantedFlag(raw: String?): Pair<WaterType, Boolean> {
+            val normalized = raw?.trim()?.uppercase().orEmpty()
+            if (normalized == LEGACY_PLANTED_FRESHWATER) {
+                return FRESHWATER to true
+            }
+            val parsed = entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) }
+                ?: FRESHWATER
+            return parsed to false
+        }
+    }
+}
+
+/**
+ * Normalized water-type and freshwater-only planted tank flags.
+ * Enforces the conditional invariant:
+ * - Only [WaterType.FRESHWATER] tanks may have `isPlanted = true`.
+ * - Non-planted tanks (or Marine / Brackish tanks) always reset `hasCo2 = false`,
+ *   `isWalstadMethod = false`, and `lightHoursPerDay = 0f`.
+ */
+data class NormalizedTankPlantFlags(
+    val waterType: WaterType,
+    val isPlanted: Boolean,
+    val hasCo2: Boolean,
+    val isWalstadMethod: Boolean,
+    val lightHoursPerDay: Float
+)
+
+fun normalizeTankPlantFlags(
+    waterType: WaterType,
+    isPlanted: Boolean,
+    hasCo2: Boolean,
+    isWalstadMethod: Boolean,
+    lightHoursPerDay: Float
+): NormalizedTankPlantFlags {
+    val effectivePlanted = waterType == WaterType.FRESHWATER && isPlanted
+    return if (effectivePlanted) {
+        NormalizedTankPlantFlags(
+            waterType = waterType,
+            isPlanted = true,
+            hasCo2 = hasCo2,
+            isWalstadMethod = isWalstadMethod,
+            lightHoursPerDay = lightHoursPerDay.coerceIn(0f, 24f)
+        )
+    } else {
+        NormalizedTankPlantFlags(
+            waterType = waterType,
+            isPlanted = false,
+            hasCo2 = false,
+            isWalstadMethod = false,
+            lightHoursPerDay = 0f
+        )
+    }
 }
 
 enum class SpeciesCategory(val displayName: String) {
@@ -89,10 +151,10 @@ enum class TankSizePreset(
     GALLON_75("75g", "75g", 48.0, 18.0, 21.0, 75.0),
     GALLON_90("90g", "90g (48×18×24 in)", 48.0, 18.0, 24.0, 90.0),
     GALLON_125("125g", "125g (72×18×22 in)", 72.0, 18.0, 22.0, 125.0),
-    CUSTOM("Custom", "Custom (L × W × H)", null, null, null, null, isCustom = true),
+    CUSTOM("Custom / Rimless", "Custom / Rimless (L × W × H)", null, null, null, null, isCustom = true),
     RIMLESS_OVERRIDE(
-        "Rimless / Override",
-        "Rimless / Volume Override",
+        "Custom / Rimless",
+        "Custom / Rimless (L × W × H)",
         null,
         null,
         null,
@@ -106,6 +168,9 @@ enum class TankSizePreset(
 
         val standardPresets: List<TankSizePreset>
             get() = entries.filter { !it.isCustom }
+
+        val selectablePresets: List<TankSizePreset>
+            get() = entries.filter { it != RIMLESS_OVERRIDE }
 
         fun fromKey(key: String?): TankSizePreset? {
             if (key.isNullOrBlank()) return null
@@ -276,5 +341,7 @@ data class SpeciesPhotoCandidate(
     val sourceName: String,
     val attribution: String,
     val license: String,
-    val matchedTaxon: String
+    val matchedTaxon: String,
+    val score: Int = 0,
+    val isBaseSpeciesFallback: Boolean = false
 )

@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.chrittershomelab.aquarium.data.local.dao.MaintenanceReminderDao
+import com.chrittershomelab.aquarium.data.local.dao.SpeciesCareCacheDao
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesDao
 import com.chrittershomelab.aquarium.data.local.dao.TankDao
 import com.chrittershomelab.aquarium.data.local.dao.TankFiltrationDao
@@ -15,6 +16,7 @@ import com.chrittershomelab.aquarium.data.local.dao.TankStockDao
 import com.chrittershomelab.aquarium.data.local.dao.WaterLogDao
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
+import com.chrittershomelab.aquarium.data.local.entity.SpeciesCareCacheEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
@@ -31,9 +33,10 @@ import java.time.ZoneId
         TankStockEntity::class,
         WaterLogEntity::class,
         MaintenanceReminderEntity::class,
-        MaintenanceLogEntity::class
+        MaintenanceLogEntity::class,
+        SpeciesCareCacheEntity::class
     ],
-    version = 13,
+    version = 16,
     exportSchema = true
 )
 @TypeConverters(AquaTrackConverters::class)
@@ -44,10 +47,11 @@ abstract class AquaTrackDatabase : RoomDatabase() {
     abstract fun tankStockDao(): TankStockDao
     abstract fun waterLogDao(): WaterLogDao
     abstract fun maintenanceReminderDao(): MaintenanceReminderDao
+    abstract fun speciesCareCacheDao(): SpeciesCareCacheDao
 
     companion object {
         const val DATABASE_NAME = "aquatrack.db"
-        const val SCHEMA_VERSION = 13
+        const val SCHEMA_VERSION = 16
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -334,6 +338,72 @@ abstract class AquaTrackDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `species_care_cache` (
+                        `slug` TEXT NOT NULL,
+                        `scientificName` TEXT NOT NULL,
+                        `commonNames` TEXT NOT NULL DEFAULT '',
+                        `rawJson` TEXT NOT NULL,
+                        `sourceUrl` TEXT NOT NULL,
+                        `maxLengthCm` REAL DEFAULT NULL,
+                        `tempMinC` REAL DEFAULT NULL,
+                        `tempMaxC` REAL DEFAULT NULL,
+                        `phMin` REAL DEFAULT NULL,
+                        `phMax` REAL DEFAULT NULL,
+                        `diet` TEXT DEFAULT NULL,
+                        `breedingSummary` TEXT DEFAULT NULL,
+                        `tankGallons` TEXT DEFAULT NULL,
+                        `groupOf` INTEGER DEFAULT NULL,
+                        `iucnStatus` TEXT DEFAULT NULL,
+                        `lede` TEXT DEFAULT NULL,
+                        `fetchedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`slug`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_species_care_cache_scientificName` ON `species_care_cache` (`scientificName`)"
+                )
+            }
+        }
+
+        val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `isPlanted` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    UPDATE `tanks` SET `isPlanted` = 1
+                    WHERE `hasCo2` = 1
+                       OR `isWalstadMethod` = 1
+                       OR `waterType` = 'PLANTED_FRESHWATER'
+                       OR `id` IN (
+                           SELECT ts.`tankId` FROM `tank_stock` ts
+                           INNER JOIN `species` s ON s.`id` = ts.`speciesId`
+                           WHERE s.`category` = 'PLANT'
+                       )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    UPDATE `tanks`
+                    SET `waterType` = 'FRESHWATER',
+                        `isPlanted` = 1
+                    WHERE `waterType` = 'PLANTED_FRESHWATER'
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: AquaTrackDatabase? = null
 
@@ -356,7 +426,10 @@ abstract class AquaTrackDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14,
+                        MIGRATION_14_15,
+                        MIGRATION_15_16
                     )
                     .build()
                     .also { instance = it }

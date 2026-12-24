@@ -14,16 +14,23 @@ import com.chrittershomelab.aquarium.data.remote.ImportedSpeciesDraft
 import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
 import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
+import com.chrittershomelab.aquarium.data.repository.AquaristAtlasSpeciesRepository
 import com.chrittershomelab.aquarium.data.repository.FishBaseRepository
+import com.chrittershomelab.aquarium.data.repository.HobbyVariantRepository
 import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
 import com.chrittershomelab.aquarium.data.repository.PlantRepository
 import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
 import com.chrittershomelab.aquarium.domain.SpeciesCompatibility
 import com.chrittershomelab.aquarium.domain.SpeciesNameNormalizer
 import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
+import com.chrittershomelab.aquarium.domain.model.AquaristAtlasSpeciesCare
 import com.chrittershomelab.aquarium.domain.model.FishBaseSpecies
 import com.chrittershomelab.aquarium.domain.model.GrowthRate
+import com.chrittershomelab.aquarium.domain.model.HobbyVariant
+import com.chrittershomelab.aquarium.domain.model.HobbyVariantParameterOverrides
 import com.chrittershomelab.aquarium.domain.model.PlantCatalogItem
 import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
@@ -31,11 +38,14 @@ import com.chrittershomelab.aquarium.domain.model.SpeciesPhotoCandidate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -61,7 +71,14 @@ data class FishBaseEntryDraft(
     val selectedCandidate: SpeciesPhotoCandidate? = null,
     val userSelectedCandidate: Boolean = false,
     val photoErrorMessage: String? = null,
-    val photoInfoMessage: String? = null
+    val photoInfoMessage: String? = null,
+    val isUsingBaseSpeciesPhotoFallback: Boolean = false,
+    val variant: HobbyVariant? = null,
+    val parameterOverrides: HobbyVariantParameterOverrides? = null,
+    val inheritedWaterOverrides: HobbyVariantParameterOverrides? = null,
+    val isLoadingCare: Boolean = false,
+    val careSheet: AquaristAtlasSpeciesCare? = null,
+    val careErrorMessage: String? = null
 )
 
 data class PlantEntryDraft(
@@ -93,6 +110,7 @@ data class SpeciesCatalogUiState(
     val allSpeciesById: Map<Long, SpeciesEntity> = emptyMap(),
     val speciesTankUsage: Map<Long, List<String>> = emptyMap(),
     val localScientificNames: Set<String> = emptySet(),
+    val hobbyVariantResults: List<HobbyVariant> = emptyList(),
     val fishBaseResults: List<FishBaseSpecies> = emptyList(),
     val isSearchingFishBase: Boolean = false,
     val fishBaseSearchError: String? = null,
@@ -126,13 +144,17 @@ class SpeciesCatalogViewModel(
     private val plantRepository: PlantRepository,
     selectedTankIdFlow: StateFlow<Long?>,
     private val plantCareCatalogRepository: PlantCareCatalogRepository? = null,
-    private val externalSpeciesImporter: ExternalSpeciesImporter? = null
+    private val externalSpeciesImporter: ExternalSpeciesImporter? = null,
+    private val hobbyVariantRepository: HobbyVariantRepository? = null,
+    private val aquaristAtlasSpeciesRepository: AquaristAtlasSpeciesRepository? = null
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
     private val selectedCategory = MutableStateFlow<SpeciesCategory?>(null)
     private val photoPickerState = MutableStateFlow<PhotoPickerUiState?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
+    private val _photoPickerSavedEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val photoPickerSavedEvent: SharedFlow<Unit> = _photoPickerSavedEvent.asSharedFlow()
     private val fishBaseSearchState = MutableStateFlow(FishBaseSearchState())
     private val fishBaseDraft = MutableStateFlow<FishBaseEntryDraft?>(null)
     private val isSavingFishBaseSpecies = MutableStateFlow(false)
@@ -145,6 +167,7 @@ class SpeciesCatalogViewModel(
 
     private var fishBaseSearchJob: Job? = null
     private var fishBasePhotoJob: Job? = null
+    private var fishBaseCareJob: Job? = null
     private var plantSearchJob: Job? = null
     private var plantPhotoJob: Job? = null
     private var externalImportJob: Job? = null
@@ -256,6 +279,7 @@ class SpeciesCatalogViewModel(
             allSpeciesById = speciesById,
             speciesTankUsage = speciesTankUsage,
             localScientificNames = localSciNames,
+            hobbyVariantResults = fbBundle.searchState.variantResults,
             fishBaseResults = fbBundle.searchState.results,
             isSearchingFishBase = fbBundle.searchState.isSearching,
             fishBaseSearchError = fbBundle.searchState.errorMessage,
@@ -311,9 +335,17 @@ class SpeciesCatalogViewModel(
         fishBaseSearchJob = viewModelScope.launch {
             delay(FISHBASE_SEARCH_DEBOUNCE_MS.milliseconds)
             try {
+                // FishBaseRepository now layers hobby_variants.json on top of Aquarist Atlas names.json
+                // and ranks exact/prefix variant matches above generic base entries.
                 val results = fishBaseRepository.search(trimmed)
+                val fallbackVariantResults = if (results.none { it.isVariant }) {
+                    hobbyVariantRepository?.search(trimmed).orEmpty()
+                } else {
+                    emptyList()
+                }
                 fishBaseSearchState.value = FishBaseSearchState(
                     results = results,
+                    variantResults = fallbackVariantResults,
                     isSearching = false
                 )
             } catch (e: CancellationException) {
@@ -321,32 +353,196 @@ class SpeciesCatalogViewModel(
             } catch (e: Exception) {
                 fishBaseSearchState.value = FishBaseSearchState(
                     results = emptyList(),
+                    variantResults = emptyList(),
                     isSearching = false,
-                    errorMessage = e.localizedMessage ?: "Failed to search FishBase index."
+                    errorMessage = e.localizedMessage ?: "Failed to search species catalog."
                 )
             }
         }
     }
 
     fun openFishBaseEntry(species: FishBaseSpecies) {
+        if (species.isVariant) {
+            val variant = HobbyVariant(
+                id = species.variantId ?: species.slug,
+                parentSlug = species.slug,
+                parentScientificName = species.parentScientificName ?: species.scientificName,
+                displayName = species.displayCommonName,
+                tradeCode = species.variantTradeCode,
+                notes = species.variantNotes,
+                parameterOverrides = species.parameterOverrides
+            )
+            openHobbyVariantEntry(variant)
+            return
+        }
         val convertedInches = species.maxLengthInches()
         val prefillInches = if (convertedInches > 0.0) convertedInches.coerceAtLeast(0.2) else 2.0
         val prefillBioload = species.estimatedBioloadScore()
+        val slug = species.slug.trim()
         fishBaseDraft.value = FishBaseEntryDraft(
             source = species,
             prefillCommonName = species.displayCommonName,
             prefillScientificName = species.scientificName,
             prefillAdultSizeIn = prefillInches,
             prefillBioloadScore = prefillBioload,
-            isFetchingPhoto = true
+            isFetchingPhoto = true,
+            isLoadingCare = aquaristAtlasSpeciesRepository != null && slug.isNotEmpty()
         )
         fetchDraftPhotoCandidates(species.scientificName)
+        if (slug.isNotEmpty()) {
+            fetchDraftCareSheet(slug = slug, variant = null)
+        }
+    }
+
+    fun openHobbyVariantEntry(variant: HobbyVariant) {
+        viewModelScope.launch {
+            val parentSpecies = runCatching {
+                fishBaseRepository.findBySlug(variant.parentSlug)
+                    ?: fishBaseRepository.findByScientificName(variant.parentScientificName)
+            }.getOrNull()
+            val resolvedSciName = parentSpecies?.scientificName?.takeIf { it.isNotBlank() }
+                ?: variant.parentScientificName
+            val normalizedParentSci = resolvedSciName.trim().lowercase(Locale.ROOT)
+            val localParent = uiState.value.allSpeciesById.values.firstOrNull {
+                it.scientificName.trim().lowercase(Locale.ROOT) == normalizedParentSci
+            }
+            val careProfile = StarterCareProfiles.animalProfileFor(resolvedSciName)
+                ?: StarterCareProfiles.animalProfileFor(variant.parentScientificName)
+                ?: parentSpecies?.synonyms
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.firstNotNullOfOrNull { StarterCareProfiles.animalProfileFor(it) }
+
+            val overrides = variant.parameterOverrides
+            val parentInches = parentSpecies?.maxLengthInches()?.takeIf { it > 0.0 }
+                ?: localParent?.adultSizeIn?.takeIf { it > 0.0 }
+            val overrideInches = overrides?.adultSizeIn?.takeIf { it > 0.0 }
+                ?: overrides?.maxLengthCm?.takeIf { it > 0.0 }?.let { ((it / 2.54) * 10.0).roundToInt() / 10.0 }
+            val prefillInches = (overrideInches ?: parentInches ?: 2.0).coerceAtLeast(0.2)
+            val prefillBioload = overrides?.baseBioloadScore?.takeIf { it > 0.0 }
+                ?: parentSpecies?.estimatedBioloadScore()
+                ?: localParent?.baseBioloadScore?.takeIf { it > 0.0 }
+                ?: 3.0
+
+            val mergedOverrides = if (careProfile != null || localParent != null || overrides != null) {
+                HobbyVariantParameterOverrides(
+                    adultSizeIn = prefillInches,
+                    baseBioloadScore = prefillBioload,
+                    tempMinF = overrides?.tempMinF ?: careProfile?.tempMinF ?: localParent?.tempMinF,
+                    tempMaxF = overrides?.tempMaxF ?: careProfile?.tempMaxF ?: localParent?.tempMaxF,
+                    phMin = overrides?.phMin ?: careProfile?.phMin ?: localParent?.phMin,
+                    phMax = overrides?.phMax ?: careProfile?.phMax ?: localParent?.phMax,
+                    ghMin = overrides?.ghMin ?: careProfile?.ghMin ?: localParent?.ghMin,
+                    ghMax = overrides?.ghMax ?: careProfile?.ghMax ?: localParent?.ghMax,
+                    khMin = overrides?.khMin ?: careProfile?.khMin ?: localParent?.khMin,
+                    khMax = overrides?.khMax ?: careProfile?.khMax ?: localParent?.khMax,
+                    tdsMin = overrides?.tdsMin ?: careProfile?.tdsMin ?: localParent?.tdsMin,
+                    tdsMax = overrides?.tdsMax ?: careProfile?.tdsMax ?: localParent?.tdsMax,
+                    maxNitratePpm = overrides?.maxNitratePpm ?: careProfile?.maxNitratePpm ?: localParent?.maxNitratePpm
+                )
+            } else {
+                null
+            }
+
+            val sourceSpecies = parentSpecies ?: FishBaseSpecies(
+                specCode = 0,
+                scientificName = resolvedSciName,
+                commonName = variant.displayName,
+                slug = variant.parentSlug
+            )
+
+            val careSlug = variant.parentSlug.ifBlank { sourceSpecies.slug }.trim()
+            fishBaseDraft.value = FishBaseEntryDraft(
+                source = sourceSpecies,
+                prefillCommonName = variant.displayName,
+                prefillScientificName = resolvedSciName,
+                prefillAdultSizeIn = prefillInches,
+                prefillBioloadScore = prefillBioload,
+                isFetchingPhoto = true,
+                variant = variant,
+                parameterOverrides = overrides,
+                inheritedWaterOverrides = mergedOverrides,
+                isLoadingCare = aquaristAtlasSpeciesRepository != null && careSlug.isNotEmpty()
+            )
+            fetchDraftPhotoCandidates(
+                scientificName = resolvedSciName,
+                variant = variant
+            )
+            if (careSlug.isNotEmpty()) {
+                fetchDraftCareSheet(slug = careSlug, variant = variant)
+            }
+        }
+    }
+
+    private fun fetchDraftCareSheet(slug: String, variant: HobbyVariant?) {
+        val atlasRepo = aquaristAtlasSpeciesRepository ?: return
+        fishBaseCareJob?.cancel()
+        fishBaseCareJob = viewModelScope.launch {
+            val result = atlasRepo.getSpeciesCare(slug = slug, variant = variant)
+            result.fold(
+                onSuccess = { care ->
+                    fishBaseDraft.update { draft ->
+                        if (draft == null) return@update null
+                        val updatedInches = care.adultSizeInches?.takeIf { it > 0.0 }?.coerceAtLeast(0.2)
+                            ?: draft.prefillAdultSizeIn
+                        val updatedBioload = care.baseBioloadScoreOverride?.takeIf { it > 0.0 }
+                            ?: if (care.maxLengthCm != null && care.maxLengthCm > 0.0) {
+                                (((updatedInches * 1.8).coerceIn(1.2, 40.0)) * 10.0).roundToInt() / 10.0
+                            } else {
+                                draft.prefillBioloadScore
+                            }
+                        val existing = draft.inheritedWaterOverrides
+                        val mergedWater = HobbyVariantParameterOverrides(
+                            adultSizeIn = updatedInches,
+                            baseBioloadScore = updatedBioload,
+                            tempMinF = draft.parameterOverrides?.tempMinF ?: care.tempMinF ?: existing?.tempMinF,
+                            tempMaxF = draft.parameterOverrides?.tempMaxF ?: care.tempMaxF ?: existing?.tempMaxF,
+                            phMin = draft.parameterOverrides?.phMin ?: care.phMin ?: existing?.phMin,
+                            phMax = draft.parameterOverrides?.phMax ?: care.phMax ?: existing?.phMax,
+                            ghMin = draft.parameterOverrides?.ghMin ?: existing?.ghMin,
+                            ghMax = draft.parameterOverrides?.ghMax ?: existing?.ghMax,
+                            khMin = draft.parameterOverrides?.khMin ?: existing?.khMin,
+                            khMax = draft.parameterOverrides?.khMax ?: existing?.khMax,
+                            tdsMin = draft.parameterOverrides?.tdsMin ?: existing?.tdsMin,
+                            tdsMax = draft.parameterOverrides?.tdsMax ?: existing?.tdsMax,
+                            maxNitratePpm = draft.parameterOverrides?.maxNitratePpm ?: existing?.maxNitratePpm
+                        )
+                        val updatedSource = if (care.maxLengthCm != null && care.maxLengthCm > 0.0) {
+                            draft.source.copy(maxLengthCm = care.maxLengthCm)
+                        } else {
+                            draft.source
+                        }
+                        draft.copy(
+                            source = updatedSource,
+                            prefillAdultSizeIn = updatedInches,
+                            prefillBioloadScore = updatedBioload,
+                            inheritedWaterOverrides = mergedWater,
+                            isLoadingCare = false,
+                            careSheet = care,
+                            careErrorMessage = null
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    fishBaseDraft.update { draft ->
+                        draft?.copy(
+                            isLoadingCare = false,
+                            careErrorMessage = error.localizedMessage ?: "Care sheet unavailable offline."
+                        )
+                    }
+                }
+            )
+        }
     }
 
     fun retryFishBaseDraftPhotoFetch(scientificName: String? = null) {
         val current = fishBaseDraft.value ?: return
         val targetScientific = scientificName?.trim().orEmpty().ifBlank { current.prefillScientificName }
-        fetchDraftPhotoCandidates(targetScientific)
+        fetchDraftPhotoCandidates(
+            scientificName = targetScientific,
+            variant = current.variant,
+            forceRefresh = true
+        )
     }
 
     fun selectDraftPhotoCandidate(candidate: SpeciesPhotoCandidate) {
@@ -358,33 +554,49 @@ class SpeciesCatalogViewModel(
     fun dismissFishBaseDraft() {
         fishBasePhotoJob?.cancel()
         fishBasePhotoJob = null
+        fishBaseCareJob?.cancel()
+        fishBaseCareJob = null
         fishBaseDraft.value = null
     }
 
-    private fun fetchDraftPhotoCandidates(scientificName: String) {
+    private fun fetchDraftPhotoCandidates(
+        scientificName: String,
+        variant: HobbyVariant? = null,
+        forceRefresh: Boolean = false
+    ) {
         fishBasePhotoJob?.cancel()
         val trimmedScientific = scientificName.trim()
-        if (trimmedScientific.isEmpty()) return
+        if (trimmedScientific.isEmpty() && variant == null) return
 
         fishBaseDraft.update {
             it?.copy(
                 isFetchingPhoto = true,
                 photoErrorMessage = null,
-                photoInfoMessage = null
+                photoInfoMessage = null,
+                isUsingBaseSpeciesPhotoFallback = false
             )
         }
         fishBasePhotoJob = viewModelScope.launch {
-            val result = photoRepository.fetchCandidates(scientificName = trimmedScientific)
+            val result = photoRepository.fetchCandidates(
+                scientificName = trimmedScientific,
+                commonName = variant?.displayName.orEmpty(),
+                variant = variant,
+                forceRefresh = forceRefresh
+            )
             result.fold(
                 onSuccess = { candidates ->
+                    val isFallback = variant != null &&
+                        candidates.isNotEmpty() &&
+                        candidates.all { it.isBaseSpeciesFallback }
                     fishBaseDraft.update { draft ->
                         draft?.copy(
                             isFetchingPhoto = false,
                             photoCandidates = candidates,
                             selectedCandidate = candidates.firstOrNull(),
                             userSelectedCandidate = false,
+                            isUsingBaseSpeciesPhotoFallback = isFallback,
                             photoInfoMessage = if (candidates.isEmpty()) {
-                                "No iNaturalist or Commons photo found for $trimmedScientific."
+                                "No iNaturalist or Commons photo found for ${variant?.displayName ?: trimmedScientific}."
                             } else {
                                 null
                             }
@@ -395,6 +607,7 @@ class SpeciesCatalogViewModel(
                     fishBaseDraft.update { draft ->
                         draft?.copy(
                             isFetchingPhoto = false,
+                            isUsingBaseSpeciesPhotoFallback = false,
                             photoErrorMessage = error.localizedMessage ?: "Photo lookup failed (offline?)."
                         )
                     }
@@ -410,7 +623,9 @@ class SpeciesCatalogViewModel(
         adultSizeIn: Double,
         baseBioloadScore: Double,
         filtrationOffsetScore: Double,
-        growthRate: GrowthRate
+        growthRate: GrowthRate,
+        addToActiveTank: Boolean = false,
+        quantity: Int = 1
     ) {
         if (commonName.isBlank() || scientificName.isBlank()) return
         val draftSnapshot = fishBaseDraft.value
@@ -430,7 +645,11 @@ class SpeciesCatalogViewModel(
                 fishBasePhotoJob = null
             },
             setSaving = { isSavingFishBaseSpecies.value = it },
-            clearDraft = { fishBaseDraft.value = null }
+            clearDraft = { fishBaseDraft.value = null },
+            inheritedWaterOverrides = draftSnapshot?.inheritedWaterOverrides,
+            isVariant = draftSnapshot?.variant != null,
+            addToActiveTank = addToActiveTank,
+            quantity = quantity
         )
     }
 
@@ -510,7 +729,15 @@ class SpeciesCatalogViewModel(
             )
         }
         plantPhotoJob = viewModelScope.launch {
-            val result = photoRepository.fetchCandidates(scientificName = trimmedScientific)
+            val draftSource = plantDraft.value?.source
+            val commonName = plantDraft.value?.prefillCommonName.orEmpty()
+            val isFloater = draftSource?.habit?.contains("float", ignoreCase = true) == true
+            val result = photoRepository.fetchCandidates(
+                scientificName = trimmedScientific,
+                commonName = commonName,
+                isPlant = true,
+                isFloater = isFloater
+            )
             result.fold(
                 onSuccess = { candidates ->
                     plantDraft.update { draft ->
@@ -546,7 +773,9 @@ class SpeciesCatalogViewModel(
         adultSizeIn: Double,
         baseBioloadScore: Double,
         filtrationOffsetScore: Double,
-        growthRate: GrowthRate
+        growthRate: GrowthRate,
+        addToActiveTank: Boolean = false,
+        quantity: Int = 1
     ) {
         if (commonName.isBlank() || scientificName.isBlank()) return
         val draftSnapshot = plantDraft.value
@@ -568,7 +797,9 @@ class SpeciesCatalogViewModel(
             },
             setSaving = { isSavingPlantSpecies.value = it },
             clearDraft = { plantDraft.value = null },
-            plantCatalogItem = sourceItem
+            plantCatalogItem = sourceItem,
+            addToActiveTank = addToActiveTank,
+            quantity = quantity
         )
     }
 
@@ -586,7 +817,11 @@ class SpeciesCatalogViewModel(
         cancelPhotoJob: () -> Unit,
         setSaving: (Boolean) -> Unit,
         clearDraft: () -> Unit,
-        plantCatalogItem: PlantCatalogItem? = null
+        plantCatalogItem: PlantCatalogItem? = null,
+        inheritedWaterOverrides: HobbyVariantParameterOverrides? = null,
+        isVariant: Boolean = false,
+        addToActiveTank: Boolean = false,
+        quantity: Int = 1
     ) {
         val trimmedCommon = SpeciesNameNormalizer.normalizeCommonName(commonName)
         val trimmedScientific = SpeciesNameNormalizer.normalizeScientificName(scientificName)
@@ -599,29 +834,82 @@ class SpeciesCatalogViewModel(
             filtrationOffsetScore = if (category == SpeciesCategory.PLANT) filtrationOffsetScore.coerceAtLeast(0.1) else 0.0,
             growthRate = growthRate
         )
+        val activeTank = uiState.value.selectedTank
+        val safeQuantity = quantity.coerceAtLeast(1)
 
         cancelPhotoJob()
         setSaving(true)
 
         viewModelScope.launch {
             try {
-                val entity = if (plantCatalogItem != null && category == SpeciesCategory.PLANT) {
-                    val curated = runCatching {
-                        plantCareCatalogRepository?.findByScientificName(plantCatalogItem.scientificName)
-                            ?: plantCareCatalogRepository?.findByScientificName(trimmedScientific)
-                    }.getOrNull()
-                    val mergedProfile = StarterCareProfiles.buildPlantProfileFromCatalogItem(plantCatalogItem, curated)
-                    StarterCareProfiles.applyPlantProfile(baseEntity, mergedProfile)
-                } else {
-                    baseEntity
+                val allExisting = uiState.value.allSpeciesById.values
+                val exactPairMatch = allExisting.firstOrNull {
+                    it.commonName.trim().equals(trimmedCommon, ignoreCase = true) &&
+                        it.scientificName.trim().equals(trimmedScientific, ignoreCase = true)
                 }
-                val savedId = repository.addCustomSpecies(entity)
-                val savedEntity = repository.getSpeciesById(savedId) ?: entity.copy(id = savedId)
+                val scientificMatch = if (!isVariant && exactPairMatch == null) {
+                    allExisting.firstOrNull {
+                        it.scientificName.trim().equals(trimmedScientific, ignoreCase = true) &&
+                            it.category == category
+                    }
+                } else {
+                    null
+                }
+
+                val savedId: Long
+                val savedEntity: SpeciesEntity
+                if (scientificMatch != null) {
+                    savedId = scientificMatch.id
+                    savedEntity = repository.getSpeciesById(savedId) ?: scientificMatch
+                } else {
+                    val entity = when {
+                        plantCatalogItem != null && category == SpeciesCategory.PLANT -> {
+                            val curated = runCatching {
+                                plantCareCatalogRepository?.findByScientificName(plantCatalogItem.scientificName)
+                                    ?: plantCareCatalogRepository?.findByScientificName(trimmedScientific)
+                            }.getOrNull()
+                            val mergedProfile = StarterCareProfiles.buildPlantProfileFromCatalogItem(plantCatalogItem, curated)
+                            StarterCareProfiles.applyPlantProfile(baseEntity, mergedProfile)
+                        }
+                        inheritedWaterOverrides != null && category != SpeciesCategory.PLANT -> {
+                            baseEntity.copy(
+                                tempMinF = inheritedWaterOverrides.tempMinF ?: baseEntity.tempMinF,
+                                tempMaxF = inheritedWaterOverrides.tempMaxF ?: baseEntity.tempMaxF,
+                                phMin = inheritedWaterOverrides.phMin ?: baseEntity.phMin,
+                                phMax = inheritedWaterOverrides.phMax ?: baseEntity.phMax,
+                                ghMin = inheritedWaterOverrides.ghMin ?: baseEntity.ghMin,
+                                ghMax = inheritedWaterOverrides.ghMax ?: baseEntity.ghMax,
+                                khMin = inheritedWaterOverrides.khMin ?: baseEntity.khMin,
+                                khMax = inheritedWaterOverrides.khMax ?: baseEntity.khMax,
+                                tdsMin = inheritedWaterOverrides.tdsMin ?: baseEntity.tdsMin,
+                                tdsMax = inheritedWaterOverrides.tdsMax ?: baseEntity.tdsMax,
+                                maxNitratePpm = inheritedWaterOverrides.maxNitratePpm ?: baseEntity.maxNitratePpm
+                            )
+                        }
+                        else -> baseEntity
+                    }
+                    savedId = repository.addCustomSpecies(entity)
+                    savedEntity = repository.getSpeciesById(savedId) ?: entity.copy(id = savedId)
+                }
+
+                if (addToActiveTank && activeTank != null) {
+                    repository.addSpeciesToTank(
+                        tankId = activeTank.id,
+                        speciesId = savedId,
+                        quantity = safeQuantity,
+                        sizeStage = SizeStage.ADULT
+                    )
+                }
+
                 if (selectedCategory.value != null && selectedCategory.value != category) {
                     selectedCategory.value = category
                 }
                 clearDraft()
-                snackbarMessage.value = "Added $trimmedCommon to species catalog."
+                snackbarMessage.value = if (addToActiveTank && activeTank != null) {
+                    "Added ${safeQuantity}x ${savedEntity.commonName} to ${activeTank.name}."
+                } else {
+                    "Added ${savedEntity.commonName} to species catalog."
+                }
 
                 val hasVerifiedLocalPhoto = savedEntity.photoVerified &&
                     SpeciesPhotoRepository.resolveLocalPhotoFile(appContext, savedEntity.cachedImageUri) != null
@@ -638,7 +926,12 @@ class SpeciesCatalogViewModel(
                     SpeciesPhotoRepository.resolveLocalPhotoFile(appContext, savedEntity.cachedImageUri) == null
                 ) {
                     launch {
-                        val candidates = photoRepository.fetchCandidates(scientificName = trimmedScientific)
+                        val candidates = photoRepository.fetchCandidates(
+                            scientificName = trimmedScientific,
+                            commonName = trimmedCommon,
+                            isPlant = category == SpeciesCategory.PLANT,
+                            isFloater = savedEntity.isFloater
+                        )
                             .getOrNull()
                             .orEmpty()
                         candidates.firstOrNull()?.let { topCandidate ->
@@ -876,7 +1169,9 @@ class SpeciesCatalogViewModel(
         viewModelScope.launch {
             val result = photoRepository.fetchCandidates(
                 scientificName = current.species.scientificName,
-                commonName = current.species.commonName
+                commonName = current.species.commonName,
+                isPlant = current.species.category == SpeciesCategory.PLANT,
+                isFloater = current.species.isFloater
             )
             result.fold(
                 onSuccess = { candidates ->
@@ -918,6 +1213,7 @@ class SpeciesCatalogViewModel(
                             infoMessage = "Cached & verified from ${candidate.sourceName}."
                         )
                     }
+                    _photoPickerSavedEvent.tryEmit(Unit)
                 },
                 onFailure = { error ->
                     photoPickerState.update { state ->
@@ -945,12 +1241,41 @@ class SpeciesCatalogViewModel(
                             infoMessage = "Saved & verified local photo offline."
                         )
                     }
+                    _photoPickerSavedEvent.tryEmit(Unit)
                 },
                 onFailure = { error ->
                     photoPickerState.update { state ->
                         state?.copy(
                             isSavingPhoto = false,
                             errorMessage = error.localizedMessage ?: "Failed to import local photo."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun importPhotoFromUrl(rawUrl: String) {
+        val current = photoPickerState.value ?: return
+        photoPickerState.update { it?.copy(isSavingPhoto = true, errorMessage = null, infoMessage = null) }
+        viewModelScope.launch {
+            val result = photoRepository.importPhotoFromUrl(current.species, rawUrl)
+            result.fold(
+                onSuccess = { updated ->
+                    photoPickerState.update { state ->
+                        state?.copy(
+                            species = updated,
+                            isSavingPhoto = false,
+                            infoMessage = "Saved & verified photo from URL offline."
+                        )
+                    }
+                    _photoPickerSavedEvent.tryEmit(Unit)
+                },
+                onFailure = { error ->
+                    photoPickerState.update { state ->
+                        state?.copy(
+                            isSavingPhoto = false,
+                            errorMessage = error.localizedMessage ?: "Failed to download photo from URL."
                         )
                     }
                 }
@@ -967,6 +1292,7 @@ class SpeciesCatalogViewModel(
                     infoMessage = if (verified) "Photo marked verified." else "Photo marked unverified."
                 )
             }
+            _photoPickerSavedEvent.tryEmit(Unit)
         }
     }
 
@@ -983,6 +1309,7 @@ class SpeciesCatalogViewModel(
                     infoMessage = "Cleared cached photo."
                 )
             }
+            _photoPickerSavedEvent.tryEmit(Unit)
         }
     }
 
@@ -1003,6 +1330,7 @@ class SpeciesCatalogViewModel(
                         }
                     }
                     snackbarMessage.value = "Renamed to \"$trimmed\"."
+                    _photoPickerSavedEvent.tryEmit(Unit)
                 },
                 onFailure = { error ->
                     val message = error.localizedMessage ?: "Could not rename species."
@@ -1076,6 +1404,7 @@ class SpeciesCatalogViewModel(
 
     private data class FishBaseSearchState(
         val results: List<FishBaseSpecies> = emptyList(),
+        val variantResults: List<HobbyVariant> = emptyList(),
         val isSearching: Boolean = false,
         val errorMessage: String? = null
     )

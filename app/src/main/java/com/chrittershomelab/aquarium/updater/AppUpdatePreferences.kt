@@ -117,6 +117,13 @@ class AppUpdatePreferences(context: Context) {
         return false
     }
 
+    fun getLastSeenVersionCode(): Int =
+        prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, -1)
+
+    fun setLastSeenVersionCode(versionCode: Int) {
+        prefs.edit { putInt(KEY_LAST_SEEN_VERSION_CODE, versionCode) }
+    }
+
     companion object {
         const val PREFS_NAME = "aquatrack_update_prefs"
         private const val KEY_AUTO_CHECK_ENABLED = "auto_check_enabled"
@@ -125,6 +132,7 @@ class AppUpdatePreferences(context: Context) {
         private const val KEY_UPDATE_AVAILABLE = "update_available"
         private const val KEY_DISMISSED_TAG = "dismissed_tag"
         private const val KEY_LAST_NOTIFIED_TAG = "last_notified_tag"
+        private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
         private const val KEY_LATEST_TAG = "latest_tag"
         private const val KEY_LATEST_NAME = "latest_name"
         private const val KEY_LATEST_BODY = "latest_body"

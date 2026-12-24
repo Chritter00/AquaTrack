@@ -48,7 +48,8 @@ class MainViewModel(
     private val selectedTankIdFlow: MutableStateFlow<Long?>,
     private val hardnessUnitFlow: MutableStateFlow<HardnessUnit>,
     private val isExperiencedKeeperFlow: MutableStateFlow<Boolean>,
-    private val tankBannerStatesFlow: MutableStateFlow<Map<Long, TankBioloadBannerState>>
+    private val tankBannerStatesFlow: MutableStateFlow<Map<Long, TankBioloadBannerState>>,
+    private val dismissedConflictsByTankFlow: MutableStateFlow<Map<Long, Set<String>>>
 ) : ViewModel() {
 
     val tanks: StateFlow<List<TankEntity>> = repository.observeAllTanks()
@@ -60,6 +61,15 @@ class MainViewModel(
 
     val prefetchProgress: StateFlow<PhotoPrefetchProgress> = photoRepository.prefetchProgress
 
+    private val _pendingEditSpeciesId = MutableStateFlow<Long?>(null)
+    val pendingEditSpeciesId: StateFlow<Long?> = _pendingEditSpeciesId.asStateFlow()
+
+    private val _returnToHomeAfterEdit = MutableStateFlow(false)
+    val returnToHomeAfterEdit: StateFlow<Boolean> = _returnToHomeAfterEdit.asStateFlow()
+
+    private val _scrollHomeToResidentsPending = MutableStateFlow(false)
+    val scrollHomeToResidentsPending: StateFlow<Boolean> = _scrollHomeToResidentsPending.asStateFlow()
+
     private val _backupSettingsState = MutableStateFlow(
         BackupSettingsUiState(
             autoPrefetchEnabled = preferences.isAutoPrefetchPhotosEnabled(),
@@ -68,6 +78,32 @@ class MainViewModel(
         )
     )
     val backupSettingsState: StateFlow<BackupSettingsUiState> = _backupSettingsState.asStateFlow()
+
+    fun requestEditSpeciesFromHome(speciesId: Long) {
+        _pendingEditSpeciesId.value = speciesId
+        _returnToHomeAfterEdit.value = true
+    }
+
+    fun consumePendingEditSpecies() {
+        _pendingEditSpeciesId.value = null
+    }
+
+    fun completeSpeciesEditFromHome(returnHome: Boolean) {
+        _pendingEditSpeciesId.value = null
+        _returnToHomeAfterEdit.value = false
+        if (returnHome) {
+            _scrollHomeToResidentsPending.value = true
+        }
+    }
+
+    fun cancelPendingEditFlow() {
+        _pendingEditSpeciesId.value = null
+        _returnToHomeAfterEdit.value = false
+    }
+
+    fun consumeScrollHomeToResidents() {
+        _scrollHomeToResidentsPending.value = false
+    }
 
     init {
         viewModelScope.launch {
@@ -136,6 +172,7 @@ class MainViewModel(
             TankPhotoStorage.deletePhotosForTank(appContext, tank.id)
             preferences.clearTankBannerState(tank.id)
             tankBannerStatesFlow.update { it - tank.id }
+            dismissedConflictsByTankFlow.update { it - tank.id }
             if (selectedTankIdFlow.value == tank.id) {
                 selectedTankIdFlow.value = null
                 preferences.setSelectedTankId(null)
@@ -187,6 +224,15 @@ class MainViewModel(
         tankBannerStatesFlow.update { current ->
             val prev = current[tankId] ?: TankBioloadBannerState()
             current + (tankId to dismissWaterChangeBanner(prev, tier))
+        }
+    }
+
+    fun dismissConflictsForTank(tankId: Long, signatures: Set<String>) {
+        if (signatures.isEmpty()) return
+        preferences.addDismissedConflictSignatures(tankId, signatures)
+        dismissedConflictsByTankFlow.update { current ->
+            val prev = current[tankId].orEmpty()
+            current + (tankId to (prev + signatures))
         }
     }
 

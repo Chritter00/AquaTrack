@@ -108,6 +108,7 @@ fun BioloadScreen(
     onEditTankClick: (TankEntity) -> Unit,
     onSelectSizePreset: (TankSizePreset) -> Unit,
     onUpdateDimensions: (Double, Double, Double, Double, Boolean, WaterType, String?) -> Unit,
+    onTogglePlanted: (Boolean) -> Unit,
     onToggleCo2: (Boolean) -> Unit,
     onToggleWalstadMethod: (Boolean) -> Unit,
     onAddFilter: (TankFiltrationEntity) -> Unit,
@@ -216,7 +217,7 @@ fun BioloadScreen(
             item {
                 BioloadBreakdownCard(
                     breakdown = breakdown,
-                    hasCo2 = workingTank.hasCo2,
+                    hasCo2 = workingTank.isPlanted && workingTank.hasCo2,
                     isWalstadMethod = workingTank.isWalstadMethod,
                     filtrations = uiState.workingFiltrations,
                     overstockingCoverage = uiState.overstockingCoverage,
@@ -240,6 +241,7 @@ fun BioloadScreen(
                     tank = workingTank,
                     onSelectPreset = onSelectSizePreset,
                     onApplyDimensions = onUpdateDimensions,
+                    onTogglePlanted = onTogglePlanted,
                     onToggleCo2 = onToggleCo2,
                     onToggleWalstadMethod = onToggleWalstadMethod
                 )
@@ -772,6 +774,7 @@ private fun TankGeometryControlsCard(
     tank: TankEntity,
     onSelectPreset: (TankSizePreset) -> Unit,
     onApplyDimensions: (Double, Double, Double, Double, Boolean, WaterType, String?) -> Unit,
+    onTogglePlanted: (Boolean) -> Unit,
     onToggleCo2: (Boolean) -> Unit,
     onToggleWalstadMethod: (Boolean) -> Unit
 ) {
@@ -808,10 +811,10 @@ private fun TankGeometryControlsCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                TankSizePreset.entries.forEach { preset ->
+                TankSizePreset.selectablePresets.forEach { preset ->
                     val chipLabel = preset.shortLabel
                     FilterChip(
-                        selected = activePreset == preset,
+                        selected = if (preset.isCustom) activePreset.isCustom else activePreset == preset,
                         onClick = { onSelectPreset(preset) },
                         label = { Text(chipLabel) }
                     )
@@ -921,67 +924,110 @@ private fun TankGeometryControlsCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Pressurized CO₂", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Boosts plant nutrient uptake multiplier (1.3×)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                WaterType.selectableOptions.forEach { option ->
+                    FilterChip(
+                        selected = tank.waterType == option,
+                        onClick = {
+                            onApplyDimensions(
+                                tank.lengthIn,
+                                tank.widthIn,
+                                tank.heightIn,
+                                tank.gallons,
+                                if (option == WaterType.FRESHWATER && tank.isPlanted) tank.hasCo2 else false,
+                                option,
+                                tank.sizePreset
+                            )
+                        },
+                        label = { Text(option.displayName) }
                     )
                 }
-                Switch(checked = tank.hasCo2, onCheckedChange = onToggleCo2)
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            if (tank.waterType == WaterType.FRESHWATER) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Planted Tank", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Enable live plant settings like CO₂ and Walstad Method",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = tank.isPlanted, onCheckedChange = onTogglePlanted)
+                }
+
+                if (tank.isPlanted) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Walstad Method (Dirted / Natural Planted Tank)",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        IconButton(
-                            onClick = { showWalstadInfoDialog = true },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = "About Walstad Method",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Pressurized CO₂", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Boosts plant nutrient uptake multiplier (1.3×)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Switch(checked = tank.hasCo2, onCheckedChange = onToggleCo2)
                     }
-                    Text(
-                        "Suppresses <3x turnover warning and raises plant offset cap",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = tank.isWalstadMethod,
-                    onCheckedChange = { wantEnabled ->
-                        if (wantEnabled && !tank.isWalstadMethod) {
-                            showWalstadConfirmDialog = true
-                        } else if (!wantEnabled) {
-                            onToggleWalstadMethod(false)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Walstad Method (Dirted / Natural Planted Tank)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                IconButton(
+                                    onClick = { showWalstadInfoDialog = true },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = "About Walstad Method",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                "Suppresses <3x turnover warning and raises plant offset cap",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = tank.isWalstadMethod,
+                            onCheckedChange = { wantEnabled ->
+                                if (wantEnabled && !tank.isWalstadMethod) {
+                                    showWalstadConfirmDialog = true
+                                } else if (!wantEnabled) {
+                                    onToggleWalstadMethod(false)
+                                }
+                            }
+                        )
                     }
-                )
+                }
             }
 
             if (showWalstadConfirmDialog) {
@@ -1001,29 +1047,6 @@ private fun TankGeometryControlsCard(
                     onConfirm = { showWalstadInfoDialog = false },
                     onDismiss = { showWalstadInfoDialog = false }
                 )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                WaterType.entries.forEach { option ->
-                    FilterChip(
-                        selected = tank.waterType == option,
-                        onClick = {
-                            onApplyDimensions(
-                                tank.lengthIn,
-                                tank.widthIn,
-                                tank.heightIn,
-                                tank.gallons,
-                                tank.hasCo2,
-                                option,
-                                tank.sizePreset
-                            )
-                        },
-                        label = { Text(option.displayName) }
-                    )
-                }
             }
         }
     }

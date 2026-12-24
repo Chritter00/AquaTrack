@@ -299,16 +299,28 @@ fun TankSelectorBar(
                         }
                         if (selectedTank != null) {
                             val preset = TankSizePreset.fromKey(selectedTank.sizePreset)
-                            val presetLabel = preset?.let { " • ${it.shortLabel}" }.orEmpty()
-                            val waterTypeLabel = if (showWaterTypeInSubtitle) " • ${selectedTank.waterType.displayName}" else ""
-                            val co2Label = if (!showTankBanner && selectedTank.hasCo2) " • CO₂" else ""
-                            val dims = if (showWaterTypeInSubtitle) {
-                                "${selectedTank.lengthIn.toInt()}\"×${selectedTank.widthIn.toInt()}\"×${selectedTank.heightIn.toInt()}\""
+                            val effectivePreset = preset ?: TankSizePreset.inferFromDimensions(
+                                selectedTank.lengthIn,
+                                selectedTank.widthIn,
+                                selectedTank.heightIn,
+                                selectedTank.gallons
+                            )
+                            val subtitleText = if (showWaterTypeInSubtitle) {
+                                val volumeText = "${BioloadCalculator.formatVolumeGal(selectedTank.gallons)} Gal"
+                                if (effectivePreset.isCustom) {
+                                    val dims = "${selectedTank.lengthIn.toInt()}\"×${selectedTank.widthIn.toInt()}\"×${selectedTank.heightIn.toInt()}\""
+                                    "$volumeText ($dims) • ${selectedTank.waterType.displayName}"
+                                } else {
+                                    "$volumeText • ${selectedTank.waterType.displayName}"
+                                }
                             } else {
-                                "${selectedTank.lengthIn.toInt()}×${selectedTank.widthIn.toInt()}×${selectedTank.heightIn.toInt()}\""
+                                val presetLabel = preset?.let { " • ${it.shortLabel}" }.orEmpty()
+                                val co2Label = if (!showTankBanner && selectedTank.isPlanted && selectedTank.hasCo2) " • CO₂" else ""
+                                val dims = "${selectedTank.lengthIn.toInt()}×${selectedTank.widthIn.toInt()}×${selectedTank.heightIn.toInt()}\""
+                                "${selectedTank.gallons.toInt()} gal ($dims)$presetLabel$co2Label"
                             }
                             Text(
-                                text = "${selectedTank.gallons.toInt()} gal ($dims)$presetLabel$waterTypeLabel$co2Label",
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = if (showWaterTypeInSubtitle) 2 else 1,
@@ -415,9 +427,14 @@ fun TankSelectorBar(
             }
 
             // Concise metadata strip beneath photo (or beneath header if no photo is set)
-            val co2Status = if (selectedTank.hasCo2) "On" else "Off"
-            val lightStatus = TankPhotoTransformMath.formatLightHours(selectedTank.lightHoursPerDay)
             val tempStatus = TankPhotoTransformMath.formatTempLabel(latestTempF)
+            val metadataText = if (selectedTank.isPlanted) {
+                val co2Status = if (selectedTank.hasCo2) "Injected" else "Not Injected"
+                val lightStatus = TankPhotoTransformMath.formatLightHours(selectedTank.lightHoursPerDay)
+                "CO₂: $co2Status  •  Light: $lightStatus  •  Temp: $tempStatus"
+            } else {
+                "Temp: $tempStatus"
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -426,7 +443,7 @@ fun TankSelectorBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "CO₂: $co2Status  •  Light: $lightStatus  •  Temp: $tempStatus",
+                    text = metadataText,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -444,7 +461,8 @@ fun BioloadSegmentedBar(
     visualState: BioloadVisualState,
     modifier: Modifier = Modifier,
     hasCo2: Boolean = false,
-    height: Dp = 12.dp
+    height: Dp = 12.dp,
+    showLegend: Boolean = true
 ) {
     val palette = bioloadVisualStatePalette(visualState)
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -629,43 +647,45 @@ fun BioloadSegmentedBar(
             }
         }
 
-        // Consistent Net • Plant • Filter • Combined legend below the bar
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            BioloadLegendSwatch(color = palette.accent, label = "Net $netLabel%")
-            Text(
-                text = "•",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-            )
-            BioloadLegendSwatch(
-                color = plantColor,
-                label = "Plant -$plantLabel%${if (hasCo2) " CO₂" else ""}"
-            )
-            Text(
-                text = "•",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-            )
-            BioloadLegendSwatch(
-                color = filterColor,
-                label = "Filter -$filterLabel%"
-            )
-            if (combinedOffset > 0.0) {
+        if (showLegend) {
+            // Consistent Net • Plant • Filter • Combined legend below the bar
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                BioloadLegendSwatch(color = palette.accent, label = "Net $netLabel%")
                 Text(
                     text = "•",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                 )
-                Text(
-                    text = "Combined -$combinedLabel%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                BioloadLegendSwatch(
+                    color = plantColor,
+                    label = "Plant -$plantLabel%${if (hasCo2) " CO₂" else ""}"
                 )
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                )
+                BioloadLegendSwatch(
+                    color = filterColor,
+                    label = "Filter -$filterLabel%"
+                )
+                if (combinedOffset > 0.0) {
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    )
+                    Text(
+                        text = "Combined -$combinedLabel%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
