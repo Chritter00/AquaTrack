@@ -47,6 +47,12 @@ object WaterChemistryLabels {
     fun formatPpmBand(label: String, min: Double?, max: Double?, decimals: Int): String? {
         if (min == null || max == null) return null
         val fmt = "%.${decimals}f"
-        return "$label ${fmt.format(Locale.US, min)}–${fmt.format(Locale.US, max)} $PPM_UNIT"
+        val minText = fmt.format(Locale.US, min)
+        val maxText = fmt.format(Locale.US, max)
+        return if (minText == maxText) {
+            "$label $minText $PPM_UNIT"
+        } else {
+            "$label $minText–$maxText $PPM_UNIT"
+        }
     }
 }

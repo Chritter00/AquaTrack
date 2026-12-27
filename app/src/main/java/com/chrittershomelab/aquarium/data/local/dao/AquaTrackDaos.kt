@@ -407,6 +407,9 @@ data class ReminderCompletionResult(
 
 @Dao
 interface SpeciesCareCacheDao {
+    @Query("SELECT * FROM species_care_cache ORDER BY slug ASC")
+    suspend fun getAll(): List<SpeciesCareCacheEntity>
+
     @Query("SELECT * FROM species_care_cache WHERE slug = :slug LIMIT 1")
     suspend fun getBySlug(slug: String): SpeciesCareCacheEntity?
 

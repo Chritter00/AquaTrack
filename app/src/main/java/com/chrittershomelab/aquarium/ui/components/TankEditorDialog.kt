@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -301,13 +300,7 @@ fun TankEditorDialog(
     }
 
     fun syncGallonsIfNeeded(lStr: String, wStr: String, hStr: String, preset: TankSizePreset) {
-        if (preset.isVolumeOverride) return
-        val l = lStr.toDoubleOrNull() ?: return
-        val w = wStr.toDoubleOrNull() ?: return
-        val h = hStr.toDoubleOrNull() ?: return
-        if (l > 0.0 && w > 0.0 && h > 0.0) {
-            gallonsText = TankSizePreset.calculateGallons(l, w, h).toString()
-        }
+        computeSyncedGallonsText(lStr, wStr, hStr, preset)?.let { gallonsText = it }
     }
 
     AlertDialog(
@@ -365,436 +358,150 @@ fun TankEditorDialog(
                             .padding(end = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                // Tank Photo section
-                Text("Tank Photo", style = MaterialTheme.typography.labelLarge)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(TankPhotoTransformMath.CROP_ASPECT_RATIO)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(12.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when {
-                        isImportingPhoto -> {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                        }
-                        currentDisplayFile != null -> {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(currentDisplayFile)
-                                    .memoryCacheKey("${currentDisplayFile.absolutePath}_${photoDraft.photoUpdatedAt}")
-                                    .diskCacheKey("${currentDisplayFile.absolutePath}_${photoDraft.photoUpdatedAt}")
-                                    .crossfade(true)
-                                    .build(),
-                                contentDescription = "Tank banner photo preview",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        else -> {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddPhotoAlternate,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Text(
-                                    text = "No tank photo set",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                TankFormFields(
+                    currentDisplayFile = currentDisplayFile,
+                    currentSourceFile = currentSourceFile,
+                    photoUpdatedAt = photoDraft.photoUpdatedAt,
+                    isImportingPhoto = isImportingPhoto,
+                    onPickPhotoClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onAdjustPhotoClick = { showPhotoAdjustDialog = true },
+                    onRemovePhotoClick = {
+                        val prev = photoDraft
+                        if (prev.pendingSourceKey != null || prev.pendingDisplayKey != null) {
+                            scope.launch {
+                                TankPhotoStorage.discardPendingEdit(context, prev)
                             }
                         }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !isImportingPhoto,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = if (currentDisplayFile != null) "Change" else "Pick Photo",
-                            maxLines = 1
+                        photoDraft = TankPhotoEditDraft(
+                            photoFileName = null,
+                            removed = true
                         )
-                    }
-                    if (currentSourceFile != null) {
-                        OutlinedButton(
-                            onClick = { showPhotoAdjustDialog = true },
-                            enabled = !isImportingPhoto
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CropRotate,
-                                contentDescription = "Adjust and straighten photo",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Adjust", maxLines = 1)
-                        }
-                    }
-                    if (currentDisplayFile != null || currentSourceFile != null) {
-                        IconButton(
-                            onClick = {
-                                val prev = photoDraft
-                                if (prev.pendingSourceKey != null || prev.pendingDisplayKey != null) {
-                                    scope.launch {
-                                        TankPhotoStorage.discardPendingEdit(context, prev)
-                                    }
-                                }
-                                photoDraft = TankPhotoEditDraft(
-                                    photoFileName = null,
-                                    removed = true
-                                )
-                            },
-                            enabled = !isImportingPhoto
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Remove tank photo",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
+                    },
+                    name = name,
+                    nameError = nameError,
+                    onNameChange = {
                         name = it
                         if (nameError != null && it.isNotBlank()) {
                             nameError = null
                             clearBannerIfValid()
                         }
                     },
-                    label = { Text("Tank Name *") },
-                    placeholder = { Text("e.g. Study 20G Long") },
-                    isError = nameError != null,
-                    supportingText = {
-                        if (nameError != null) {
-                            Text(nameError!!)
+                    selectedPreset = selectedPreset,
+                    lengthText = lengthText,
+                    widthText = widthText,
+                    heightText = heightText,
+                    gallonsText = gallonsText,
+                    showDimensionsEditor = showDimensionsEditor,
+                    lengthError = lengthError,
+                    widthError = widthError,
+                    heightError = heightError,
+                    gallonsError = gallonsError,
+                    onSelectPreset = { preset ->
+                        if (!preset.isCustom &&
+                            preset.lengthIn != null &&
+                            preset.widthIn != null &&
+                            preset.heightIn != null &&
+                            preset.gallons != null
+                        ) {
+                            selectedPreset = preset
+                            lengthText = preset.lengthIn.toString()
+                            widthText = preset.widthIn.toString()
+                            heightText = preset.heightIn.toString()
+                            gallonsText = preset.gallons.toString()
+                            lengthError = false
+                            widthError = false
+                            heightError = false
+                            gallonsError = false
+                            showDimensionsEditor = false
+                            clearBannerIfValid()
                         } else {
-                            Text(
-                                "Required",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (!selectedPreset.isCustom) {
+                                selectedPreset = TankSizePreset.CUSTOM
+                            }
+                            showDimensionsEditor = true
                         }
                     },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(nameFocusRequester)
-                        .onGloballyPositioned { coords ->
-                            nameFieldTopY = coords.positionInParent().y.toInt()
+                    onToggleDimensionsEditor = { showDimensionsEditor = !showDimensionsEditor },
+                    onLengthChange = {
+                        lengthText = it
+                        lengthError = false
+                        val nextPreset = if (selectedPreset.isVolumeOverride) {
+                            TankSizePreset.RIMLESS_OVERRIDE
+                        } else {
+                            TankSizePreset.CUSTOM
                         }
+                        selectedPreset = nextPreset
+                        syncGallonsIfNeeded(it, widthText, heightText, nextPreset)
+                        if ((gallonsText.toDoubleOrNull() ?: 0.0) > 0.0) {
+                            gallonsError = false
+                        }
+                        clearBannerIfValid()
+                    },
+                    onWidthChange = {
+                        widthText = it
+                        widthError = false
+                        val nextPreset = if (selectedPreset.isVolumeOverride) {
+                            TankSizePreset.RIMLESS_OVERRIDE
+                        } else {
+                            TankSizePreset.CUSTOM
+                        }
+                        selectedPreset = nextPreset
+                        syncGallonsIfNeeded(lengthText, it, heightText, nextPreset)
+                        if ((gallonsText.toDoubleOrNull() ?: 0.0) > 0.0) {
+                            gallonsError = false
+                        }
+                        clearBannerIfValid()
+                    },
+                    onHeightChange = {
+                        heightText = it
+                        heightError = false
+                        val nextPreset = if (selectedPreset.isVolumeOverride) {
+                            TankSizePreset.RIMLESS_OVERRIDE
+                        } else {
+                            TankSizePreset.CUSTOM
+                        }
+                        selectedPreset = nextPreset
+                        syncGallonsIfNeeded(lengthText, widthText, it, nextPreset)
+                        if ((gallonsText.toDoubleOrNull() ?: 0.0) > 0.0) {
+                            gallonsError = false
+                        }
+                        clearBannerIfValid()
+                    },
+                    onGallonsChange = {
+                        gallonsText = it
+                        gallonsError = false
+                        selectedPreset = TankSizePreset.RIMLESS_OVERRIDE
+                        clearBannerIfValid()
+                    },
+                    onCalcVolClick = {
+                        val l = lengthText.toDoubleOrNull() ?: 0.0
+                        val w = widthText.toDoubleOrNull() ?: 0.0
+                        val h = heightText.toDoubleOrNull() ?: 0.0
+                        if (l > 0 && w > 0 && h > 0) {
+                            gallonsText = TankSizePreset.calculateGallons(l, w, h).toString()
+                            selectedPreset = TankSizePreset.CUSTOM
+                            gallonsError = false
+                            clearBannerIfValid()
+                        }
+                    },
+                    waterType = waterType,
+                    onWaterTypeChange = { option ->
+                        waterType = option
+                        if (option != WaterType.FRESHWATER) {
+                            isPlanted = false
+                            isWalstadMethod = false
+                            hasCo2 = false
+                            lightHoursText = ""
+                        }
+                    },
+                    nameFocusRequester = nameFocusRequester,
+                    onNameFieldTopY = { nameFieldTopY = it },
+                    onDimensionsSectionTopY = { dimensionsSectionTopY = it }
                 )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            dimensionsSectionTopY = coords.positionInParent().y.toInt()
-                        },
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Tank Size Preset", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        TankSizePreset.selectablePresets.forEach { preset ->
-                            val labelText = preset.shortLabel
-                            val isSelected = if (preset.isCustom) {
-                                selectedPreset.isCustom
-                            } else {
-                                selectedPreset == preset
-                            }
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    if (!preset.isCustom &&
-                                        preset.lengthIn != null &&
-                                        preset.widthIn != null &&
-                                        preset.heightIn != null &&
-                                        preset.gallons != null
-                                    ) {
-                                        selectedPreset = preset
-                                        lengthText = preset.lengthIn.toString()
-                                        widthText = preset.widthIn.toString()
-                                        heightText = preset.heightIn.toString()
-                                        gallonsText = preset.gallons.toString()
-                                        lengthError = false
-                                        widthError = false
-                                        heightError = false
-                                        gallonsError = false
-                                        showDimensionsEditor = false
-                                        clearBannerIfValid()
-                                    } else {
-                                        if (!selectedPreset.isCustom) {
-                                            selectedPreset = TankSizePreset.CUSTOM
-                                        }
-                                        showDimensionsEditor = true
-                                    }
-                                },
-                                label = { Text(labelText) }
-                            )
-                        }
-                    }
-
-                    val liveL = lengthText.toDoubleOrNull() ?: 0.0
-                    val liveW = widthText.toDoubleOrNull() ?: 0.0
-                    val liveH = heightText.toDoubleOrNull() ?: 0.0
-                    val liveG = gallonsText.toDoubleOrNull() ?: 0.0
-                    val liveFootprint = TankSizePreset.calculateFootprintAreaSqIn(liveL, liveW)
-                    val liveGeomGallons = TankSizePreset.calculateGallons(liveL, liveW, liveH)
-                    val hasDimensionError = lengthError || widthError || heightError || gallonsError
-
-                    if (!selectedPreset.isCustom) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (hasDimensionError) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                }
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val lFmt = String.format(Locale.US, "%.1f", liveL)
-                                val wFmt = String.format(Locale.US, "%.1f", liveW)
-                                val hFmt = String.format(Locale.US, "%.1f", liveH)
-                                val gFmt = String.format(Locale.US, "%.1f", liveG)
-                                val geoFmt = String.format(Locale.US, "%.1f", liveGeomGallons)
-                                Text(
-                                    text = "$lFmt\" × $wFmt\" × $hFmt\" · $gFmt gal ($geoFmt geo)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (hasDimensionError) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = { showDimensionsEditor = !showDimensionsEditor },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (showDimensionsEditor) {
-                                            Icons.Rounded.ExpandLess
-                                        } else {
-                                            Icons.Rounded.Edit
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = if (showDimensionsEditor) "Hide" else "Edit",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = showDimensionsEditor || selectedPreset.isCustom,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = lengthText,
-                                    onValueChange = {
-                                        lengthText = it
-                                        lengthError = false
-                                        val nextPreset = if (selectedPreset.isVolumeOverride) {
-                                            TankSizePreset.RIMLESS_OVERRIDE
-                                        } else {
-                                            TankSizePreset.CUSTOM
-                                        }
-                                        selectedPreset = nextPreset
-                                        syncGallonsIfNeeded(it, widthText, heightText, nextPreset)
-                                        if ((gallonsText.toDoubleOrNull() ?: 0.0) > 0.0) {
-                                            gallonsError = false
-                                        }
-                                        clearBannerIfValid()
-                                    },
-                                    label = { Text("L (in)") },
-                                    isError = lengthError,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = widthText,
-                                    onValueChange = {
-                                        widthText = it
-                                        widthError = false
-                                        val nextPreset = if (selectedPreset.isVolumeOverride) {
-                                            TankSizePreset.RIMLESS_OVERRIDE
-                                        } else {
-                                            TankSizePreset.CUSTOM
-                                        }
-                                        selectedPreset = nextPreset
-                                        syncGallonsIfNeeded(lengthText, it, heightText, nextPreset)
-                                        if ((gallonsText.toDoubleOrNull() ?: 0.0) > 0.0) {
-                                            gallonsError = false
-                                        }
-                                        clearBannerIfValid()
-                                    },
-                                    label = { Text("W (in)") },
-                                    isError = widthError,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = heightText,
-                                    onValueChange = {
-                                        heightText = it
-                                        heightError = false
-                                        val nextPreset = if (selectedPreset.isVolumeOverride) {
-                                            TankSizePreset.RIMLESS_OVERRIDE
-                                        } else {
-                                            TankSizePreset.CUSTOM
-                                        }
-                                        selectedPreset = nextPreset
-                                        syncGallonsIfNeeded(lengthText, widthText, it, nextPreset)
-                                        if ((gallonsText.toDoubleOrNull() ?: 0.0) > 0.0) {
-                                            gallonsError = false
-                                        }
-                                        clearBannerIfValid()
-                                    },
-                                    label = { Text("H (in)") },
-                                    isError = heightError,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = gallonsText,
-                                    onValueChange = {
-                                        gallonsText = it
-                                        gallonsError = false
-                                        selectedPreset = TankSizePreset.RIMLESS_OVERRIDE
-                                        clearBannerIfValid()
-                                    },
-                                    label = {
-                                        Text(
-                                            if (selectedPreset.isVolumeOverride) {
-                                                "Override Gallons"
-                                            } else {
-                                                "Gallons / Override"
-                                            }
-                                        )
-                                    },
-                                    isError = gallonsError,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        val l = lengthText.toDoubleOrNull() ?: 0.0
-                                        val w = widthText.toDoubleOrNull() ?: 0.0
-                                        val h = heightText.toDoubleOrNull() ?: 0.0
-                                        if (l > 0 && w > 0 && h > 0) {
-                                            gallonsText = TankSizePreset.calculateGallons(l, w, h).toString()
-                                            selectedPreset = TankSizePreset.CUSTOM
-                                            gallonsError = false
-                                            clearBannerIfValid()
-                                        }
-                                    }
-                                ) {
-                                    Text("Calc Vol")
-                                }
-                            }
-
-                            if (hasDimensionError) {
-                                Text(
-                                    text = "Enter positive values for L, W, H, and gallons.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-
-                            Text(
-                                text = "Footprint: ${liveFootprint.toInt()} sq in • Geometric: $liveGeomGallons gal",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-
-                Text("Water Type", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    WaterType.selectableOptions.forEach { option ->
-                        FilterChip(
-                            selected = waterType == option,
-                            onClick = {
-                                waterType = option
-                                if (option != WaterType.FRESHWATER) {
-                                    isPlanted = false
-                                    isWalstadMethod = false
-                                    hasCo2 = false
-                                    lightHoursText = ""
-                                }
-                            },
-                            label = { Text(option.displayName) }
-                        )
-                    }
-                }
 
                 AnimatedVisibility(
                     visible = waterType == WaterType.FRESHWATER,

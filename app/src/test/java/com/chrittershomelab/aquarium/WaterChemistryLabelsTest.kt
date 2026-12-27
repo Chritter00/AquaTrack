@@ -55,6 +55,14 @@ class WaterChemistryLabelsTest {
             "Potassium (K) 15–20 ppm",
             WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.POTASSIUM, 15.0, 20.0, 0)
         )
+        assertEquals(
+            "Potassium (K) 15 ppm",
+            WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.POTASSIUM, 15.0, 15.0, 0)
+        )
+        assertEquals(
+            "Phosphate (PO₄) 1.0 ppm",
+            WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.PHOSPHATE, 1.0, 1.0, 1)
+        )
         assertNull(WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.NITRATE, null, 25.0, 0))
         assertNull(WaterChemistryLabels.formatPpmBand(WaterChemistryLabels.NITRATE, 15.0, null, 0))
     }

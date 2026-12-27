@@ -11,6 +11,38 @@ import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+enum class VolumeUnit(val displayLabel: String, val shortLabel: String) {
+    GALLONS(displayLabel = "Gallons (gal)", shortLabel = "gal"),
+    LITERS(displayLabel = "Liters (L)", shortLabel = "L");
+
+    fun toGallons(displayValue: Double): Double = when (this) {
+        GALLONS -> displayValue
+        LITERS -> displayValue / LITERS_PER_GALLON
+    }
+
+    fun fromGallons(gallons: Double): Double = when (this) {
+        GALLONS -> gallons
+        LITERS -> gallons * LITERS_PER_GALLON
+    }
+
+    companion object {
+        const val LITERS_PER_GALLON = 3.785411784
+
+        fun fromKey(raw: String?): VolumeUnit =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: GALLONS
+    }
+}
+
+enum class TemperatureUnit(val displayLabel: String, val shortLabel: String) {
+    FAHRENHEIT(displayLabel = "Fahrenheit (°F)", shortLabel = "°F"),
+    CELSIUS(displayLabel = "Celsius (°C)", shortLabel = "°C");
+
+    companion object {
+        fun fromKey(raw: String?): TemperatureUnit =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FAHRENHEIT
+    }
+}
+
 enum class HardnessUnit(
     val displayLabel: String,
     val ghLabel: String,

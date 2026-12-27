@@ -27,12 +27,12 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AppUpdateManager(
     context: Context,
     baseOkHttpClient: OkHttpClient,
-    val preferences: AppUpdatePreferences,
-    private val scheduler: AppUpdateScheduler
+    val preferences: AppUpdatePreferences
 ) {
     private val appContext: Context = context.applicationContext
     private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -58,6 +58,8 @@ class AppUpdateManager(
 
     private val _whatsNewDialog = MutableStateFlow<WhatsNewDialogState?>(null)
     val whatsNewDialog: StateFlow<WhatsNewDialogState?> = _whatsNewDialog.asStateFlow()
+
+    private val isCheckInFlight = AtomicBoolean(false)
 
     @Volatile
     private var isCheckingWhatsNew = false
@@ -92,11 +94,6 @@ class AppUpdateManager(
     fun setAutoCheckEnabled(enabled: Boolean) {
         preferences.setAutoCheckEnabled(enabled)
         _uiState.update { it.copy(autoCheckEnabled = enabled) }
-        if (enabled) {
-            scheduler.schedulePeriodicCheck()
-        } else {
-            scheduler.cancelPeriodicCheck()
-        }
     }
 
     fun setIncludePrereleases(enabled: Boolean) {
@@ -126,16 +123,18 @@ class AppUpdateManager(
     }
 
     suspend fun checkForUpdates(userInitiated: Boolean): Result<GitHubReleaseInfo?> {
-        if (_uiState.value.isChecking) {
+        if (!isCheckInFlight.compareAndSet(false, true)) {
             return Result.success(_uiState.value.latestRelease)
         }
 
-        _uiState.update {
-            it.copy(
-                isChecking = true,
-                statusMessage = if (userInitiated) null else it.statusMessage,
-                errorMessage = if (userInitiated) null else it.errorMessage
-            )
+        if (userInitiated) {
+            _uiState.update {
+                it.copy(
+                    isChecking = true,
+                    statusMessage = null,
+                    errorMessage = null
+                )
+            }
         }
 
         return withContext(Dispatchers.IO) {
@@ -181,30 +180,36 @@ class AppUpdateManager(
 
                 _uiState.update {
                     it.copy(
-                        isChecking = false,
+                        isChecking = if (userInitiated) false else it.isChecking,
                         lastCheckedMillis = now,
                         latestRelease = release,
                         isUpdateAvailable = updateAvailable,
                         dismissedTag = dismissedTag,
-                        statusMessage = if (userInitiated || updateAvailable) message else it.statusMessage,
-                        errorMessage = assetError
+                        statusMessage = if (userInitiated) message else it.statusMessage,
+                        errorMessage = if (userInitiated) assetError else it.errorMessage
                     )
                 }
 
                 Result.success(if (updateAvailable) release else null)
             } catch (ce: CancellationException) {
-                _uiState.update { it.copy(isChecking = false) }
+                if (userInitiated) {
+                    _uiState.update { it.copy(isChecking = false) }
+                }
                 throw ce
             } catch (e: Exception) {
-                val err = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Failed to check for updates. Check your internet connection."
-                _uiState.update {
-                    it.copy(
-                        isChecking = false,
-                        errorMessage = if (userInitiated) err else it.errorMessage
-                    )
+                if (userInitiated) {
+                    val err = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: "Failed to check for updates. Check your internet connection."
+                    _uiState.update {
+                        it.copy(
+                            isChecking = false,
+                            errorMessage = err
+                        )
+                    }
                 }
                 Result.failure(e)
+            } finally {
+                isCheckInFlight.set(false)
             }
         }
     }
@@ -316,6 +321,36 @@ class AppUpdateManager(
     fun dismissWhatsNew() {
         preferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
         _whatsNewDialog.value = null
+    }
+
+    /**
+     * Opens the changelog dialog on demand from Settings.
+     * Fetches the release notes matching [BuildConfig.VERSION_NAME] from GitHub Releases,
+     * falling back to a cached release body or default message if offline or unavailable.
+     */
+    fun openChangelog() {
+        if (isCheckingWhatsNew || _whatsNewDialog.value != null) return
+        managerScope.launch {
+            isCheckingWhatsNew = true
+            try {
+                val fetchedBody = runCatching {
+                    val listBody = executeGitHubGet(AppUpdateParser.RELEASES_LIST_API_URL)
+                    AppUpdateParser.parseReleaseForVersionJson(listBody, BuildConfig.VERSION_NAME)
+                        .getOrThrow()
+                        ?.body
+                }.getOrNull()
+
+                val cachedRelease = preferences.getLatestRelease()
+                val rawBody = fetchedBody ?: cachedRelease?.body
+                val blocks = ChangelogSanitizer.sanitizeToBlocks(rawBody)
+                _whatsNewDialog.value = WhatsNewDialogState(
+                    versionName = BuildConfig.VERSION_NAME,
+                    blocks = blocks
+                )
+            } finally {
+                isCheckingWhatsNew = false
+            }
+        }
     }
 
     fun startDownloadAndInstall(release: GitHubReleaseInfo? = _uiState.value.latestRelease) {

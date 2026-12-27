@@ -140,6 +140,8 @@ import com.chrittershomelab.aquarium.ui.components.SpeciesCareProfileSection
 import com.chrittershomelab.aquarium.ui.components.SpeciesCompatibilityBadge
 import com.chrittershomelab.aquarium.ui.components.SpeciesThumbnail
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
+import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
+import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.ExternalImportDialogState
 import com.chrittershomelab.aquarium.ui.viewmodel.FishBaseEntryDraft
@@ -274,20 +276,29 @@ fun SpeciesCatalogScreen(
                 )
             }
 
-            LazyColumn(
-                state = listState,
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .imePadding(),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = if (isSelectionMode) 12.dp else contentPadding.calculateTopPadding() + 12.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 20.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .imePadding()
+                    .aquaVerticalScrollbar(
+                        listState = listState,
+                        topInset = if (isSelectionMode) 8.dp else contentPadding.calculateTopPadding() + 8.dp,
+                        bottomInset = contentPadding.calculateBottomPadding() + 8.dp,
+                        useIndexBasedProgress = true
+                    )
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = if (isSelectionMode) 12.dp else contentPadding.calculateTopPadding() + 12.dp,
+                        bottom = contentPadding.calculateBottomPadding() + 20.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -718,7 +729,13 @@ fun SpeciesCatalogScreen(
                 }
             }
             }
+            }
         }
+
+        AquaScrollDownIndicator(
+            listState = listState,
+            bottomPadding = contentPadding.calculateBottomPadding()
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,

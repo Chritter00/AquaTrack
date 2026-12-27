@@ -52,6 +52,11 @@ import com.chrittershomelab.aquarium.domain.model.FilterCatalogItem
 import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
 import com.chrittershomelab.aquarium.domain.model.FilterType
 
+enum class FilterPickerTab {
+    CATALOG,
+    CUSTOM
+}
+
 private val PICKER_FILTER_TYPES = listOf(
     FilterType.CANISTER,
     FilterType.HOB,
@@ -65,15 +70,24 @@ private val PICKER_FILTER_TYPES = listOf(
 fun FilterPickerDialog(
     catalog: List<FilterCatalogItem>,
     initialFilter: TankFiltrationEntity? = null,
+    initialTypeFilter: FilterType? = null,
+    lockedFilterType: FilterType? = null,
+    initialTab: FilterPickerTab = if (initialFilter?.catalogId == FilterCatalogItem.CUSTOM_ID) {
+        FilterPickerTab.CUSTOM
+    } else {
+        FilterPickerTab.CATALOG
+    },
+    showTabsAndTypeChips: Boolean = lockedFilterType == null,
     tankId: Long = 0L,
     onDismiss: () -> Unit,
     onSelect: (TankFiltrationEntity) -> Unit
 ) {
-    var showCustomForm by remember(initialFilter) {
-        mutableStateOf(initialFilter?.catalogId == FilterCatalogItem.CUSTOM_ID)
+    var showCustomForm by remember(initialFilter, initialTab, lockedFilterType) {
+        mutableStateOf(lockedFilterType == null && initialTab == FilterPickerTab.CUSTOM)
     }
     var searchQuery by remember { mutableStateOf("") }
-    var selectedTypeFilter by remember { mutableStateOf<FilterType?>(null) }
+    var selectedTypeFilter by remember(initialTypeFilter) { mutableStateOf(initialTypeFilter) }
+    val activeTypeFilter = lockedFilterType ?: selectedTypeFilter
 
     // Custom filter fields
     var customName by remember(initialFilter) {
@@ -127,15 +141,22 @@ fun FilterPickerDialog(
     }
     var customError by remember { mutableStateOf<String?>(null) }
 
-    val filteredItems = remember(catalog, searchQuery, selectedTypeFilter) {
-        FilterCatalogRepository.filterItems(catalog, searchQuery, selectedTypeFilter)
+    val filteredItems = remember(catalog, searchQuery, activeTypeFilter) {
+        FilterCatalogRepository.filterItems(catalog, searchQuery, activeTypeFilter)
+    }
+
+    val dialogTitle = when {
+        lockedFilterType != null -> "Select ${lockedFilterType.shortLabel} Filter"
+        !showTabsAndTypeChips && showCustomForm -> if (initialFilter != null) "Edit Custom Filter" else "Custom Filter"
+        initialFilter != null -> "Change Filter Model"
+        else -> "Select Filter"
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (initialFilter != null) "Change Filter Model" else "Select Filter",
+                dialogTitle,
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -144,29 +165,31 @@ fun FilterPickerDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = !showCustomForm,
-                        onClick = { showCustomForm = false },
-                        label = { Text("Catalog (${catalog.size})") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = showCustomForm,
-                        onClick = { showCustomForm = true },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text("Custom Filter") },
-                        modifier = Modifier.weight(1f)
-                    )
+                if (showTabsAndTypeChips) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = !showCustomForm,
+                            onClick = { showCustomForm = false },
+                            label = { Text("Catalog (${catalog.size})") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = showCustomForm,
+                            onClick = { showCustomForm = true },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("Custom Filter") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
 
                 if (!showCustomForm) {
@@ -186,23 +209,25 @@ fun FilterPickerDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = selectedTypeFilter == null,
-                            onClick = { selectedTypeFilter = null },
-                            label = { Text("All") }
-                        )
-                        PICKER_FILTER_TYPES.forEach { type ->
+                    if (showTabsAndTypeChips && lockedFilterType == null) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             FilterChip(
-                                selected = selectedTypeFilter == type,
-                                onClick = {
-                                    selectedTypeFilter = if (selectedTypeFilter == type) null else type
-                                },
-                                label = { Text(type.shortLabel) }
+                                selected = selectedTypeFilter == null,
+                                onClick = { selectedTypeFilter = null },
+                                label = { Text("All") }
                             )
+                            PICKER_FILTER_TYPES.forEach { type ->
+                                FilterChip(
+                                    selected = selectedTypeFilter == type,
+                                    onClick = {
+                                        selectedTypeFilter = if (selectedTypeFilter == type) null else type
+                                    },
+                                    label = { Text(type.shortLabel) }
+                                )
+                            }
                         }
                     }
 
@@ -226,10 +251,12 @@ fun FilterPickerDialog(
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    TextButton(onClick = { showCustomForm = true }) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Enter Custom Filter Specs")
+                                    if (showTabsAndTypeChips) {
+                                        TextButton(onClick = { showCustomForm = true }) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Enter Custom Filter Specs")
+                                        }
                                     }
                                 }
                             }
@@ -516,6 +543,95 @@ fun FilterPickerDialog(
             }
         }
     )
+}
+
+@Composable
+fun FilterSummaryCard(
+    filter: TankFiltrationEntity,
+    catalogItem: FilterCatalogItem? = null,
+    onChangeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = filter.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = filter.filterType.shortLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            val loadedGph = filter.loadedGph ?: filter.emptyGph
+            Text(
+                text = buildString {
+                    when {
+                        catalogItem != null -> {
+                            append("Rated ${formatSpecNumber(catalogItem.minGal)}–${formatSpecNumber(catalogItem.maxGal)} gal • ")
+                        }
+                        filter.maxGal != null && filter.maxGal > 0.0 -> {
+                            append("Rated up to ${formatSpecNumber(filter.maxGal)} gal • ")
+                        }
+                    }
+                    if (loadedGph != null && loadedGph > 0.0) {
+                        append("${formatSpecNumber(loadedGph)} GPH loaded")
+                    } else {
+                        append("0 GPH")
+                    }
+                    val emptyGph = filter.emptyGph
+                    if (emptyGph != null && emptyGph > 0.0 && emptyGph != loadedGph) {
+                        append(" (${formatSpecNumber(emptyGph)} empty)")
+                    }
+                    if (filter.externalWaterVolumeGal > 0.0) {
+                        append(" • +${BioloadCalculator.formatVolumeGal(filter.externalWaterVolumeGal)}g water")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (filter.hasMechanical) MediaStageBadge("Mech")
+                    if (filter.hasBiological) MediaStageBadge("Bio")
+                    if (filter.hasChemical) MediaStageBadge("Chem")
+                }
+                TextButton(
+                    onClick = onChangeClick,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 8.dp,
+                        vertical = 2.dp
+                    )
+                ) {
+                    Text("Change", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
 }
 
 @Composable

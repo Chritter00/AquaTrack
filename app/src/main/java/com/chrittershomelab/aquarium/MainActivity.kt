@@ -44,6 +44,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val manager = (application as? AquaTrackApp)?.container?.appUpdateManager ?: return
+        if (manager.preferences.isAutoCheckEnabled()) {
+            manager.startCheckForUpdates(userInitiated = false)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         (application as? AquaTrackApp)?.container?.appUpdateManager?.resumePendingInstallIfAllowed()

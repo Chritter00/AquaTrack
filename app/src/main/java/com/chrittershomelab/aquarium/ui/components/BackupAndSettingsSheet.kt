@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -12,14 +13,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -41,14 +44,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +67,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
+import com.chrittershomelab.aquarium.data.sync.DevSyncUiState
 import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.domain.TemperatureUnit
+import com.chrittershomelab.aquarium.domain.VolumeUnit
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.BackupSettingsUiState
@@ -85,8 +94,11 @@ fun BackupAndSettingsSheet(
     onExportToUri: (Uri) -> Unit,
     onImportFromUri: (Uri, Boolean) -> Unit,
     onImportFromJsonText: (String, Boolean) -> Unit,
+    onSelectVolumeUnit: (VolumeUnit) -> Unit,
+    onSelectTemperatureUnit: (TemperatureUnit) -> Unit,
     onSelectHardnessUnit: (HardnessUnit) -> Unit,
     onToggleExperiencedKeeper: (Boolean) -> Unit,
+    onReplayAppTour: () -> Unit,
     onToggleAutoPrefetch: (Boolean) -> Unit,
     onStartPrefetchMissingPhotos: () -> Unit,
     onCancelPrefetch: () -> Unit,
@@ -96,10 +108,18 @@ fun BackupAndSettingsSheet(
     onToggleAutoUpdateCheck: (Boolean) -> Unit,
     onToggleIncludePrereleases: (Boolean) -> Unit,
     onOpenReleasesPage: () -> Unit,
+    onViewChangelog: () -> Unit,
     buildUnknownSourcesIntent: () -> Intent,
     onUnknownSourcesResult: () -> Unit,
     onClearMessages: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    devSyncState: DevSyncUiState? = null,
+    onDevSyncServerUrlChange: (String) -> Unit = {},
+    onDevSyncApiKeyChange: (String) -> Unit = {},
+    onDevSyncTestConnection: () -> Unit = {},
+    onDevSyncPushLocalData: () -> Unit = {},
+    onDevSyncPullFromServer: () -> Unit = {},
+    onDevSyncRestoreFromExport: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -133,23 +153,51 @@ fun BackupAndSettingsSheet(
         onUnknownSourcesResult()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = {
-            onClearMessages()
-            onDismiss()
-        },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(
+    val handleBack = {
+        onClearMessages()
+        onDismiss()
+    }
+    BackHandler(onBack = handleBack)
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings, Photos & Backup") },
+                navigationIcon = {
+                    IconButton(onClick = handleBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
+            )
+        }
+    ) { innerPadding ->
+        val scrollState = rememberScrollState()
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 680.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxSize()
+                .padding(innerPadding)
+                .aquaVerticalScrollbar(
+                    scrollState = scrollState,
+                    topInset = 8.dp,
+                    bottomInset = 12.dp
+                )
         ) {
-            Text("Settings, Photos & Backup", style = MaterialTheme.typography.titleLarge)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
 
             state.statusMessage?.let { msg ->
                 Text(msg, style = MaterialTheme.typography.bodySmall, color = statuses.optimal.accent)
@@ -161,7 +209,7 @@ fun BackupAndSettingsSheet(
                 Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
 
-            // 0. Water Hardness Units
+            // 0. Display Units
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -172,10 +220,44 @@ fun BackupAndSettingsSheet(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Water Hardness Units", style = MaterialTheme.typography.titleMedium)
+                    Text("Units & Display", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Choose how GH & KH are displayed and entered. Stored internally in °dGH / °dKH (1 °d = 17.848 ppm).",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Volume",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VolumeUnit.entries.forEach { unit ->
+                            FilterChip(
+                                selected = state.volumeUnit == unit,
+                                onClick = { onSelectVolumeUnit(unit) },
+                                label = { Text(unit.displayLabel) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Temperature",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TemperatureUnit.entries.forEach { unit ->
+                            FilterChip(
+                                selected = state.temperatureUnit == unit,
+                                onClick = { onSelectTemperatureUnit(unit) },
+                                label = { Text(unit.displayLabel) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Water Hardness (stored internally in °dGH / °dKH; 1 °d = 17.848 ppm)",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
@@ -228,6 +310,37 @@ fun BackupAndSettingsSheet(
                             }
                         }
                     )
+                }
+            }
+
+            // 0c. Replay App Tour
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("App Tour", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Replay the guided spotlight walkthrough without changing any tank data.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FilledTonalButton(onClick = onReplayAppTour) {
+                        Text("Replay App Tour")
+                    }
                 }
             }
 
@@ -360,12 +473,12 @@ fun BackupAndSettingsSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = "24-hour background check",
+                                text = "Check on app launch",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Notifies when a new release is posted; never auto-installs silently.",
+                                text = "Silently checks for updates when you open the app; never auto-installs.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -524,6 +637,13 @@ fun BackupAndSettingsSheet(
                             Text("Releases")
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = onViewChangelog,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("View Changelog")
+                    }
                 }
             }
 
@@ -661,6 +781,18 @@ fun BackupAndSettingsSheet(
                 }
             }
 
+            if (devSyncState != null) {
+                DevBackupSyncCard(
+                    state = devSyncState,
+                    onServerUrlChange = onDevSyncServerUrlChange,
+                    onApiKeyChange = onDevSyncApiKeyChange,
+                    onTestConnection = onDevSyncTestConnection,
+                    onPushLocalData = onDevSyncPushLocalData,
+                    onPullFromServer = onDevSyncPullFromServer,
+                    onRestoreFromExport = onDevSyncRestoreFromExport
+                )
+            }
+
             // 4. BackupAgent & BackupRules Health Check
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -709,6 +841,7 @@ fun BackupAndSettingsSheet(
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8-alpha (2026-12-26)
+
+### New Features & Improvements
+- **Self-Hosted Docker Backup & Sync**: Connect to a self-hosted AquaTrack Docker server over your local network to test connectivity, push local data, pull updates with last-write-wins timestamp resolution, and restore from server exports. Includes Android 17+ local-network permission support and a network security configuration for user-configured local sync servers.
+- **First-Run Onboarding Wizard & Interactive Spotlight Tour**: Added a guided setup wizard for new users and an interactive spotlight tour highlighting key controls across the app. You can replay the app tour anytime from Settings.
+- **Volume & Temperature Unit Preferences**: Choose between Gallons (`gal`) or Liters (`L`) and Fahrenheit (`°F`) or Celsius (`°C`) alongside existing hardness unit preferences (`dGH`/`dKH` or `ppm`).
+- **Full-Screen Settings & On-Demand Changelog**: Upgraded Settings, Photos & Backup from a bottom sheet to a dedicated full-screen page with back navigation, and added a control to view the current release's changelog on demand (fetched from GitHub Releases with offline/cached fallback).
+- **Refreshed Screens, Forms & Filter Picker**: Reorganized tank form fields and water parameter cards for clearer reading, streamlined the Dashboard, Bioload, and Water Logs screens, and enhanced the Filter Picker dialog.
+- **Auto-Hiding Scrollbars**: Added subtle vertical scrollbars across scrollable screens, settings, and dialogs (including the What's New dialog) so long content is easier to navigate.
+- **Local Alerts Preference**: Added a toggle to control local alerts in app preferences.
+
+### Bug Fixes & Improvements
+- Prevented overlapping update checks and kept background checks from overwriting user-initiated status or error messages.
+- Removed the legacy periodic background update worker to simplify update scheduling.
+
 ## v0.7-alpha (2026-12-23)
 
 ### New Features & Improvements

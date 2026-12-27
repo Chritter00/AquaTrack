@@ -1,5 +1,7 @@
 package com.chrittershomelab.aquarium.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -10,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Dashboard
@@ -24,10 +28,12 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,11 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.launch
 import com.chrittershomelab.aquarium.AppContainer
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
@@ -50,6 +52,12 @@ import com.chrittershomelab.aquarium.ui.components.AppUpdateBanner
 import com.chrittershomelab.aquarium.ui.components.BackupAndSettingsSheet
 import com.chrittershomelab.aquarium.ui.components.TankEditorDialog
 import com.chrittershomelab.aquarium.ui.components.WhatsNewDialog
+import com.chrittershomelab.aquarium.ui.onboarding.LocalSpotlightTargetRegistry
+import com.chrittershomelab.aquarium.ui.onboarding.OnboardingWizard
+import com.chrittershomelab.aquarium.ui.onboarding.SpotlightTargetId
+import com.chrittershomelab.aquarium.ui.onboarding.SpotlightTargetRegistry
+import com.chrittershomelab.aquarium.ui.onboarding.SpotlightTourOverlay
+import com.chrittershomelab.aquarium.ui.onboarding.spotlightTarget
 import com.chrittershomelab.aquarium.ui.screens.BioloadScreen
 import com.chrittershomelab.aquarium.ui.screens.DashboardScreen
 import com.chrittershomelab.aquarium.ui.screens.RemindersScreen
@@ -75,6 +83,10 @@ enum class AquaTrackDestination(
     REMINDERS("reminders", "Care", Icons.Rounded.NotificationsActive)
 }
 
+enum class AquaTrackFullScreenRoute(val route: String) {
+    SETTINGS("settings")
+}
+
 @Composable
 fun AquaTrackRoot(
     container: AppContainer,
@@ -83,7 +95,17 @@ fun AquaTrackRoot(
     openUpdateSettingsOnLaunch: Boolean = false,
     onConsumeOpenUpdateSettings: () -> Unit = {}
 ) {
-    val navController = rememberNavController()
+    val destinations = AquaTrackDestination.entries
+    val initialPage = if (initialTabKey == ReminderNotificationHelper.TAB_REMINDERS) {
+        AquaTrackDestination.REMINDERS.ordinal
+    } else {
+        AquaTrackDestination.DASHBOARD.ordinal
+    }
+    val pagerState = rememberPagerState(
+        initialPage = initialPage,
+        pageCount = { destinations.size }
+    )
+    val coroutineScope = rememberCoroutineScope()
     val mainViewModel: MainViewModel = viewModel(factory = AquaTrackViewModelFactories.mainFactory(container))
     val dashboardViewModel: DashboardViewModel = viewModel(factory = AquaTrackViewModelFactories.dashboardFactory(container))
     val bioloadViewModel: BioloadViewModel = viewModel(factory = AquaTrackViewModelFactories.bioloadFactory(container))
@@ -92,11 +114,19 @@ fun AquaTrackRoot(
     val remindersViewModel: RemindersViewModel = viewModel(factory = AquaTrackViewModelFactories.remindersFactory(container))
 
     val tanks by mainViewModel.tanks.collectAsStateWithLifecycle()
+    val tanksLoaded by mainViewModel.tanksLoaded.collectAsStateWithLifecycle()
+    val hasCompletedOnboarding by mainViewModel.hasCompletedOnboarding.collectAsStateWithLifecycle()
+    val volumeUnit by mainViewModel.volumeUnit.collectAsStateWithLifecycle()
+    val temperatureUnit by mainViewModel.temperatureUnit.collectAsStateWithLifecycle()
     val hardnessUnit by mainViewModel.hardnessUnit.collectAsStateWithLifecycle()
+    val isExperiencedKeeper by mainViewModel.isExperiencedKeeper.collectAsStateWithLifecycle()
+    val localAlertsEnabled by mainViewModel.localAlertsEnabled.collectAsStateWithLifecycle()
     val backupSettingsState by mainViewModel.backupSettingsState.collectAsStateWithLifecycle()
+    val bioloadStateForCatalog by bioloadViewModel.uiState.collectAsStateWithLifecycle()
     val prefetchProgress by mainViewModel.prefetchProgress.collectAsStateWithLifecycle()
     val pendingEditSpeciesId by mainViewModel.pendingEditSpeciesId.collectAsStateWithLifecycle()
     val scrollHomeToResidentsPending by mainViewModel.scrollHomeToResidentsPending.collectAsStateWithLifecycle()
+    val pendingWaterLogRequest by mainViewModel.pendingWaterLogRequest.collectAsStateWithLifecycle()
     val updateState by container.appUpdateManager.uiState.collectAsStateWithLifecycle()
     val whatsNewDialog by container.appUpdateManager.whatsNewDialog.collectAsStateWithLifecycle()
 
@@ -109,7 +139,9 @@ fun AquaTrackRoot(
     var showCreateTankDialog by remember { mutableStateOf(false) }
     var tankBeingEdited by remember { mutableStateOf<TankEntity?>(null) }
     var editTankFiltrations by remember { mutableStateOf<List<TankFiltrationEntity>>(emptyList()) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
+    var activeFullScreenRoute by remember { mutableStateOf<AquaTrackFullScreenRoute?>(null) }
+    var showSpotlightTour by remember { mutableStateOf(false) }
+    val spotlightRegistry = remember { SpotlightTargetRegistry() }
 
     LaunchedEffect(tankBeingEdited) {
         val editing = tankBeingEdited
@@ -120,20 +152,26 @@ fun AquaTrackRoot(
         }
     }
 
-    LaunchedEffect(showSettingsSheet) {
-        if (showSettingsSheet) {
+    LaunchedEffect(activeFullScreenRoute) {
+        if (activeFullScreenRoute == AquaTrackFullScreenRoute.SETTINGS) {
             mainViewModel.refreshBackupHealthReport()
         }
     }
 
-    fun navigateToTab(destination: AquaTrackDestination) {
-        navController.navigate(destination.route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
+    fun navigateToTab(index: Int) {
+        val target = index.coerceIn(0, destinations.lastIndex)
+        if (target != AquaTrackDestination.SPECIES.ordinal &&
+            mainViewModel.returnToHomeAfterEdit.value
+        ) {
+            mainViewModel.cancelPendingEditFlow()
         }
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+
+    fun navigateToTab(destination: AquaTrackDestination) {
+        navigateToTab(destination.ordinal)
     }
 
     LaunchedEffect(speciesViewModel) {
@@ -151,20 +189,58 @@ fun AquaTrackRoot(
             mainViewModel.selectTank(initialTankId)
         }
         if (initialTabKey == ReminderNotificationHelper.TAB_REMINDERS) {
-            navigateToTab(AquaTrackDestination.REMINDERS)
+            pagerState.animateScrollToPage(AquaTrackDestination.REMINDERS.ordinal)
         }
     }
 
     LaunchedEffect(openUpdateSettingsOnLaunch) {
         if (openUpdateSettingsOnLaunch) {
-            showSettingsSheet = true
+            activeFullScreenRoute = AquaTrackFullScreenRoute.SETTINGS
             onConsumeOpenUpdateSettings()
         }
     }
 
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: AquaTrackDestination.DASHBOARD.route
+    if (!hasCompletedOnboarding && !tanksLoaded) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+        return
+    }
 
+    if (!hasCompletedOnboarding && tanks.isEmpty()) {
+        OnboardingWizard(
+            initialVolumeUnit = volumeUnit,
+            initialTemperatureUnit = temperatureUnit,
+            initialHardnessUnit = hardnessUnit,
+            initialExperiencedKeeper = isExperiencedKeeper,
+            initialLocalAlertsEnabled = localAlertsEnabled,
+            initialCalendarSyncEnabled = mainViewModel.isCalendarSyncEnabled(),
+            filterCatalog = bioloadStateForCatalog.filterCatalog,
+            onSelectVolumeUnit = mainViewModel::setVolumeUnit,
+            onSelectTemperatureUnit = mainViewModel::setTemperatureUnit,
+            onSelectHardnessUnit = mainViewModel::setHardnessUnit,
+            onToggleExperiencedKeeper = mainViewModel::setExperiencedKeeper,
+            onToggleLocalAlerts = mainViewModel::setLocalAlertsEnabled,
+            onToggleCalendarSync = mainViewModel::setCalendarSyncEnabled,
+            onFinish = { result ->
+                mainViewModel.completeOnboarding(
+                    tank = result.tank,
+                    filtrations = result.filtrations,
+                    photoDraft = result.photoDraft
+                )
+                if (result.startTour) {
+                    navigateToTab(AquaTrackDestination.DASHBOARD)
+                    showSpotlightTour = true
+                }
+            }
+        )
+        return
+    }
+
+    CompositionLocalProvider(LocalSpotlightTargetRegistry provides spotlightRegistry) {
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -172,18 +248,21 @@ fun AquaTrackRoot(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ) {
-                AquaTrackDestination.entries.forEach { destination ->
-                    val selected = currentRoute == destination.route
+                destinations.forEachIndexed { index, destination ->
+                    val selected = pagerState.currentPage == index
+                    val targetId = when (destination) {
+                        AquaTrackDestination.DASHBOARD -> SpotlightTargetId.HOME_DASHBOARD
+                        AquaTrackDestination.BIOLOAD -> SpotlightTargetId.BIOLOAD_TAB
+                        AquaTrackDestination.SPECIES -> SpotlightTargetId.SPECIES_TAB
+                        AquaTrackDestination.WATER_LOGS -> SpotlightTargetId.WATER_TAB
+                        AquaTrackDestination.REMINDERS -> SpotlightTargetId.CARE_TAB
+                    }
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
-                            if (destination != AquaTrackDestination.SPECIES &&
-                                mainViewModel.returnToHomeAfterEdit.value
-                            ) {
-                                mainViewModel.cancelPendingEditFlow()
-                            }
-                            navigateToTab(destination)
+                            navigateToTab(index)
                         },
+                        modifier = Modifier.spotlightTarget(targetId),
                         icon = {
                             Icon(
                                 imageVector = destination.icon,
@@ -238,9 +317,9 @@ fun AquaTrackRoot(
                     .fillMaxWidth()
                     .statusBarsPadding()
             )
-            NavHost(
-                navController = navController,
-                startDestination = AquaTrackDestination.DASHBOARD.route,
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -248,43 +327,49 @@ fun AquaTrackRoot(
                         if (bannerVisible) Modifier.consumeWindowInsets(WindowInsets.statusBars)
                         else Modifier
                     )
-            ) {
-            composable(AquaTrackDestination.DASHBOARD.route) {
-                val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
-                DashboardScreen(
-                    uiState = uiState,
-                    tanks = tanks,
-                    onSelectTank = mainViewModel::selectTank,
-                    onAddTankClick = { showCreateTankDialog = true },
-                    onEditTankClick = { tankBeingEdited = it },
-                    onOpenSettingsSheet = { showSettingsSheet = true },
-                    onBuildTankSummary = dashboardViewModel::formatCurrentTankSummary,
-                    onOpenSpeciesTab = { navigateToTab(AquaTrackDestination.SPECIES) },
-                    onOpenWaterLogsTab = { navigateToTab(AquaTrackDestination.WATER_LOGS) },
-                    onOpenRemindersTab = { navigateToTab(AquaTrackDestination.REMINDERS) },
-                    onCompleteReminder = dashboardViewModel::markReminderComplete,
-                    onUpdateStockQuantity = { item, qty ->
-                        dashboardViewModel.updateStockQuantity(item.stock, qty)
-                    },
-                    onRemoveStock = dashboardViewModel::removeStock,
-                    onDismissWaterChangeBanner = { tier ->
-                        uiState.tank?.id?.let { mainViewModel.dismissWaterChangeBannerForTank(it, tier) }
-                    },
-                    onDismissConflicts = { signatures ->
-                        uiState.tank?.id?.let { mainViewModel.dismissConflictsForTank(it, signatures) }
-                    },
-                    onEditSpeciesClick = { speciesId ->
-                        mainViewModel.requestEditSpeciesFromHome(speciesId)
-                        navigateToTab(AquaTrackDestination.SPECIES)
-                    },
-                    scrollToResidentsPending = scrollHomeToResidentsPending,
-                    onConsumeScrollToResidents = mainViewModel::consumeScrollHomeToResidents,
-                    contentPadding = innerPadding,
-                    hardnessUnit = hardnessUnit
-                )
-            }
+            ) { page ->
+                when (destinations[page]) {
+                AquaTrackDestination.DASHBOARD -> {
+                    val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+                    DashboardScreen(
+                        uiState = uiState,
+                        tanks = tanks,
+                        onSelectTank = mainViewModel::selectTank,
+                        onAddTankClick = { showCreateTankDialog = true },
+                        onEditTankClick = { tankBeingEdited = it },
+                        onOpenSettingsSheet = { activeFullScreenRoute = AquaTrackFullScreenRoute.SETTINGS },
+                        onBuildTankSummary = dashboardViewModel::formatCurrentTankSummary,
+                        onNavigateToTab = { index -> navigateToTab(index) },
+                        onOpenSpeciesTab = { navigateToTab(AquaTrackDestination.SPECIES) },
+                        onOpenWaterLogsTab = { navigateToTab(AquaTrackDestination.WATER_LOGS) },
+                        onOpenLogWaterTest = { focusParam ->
+                            mainViewModel.requestOpenWaterLogForm(focusParam)
+                            navigateToTab(AquaTrackDestination.WATER_LOGS)
+                        },
+                        onOpenRemindersTab = { navigateToTab(AquaTrackDestination.REMINDERS) },
+                        onCompleteReminder = dashboardViewModel::markReminderComplete,
+                        onUpdateStockQuantity = { item, qty ->
+                            dashboardViewModel.updateStockQuantity(item.stock, qty)
+                        },
+                        onRemoveStock = dashboardViewModel::removeStock,
+                        onDismissWaterChangeBanner = { tier ->
+                            uiState.tank?.id?.let { mainViewModel.dismissWaterChangeBannerForTank(it, tier) }
+                        },
+                        onDismissConflicts = { signatures ->
+                            uiState.tank?.id?.let { mainViewModel.dismissConflictsForTank(it, signatures) }
+                        },
+                        onEditSpeciesClick = { speciesId ->
+                            mainViewModel.requestEditSpeciesFromHome(speciesId)
+                            navigateToTab(AquaTrackDestination.SPECIES)
+                        },
+                        scrollToResidentsPending = scrollHomeToResidentsPending,
+                        onConsumeScrollToResidents = mainViewModel::consumeScrollHomeToResidents,
+                        contentPadding = innerPadding,
+                        hardnessUnit = hardnessUnit
+                    )
+                }
 
-            composable(AquaTrackDestination.BIOLOAD.route) {
+                AquaTrackDestination.BIOLOAD -> {
                 val uiState by bioloadViewModel.uiState.collectAsStateWithLifecycle()
                 BioloadScreen(
                     uiState = uiState,
@@ -292,11 +377,6 @@ fun AquaTrackRoot(
                     onSelectTank = mainViewModel::selectTank,
                     onAddTankClick = { showCreateTankDialog = true },
                     onEditTankClick = { tankBeingEdited = it },
-                    onSelectSizePreset = bioloadViewModel::selectSizePreset,
-                    onUpdateDimensions = bioloadViewModel::updateTankParameters,
-                    onTogglePlanted = bioloadViewModel::togglePlanted,
-                    onToggleCo2 = bioloadViewModel::toggleCo2,
-                    onToggleWalstadMethod = bioloadViewModel::toggleWalstadMethod,
                     onAddFilter = bioloadViewModel::addSandboxFilter,
                     onReplaceFilter = bioloadViewModel::replaceSandboxFilter,
                     onToggleFilter = bioloadViewModel::toggleSandboxFilter,
@@ -304,6 +384,7 @@ fun AquaTrackRoot(
                     onRemoveFilter = bioloadViewModel::removeSandboxFilter,
                     onBuildTankSummary = bioloadViewModel::formatWorkingTankSummary,
                     onAdjustStockQuantity = bioloadViewModel::adjustStockQuantity,
+                    onResetSimulatedStock = bioloadViewModel::resetSimulatedStock,
                     onAddSandboxSpecies = bioloadViewModel::addSandboxSpecies,
                     onDismissWaterChangeBanner = { tier ->
                         (uiState.workingTank?.id ?: uiState.savedTank?.id)?.let {
@@ -311,11 +392,12 @@ fun AquaTrackRoot(
                         }
                     },
                     computeItemImpactLabel = bioloadViewModel::computeItemImpactLabel,
+                    onOpenSpeciesTab = { navigateToTab(AquaTrackDestination.SPECIES) },
                     contentPadding = innerPadding
                 )
             }
 
-            composable(AquaTrackDestination.SPECIES.route) {
+                AquaTrackDestination.SPECIES -> {
                 val uiState by speciesViewModel.uiState.collectAsStateWithLifecycle()
                 SpeciesCatalogScreen(
                     uiState = uiState,
@@ -323,7 +405,7 @@ fun AquaTrackRoot(
                     onCategorySelected = speciesViewModel::onCategorySelected,
                     onPrefetchMissingPhotos = speciesViewModel::prefetchMissingPhotos,
                     onCancelPrefetch = speciesViewModel::cancelPrefetchMissingPhotos,
-                    onOpenSettingsSheet = { showSettingsSheet = true },
+                    onOpenSettingsSheet = { activeFullScreenRoute = AquaTrackFullScreenRoute.SETTINGS },
                     onAddToTank = speciesViewModel::addSpeciesToTank,
                     onAddCustomSpecies = speciesViewModel::addCustomSpecies,
                     onFishBaseSpeciesClick = speciesViewModel::openFishBaseEntry,
@@ -364,7 +446,7 @@ fun AquaTrackRoot(
                 )
             }
 
-            composable(AquaTrackDestination.WATER_LOGS.route) {
+                AquaTrackDestination.WATER_LOGS -> {
                 val uiState by waterLogsViewModel.uiState.collectAsStateWithLifecycle()
                 WaterLogsScreen(
                     uiState = uiState,
@@ -405,11 +487,13 @@ fun AquaTrackRoot(
                     onDeleteWaterLog = waterLogsViewModel::deleteWaterLog,
                     onConsumeSnackbar = waterLogsViewModel::consumeSnackbar,
                     contentPadding = innerPadding,
-                    hardnessUnit = hardnessUnit
+                    hardnessUnit = hardnessUnit,
+                    pendingLogRequest = pendingWaterLogRequest,
+                    onConsumePendingLogRequest = mainViewModel::consumePendingWaterLogRequest
                 )
             }
 
-            composable(AquaTrackDestination.REMINDERS.route) {
+                AquaTrackDestination.REMINDERS -> {
                 val uiState by remindersViewModel.uiState.collectAsStateWithLifecycle()
                 RemindersScreen(
                     uiState = uiState,
@@ -429,12 +513,30 @@ fun AquaTrackRoot(
                     onConsumeSnackbar = remindersViewModel::consumeSnackbar,
                     contentPadding = innerPadding
                 )
+                }
+                }
             }
-        }
         }
     }
 
-    val bioloadStateForCatalog by bioloadViewModel.uiState.collectAsStateWithLifecycle()
+    SpotlightTourOverlay(
+        visible = showSpotlightTour,
+        registry = spotlightRegistry,
+        onStepChanged = { stop ->
+            val targetTab = when (stop.targetId) {
+                SpotlightTargetId.HOME_DASHBOARD,
+                SpotlightTargetId.SETTINGS_ICON -> AquaTrackDestination.DASHBOARD
+                SpotlightTargetId.BIOLOAD_TAB -> AquaTrackDestination.BIOLOAD
+                SpotlightTargetId.SPECIES_TAB -> AquaTrackDestination.SPECIES
+                SpotlightTargetId.WATER_TAB -> AquaTrackDestination.WATER_LOGS
+                SpotlightTargetId.CARE_TAB -> AquaTrackDestination.REMINDERS
+            }
+            navigateToTab(targetTab)
+        },
+        onFinishOrSkip = { showSpotlightTour = false }
+    )
+    }
+    }
 
     if (showCreateTankDialog) {
         TankEditorDialog(
@@ -460,7 +562,9 @@ fun AquaTrackRoot(
         )
     }
 
-    if (showSettingsSheet) {
+    if (activeFullScreenRoute == AquaTrackFullScreenRoute.SETTINGS) {
+        val devSyncManager = container.devSyncManager
+        val devSyncState = devSyncManager.uiState.collectAsStateWithLifecycle().value
         BackupAndSettingsSheet(
             state = backupSettingsState,
             updateState = updateState,
@@ -473,8 +577,15 @@ fun AquaTrackRoot(
             onExportToUri = mainViewModel::exportBackupToUri,
             onImportFromUri = mainViewModel::importBackupFromUri,
             onImportFromJsonText = mainViewModel::importBackupFromJsonText,
+            onSelectVolumeUnit = mainViewModel::setVolumeUnit,
+            onSelectTemperatureUnit = mainViewModel::setTemperatureUnit,
             onSelectHardnessUnit = mainViewModel::setHardnessUnit,
             onToggleExperiencedKeeper = mainViewModel::setExperiencedKeeper,
+            onReplayAppTour = {
+                activeFullScreenRoute = null
+                navigateToTab(AquaTrackDestination.DASHBOARD)
+                showSpotlightTour = true
+            },
             onToggleAutoPrefetch = mainViewModel::setAutoPrefetchEnabled,
             onStartPrefetchMissingPhotos = mainViewModel::startPrefetchMissingPhotos,
             onCancelPrefetch = mainViewModel::cancelPrefetchMissingPhotos,
@@ -484,22 +595,41 @@ fun AquaTrackRoot(
             onToggleAutoUpdateCheck = { container.appUpdateManager.setAutoCheckEnabled(it) },
             onToggleIncludePrereleases = { container.appUpdateManager.setIncludePrereleases(it) },
             onOpenReleasesPage = { container.appUpdateManager.openReleasesPage() },
+            onViewChangelog = { container.appUpdateManager.openChangelog() },
             buildUnknownSourcesIntent = { container.appUpdateManager.buildManageUnknownSourcesIntent() },
             onUnknownSourcesResult = { container.appUpdateManager.resumePendingInstallIfAllowed() },
             onClearMessages = {
                 mainViewModel.clearBackupMessages()
                 container.appUpdateManager.clearTransientMessages()
+                devSyncManager.clearMessages()
             },
-            onDismiss = { showSettingsSheet = false }
+            onDismiss = { activeFullScreenRoute = null },
+            devSyncState = devSyncState,
+            onDevSyncServerUrlChange = { url ->
+                devSyncManager.updateServerUrl(url)
+            },
+            onDevSyncApiKeyChange = { key ->
+                devSyncManager.updateApiKey(key)
+            },
+            onDevSyncTestConnection = {
+                coroutineScope.launch { devSyncManager.testConnection() }
+            },
+            onDevSyncPushLocalData = {
+                coroutineScope.launch { devSyncManager.pushLocalData() }
+            },
+            onDevSyncPullFromServer = {
+                coroutineScope.launch { devSyncManager.pullFromServer(since = 0L) }
+            },
+            onDevSyncRestoreFromExport = {
+                coroutineScope.launch { devSyncManager.restoreFromExport() }
+            }
         )
     }
 
-    if (!BuildConfig.DEBUG) {
-        whatsNewDialog?.let { state ->
-            WhatsNewDialog(
-                state = state,
-                onDismiss = { container.appUpdateManager.dismissWhatsNew() }
-            )
-        }
+    whatsNewDialog?.let { state ->
+        WhatsNewDialog(
+            state = state,
+            onDismiss = { container.appUpdateManager.dismissWhatsNew() }
+        )
     }
 }

@@ -25,8 +25,8 @@ android {
         applicationId = "com.chrittershomelab.aquarium"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.7-alpha"
+        versionCode = 7
+        versionName = "0.8-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

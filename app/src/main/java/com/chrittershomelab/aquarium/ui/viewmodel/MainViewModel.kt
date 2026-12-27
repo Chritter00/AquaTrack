@@ -18,6 +18,9 @@ import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
+import com.chrittershomelab.aquarium.domain.TemperatureUnit
+import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.dismissWaterChangeBanner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,11 +34,18 @@ data class BackupSettingsUiState(
     val isLoadingReport: Boolean = false,
     val healthReport: BackupHealthReport? = null,
     val autoPrefetchEnabled: Boolean = true,
+    val volumeUnit: VolumeUnit = VolumeUnit.GALLONS,
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT,
     val hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
     val isExperiencedKeeper: Boolean = false,
     val isExportingOrImporting: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
+)
+
+data class WaterLogLaunchRequest(
+    val requestId: Long = System.nanoTime(),
+    val focusParameter: WaterParameterKey? = null
 )
 
 class MainViewModel(
@@ -46,8 +56,12 @@ class MainViewModel(
     private val backupManager: AquaTrackBackupManager,
     private val photoRepository: SpeciesPhotoRepository,
     private val selectedTankIdFlow: MutableStateFlow<Long?>,
+    private val hasCompletedOnboardingFlow: MutableStateFlow<Boolean>,
+    private val volumeUnitFlow: MutableStateFlow<VolumeUnit>,
+    private val temperatureUnitFlow: MutableStateFlow<TemperatureUnit>,
     private val hardnessUnitFlow: MutableStateFlow<HardnessUnit>,
     private val isExperiencedKeeperFlow: MutableStateFlow<Boolean>,
+    private val localAlertsEnabledFlow: MutableStateFlow<Boolean>,
     private val tankBannerStatesFlow: MutableStateFlow<Map<Long, TankBioloadBannerState>>,
     private val dismissedConflictsByTankFlow: MutableStateFlow<Map<Long, Set<String>>>
 ) : ViewModel() {
@@ -55,9 +69,20 @@ class MainViewModel(
     val tanks: StateFlow<List<TankEntity>> = repository.observeAllTanks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val hasCompletedOnboarding: StateFlow<Boolean> = hasCompletedOnboardingFlow.asStateFlow()
+
+    private val _tanksLoaded = MutableStateFlow(false)
+    val tanksLoaded: StateFlow<Boolean> = _tanksLoaded.asStateFlow()
+
+    val volumeUnit: StateFlow<VolumeUnit> = volumeUnitFlow.asStateFlow()
+
+    val temperatureUnit: StateFlow<TemperatureUnit> = temperatureUnitFlow.asStateFlow()
+
     val hardnessUnit: StateFlow<HardnessUnit> = hardnessUnitFlow.asStateFlow()
 
     val isExperiencedKeeper: StateFlow<Boolean> = isExperiencedKeeperFlow.asStateFlow()
+
+    val localAlertsEnabled: StateFlow<Boolean> = localAlertsEnabledFlow.asStateFlow()
 
     val prefetchProgress: StateFlow<PhotoPrefetchProgress> = photoRepository.prefetchProgress
 
@@ -70,9 +95,14 @@ class MainViewModel(
     private val _scrollHomeToResidentsPending = MutableStateFlow(false)
     val scrollHomeToResidentsPending: StateFlow<Boolean> = _scrollHomeToResidentsPending.asStateFlow()
 
+    private val _pendingWaterLogRequest = MutableStateFlow<WaterLogLaunchRequest?>(null)
+    val pendingWaterLogRequest: StateFlow<WaterLogLaunchRequest?> = _pendingWaterLogRequest.asStateFlow()
+
     private val _backupSettingsState = MutableStateFlow(
         BackupSettingsUiState(
             autoPrefetchEnabled = preferences.isAutoPrefetchPhotosEnabled(),
+            volumeUnit = preferences.getVolumeUnit(),
+            temperatureUnit = preferences.getTemperatureUnit(),
             hardnessUnit = preferences.getHardnessUnit(),
             isExperiencedKeeper = preferences.isExperiencedKeeper()
         )
@@ -105,6 +135,14 @@ class MainViewModel(
         _scrollHomeToResidentsPending.value = false
     }
 
+    fun requestOpenWaterLogForm(focusParameter: WaterParameterKey? = null) {
+        _pendingWaterLogRequest.value = WaterLogLaunchRequest(focusParameter = focusParameter)
+    }
+
+    fun consumePendingWaterLogRequest() {
+        _pendingWaterLogRequest.value = null
+    }
+
     init {
         viewModelScope.launch {
             repository.observeAllTanks().collect { tankList ->
@@ -112,11 +150,18 @@ class MainViewModel(
                 if (tankList.isEmpty()) {
                     selectedTankIdFlow.value = null
                     preferences.setSelectedTankId(null)
-                } else if (currentId == null || tankList.none { it.id == currentId }) {
-                    val fallbackId = tankList.first().id
-                    selectedTankIdFlow.value = fallbackId
-                    preferences.setSelectedTankId(fallbackId)
+                } else {
+                    if (!hasCompletedOnboardingFlow.value) {
+                        preferences.setHasCompletedOnboarding(true)
+                        hasCompletedOnboardingFlow.value = true
+                    }
+                    if (currentId == null || tankList.none { it.id == currentId }) {
+                        val fallbackId = tankList.first().id
+                        selectedTankIdFlow.value = fallbackId
+                        preferences.setSelectedTankId(fallbackId)
+                    }
                 }
+                _tanksLoaded.value = true
             }
         }
     }
@@ -181,14 +226,20 @@ class MainViewModel(
     }
 
     fun refreshBackupHealthReport() {
+        val currentVolumeUnit = preferences.getVolumeUnit()
+        val currentTempUnit = preferences.getTemperatureUnit()
         val currentHardnessUnit = preferences.getHardnessUnit()
         val currentExperienced = preferences.isExperiencedKeeper()
+        volumeUnitFlow.value = currentVolumeUnit
+        temperatureUnitFlow.value = currentTempUnit
         hardnessUnitFlow.value = currentHardnessUnit
         isExperiencedKeeperFlow.value = currentExperienced
         _backupSettingsState.update {
             it.copy(
                 isLoadingReport = true,
                 autoPrefetchEnabled = preferences.isAutoPrefetchPhotosEnabled(),
+                volumeUnit = currentVolumeUnit,
+                temperatureUnit = currentTempUnit,
                 hardnessUnit = currentHardnessUnit,
                 isExperiencedKeeper = currentExperienced
             )
@@ -200,10 +251,68 @@ class MainViewModel(
                     isLoadingReport = false,
                     healthReport = report,
                     autoPrefetchEnabled = preferences.isAutoPrefetchPhotosEnabled(),
+                    volumeUnit = preferences.getVolumeUnit(),
+                    temperatureUnit = preferences.getTemperatureUnit(),
                     hardnessUnit = preferences.getHardnessUnit(),
                     isExperiencedKeeper = preferences.isExperiencedKeeper()
                 )
             }
+        }
+    }
+
+    fun setVolumeUnit(unit: VolumeUnit) {
+        preferences.setVolumeUnit(unit)
+        volumeUnitFlow.value = unit
+        _backupSettingsState.update { it.copy(volumeUnit = unit) }
+    }
+
+    fun setTemperatureUnit(unit: TemperatureUnit) {
+        preferences.setTemperatureUnit(unit)
+        temperatureUnitFlow.value = unit
+        _backupSettingsState.update { it.copy(temperatureUnit = unit) }
+    }
+
+    fun setLocalAlertsEnabled(enabled: Boolean) {
+        preferences.setLocalAlertsEnabled(enabled)
+        localAlertsEnabledFlow.value = enabled
+    }
+
+    fun isCalendarSyncEnabled(): Boolean = preferences.isCalendarSyncEnabled()
+
+    fun setCalendarSyncEnabled(enabled: Boolean) {
+        preferences.setCalendarSyncEnabled(enabled)
+    }
+
+    fun completeOnboarding(
+        tank: TankEntity?,
+        filtrations: List<TankFiltrationEntity> = emptyList(),
+        photoDraft: TankPhotoEditDraft? = null
+    ) {
+        viewModelScope.launch {
+            if (tank != null) {
+                val savedId = repository.saveTankWithFiltrations(tank, filtrations)
+                if (photoDraft != null && (photoDraft.removed || photoDraft.pendingSourceKey != null || photoDraft.pendingDisplayKey != null)) {
+                    val finalFileName = TankPhotoStorage.commitPendingEdit(
+                        context = appContext,
+                        tankId = savedId,
+                        draft = photoDraft
+                    )
+                    val updatedTank = tank.copy(
+                        id = savedId,
+                        photoFileName = finalFileName,
+                        photoPanX = if (finalFileName == null) 0f else photoDraft.panX,
+                        photoPanY = if (finalFileName == null) 0f else photoDraft.panY,
+                        photoZoom = if (finalFileName == null) 1f else photoDraft.zoom,
+                        photoRotationDeg = if (finalFileName == null) 0f else photoDraft.rotationDeg,
+                        photoUpdatedAt = if (finalFileName == null) 0L else photoDraft.photoUpdatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                    repository.saveTank(updatedTank)
+                }
+                selectedTankIdFlow.value = savedId
+                preferences.setSelectedTankId(savedId)
+            }
+            preferences.setHasCompletedOnboarding(true)
+            hasCompletedOnboardingFlow.value = true
         }
     }
 

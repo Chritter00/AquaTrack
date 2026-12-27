@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
+import com.chrittershomelab.aquarium.domain.TemperatureUnit
+import com.chrittershomelab.aquarium.domain.VolumeUnit
 
 /**
  * Lightweight persistent preference store for idempotent starter seeding,
@@ -35,6 +37,34 @@ class AppPreferences(context: Context) {
 
     fun setAutoPrefetchPhotosEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_AUTO_PREFETCH_PHOTOS, enabled) }
+    }
+
+    fun hasCompletedOnboarding(): Boolean =
+        prefs.getBoolean(KEY_HAS_COMPLETED_ONBOARDING, false)
+
+    fun setHasCompletedOnboarding(completed: Boolean) {
+        prefs.edit { putBoolean(KEY_HAS_COMPLETED_ONBOARDING, completed) }
+    }
+
+    fun getVolumeUnit(): VolumeUnit =
+        VolumeUnit.fromKey(prefs.getString(KEY_VOLUME_UNIT, null))
+
+    fun setVolumeUnit(unit: VolumeUnit) {
+        prefs.edit { putString(KEY_VOLUME_UNIT, unit.name) }
+    }
+
+    fun getTemperatureUnit(): TemperatureUnit =
+        TemperatureUnit.fromKey(prefs.getString(KEY_TEMPERATURE_UNIT, null))
+
+    fun setTemperatureUnit(unit: TemperatureUnit) {
+        prefs.edit { putString(KEY_TEMPERATURE_UNIT, unit.name) }
+    }
+
+    fun isLocalAlertsEnabled(): Boolean =
+        prefs.getBoolean(KEY_LOCAL_ALERTS_ENABLED, true)
+
+    fun setLocalAlertsEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_LOCAL_ALERTS_ENABLED, enabled) }
     }
 
     fun getHardnessUnit(): HardnessUnit =
@@ -188,6 +218,10 @@ class AppPreferences(context: Context) {
 
     companion object {
         const val PREFS_NAME = "aquatrack_prefs"
+        const val KEY_HAS_COMPLETED_ONBOARDING = "has_completed_onboarding"
+        const val KEY_VOLUME_UNIT = "volume_unit"
+        const val KEY_TEMPERATURE_UNIT = "temperature_unit"
+        const val KEY_LOCAL_ALERTS_ENABLED = "local_alerts_enabled"
         const val KEY_SELECTED_TANK_ID = "selected_tank_id"
         const val KEY_AUTO_PREFETCH_PHOTOS = "auto_prefetch_photos"
         const val KEY_HARDNESS_UNIT = "hardness_unit"

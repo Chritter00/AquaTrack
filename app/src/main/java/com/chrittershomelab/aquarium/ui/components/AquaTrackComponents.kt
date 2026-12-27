@@ -87,7 +87,6 @@ import com.chrittershomelab.aquarium.domain.OverstockingCoverageResult
 import com.chrittershomelab.aquarium.domain.model.BioloadBreakdown
 import com.chrittershomelab.aquarium.domain.model.FiltrationStatus
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
-import com.chrittershomelab.aquarium.domain.model.TankSizePreset
 import com.chrittershomelab.aquarium.domain.resolveBioloadBannerVisibility
 import com.chrittershomelab.aquarium.domain.resolveBioloadVisualState
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
@@ -298,26 +297,12 @@ fun TankSelectorBar(
                             }
                         }
                         if (selectedTank != null) {
-                            val preset = TankSizePreset.fromKey(selectedTank.sizePreset)
-                            val effectivePreset = preset ?: TankSizePreset.inferFromDimensions(
-                                selectedTank.lengthIn,
-                                selectedTank.widthIn,
-                                selectedTank.heightIn,
-                                selectedTank.gallons
-                            )
                             val subtitleText = if (showWaterTypeInSubtitle) {
                                 val volumeText = "${BioloadCalculator.formatVolumeGal(selectedTank.gallons)} Gal"
-                                if (effectivePreset.isCustom) {
-                                    val dims = "${selectedTank.lengthIn.toInt()}\"×${selectedTank.widthIn.toInt()}\"×${selectedTank.heightIn.toInt()}\""
-                                    "$volumeText ($dims) • ${selectedTank.waterType.displayName}"
-                                } else {
-                                    "$volumeText • ${selectedTank.waterType.displayName}"
-                                }
+                                "$volumeText • ${selectedTank.waterType.displayName}"
                             } else {
-                                val presetLabel = preset?.let { " • ${it.shortLabel}" }.orEmpty()
                                 val co2Label = if (!showTankBanner && selectedTank.isPlanted && selectedTank.hasCo2) " • CO₂" else ""
-                                val dims = "${selectedTank.lengthIn.toInt()}×${selectedTank.widthIn.toInt()}×${selectedTank.heightIn.toInt()}\""
-                                "${selectedTank.gallons.toInt()} gal ($dims)$presetLabel$co2Label"
+                                "${selectedTank.gallons.toInt()} gal$co2Label"
                             }
                             Text(
                                 text = subtitleText,

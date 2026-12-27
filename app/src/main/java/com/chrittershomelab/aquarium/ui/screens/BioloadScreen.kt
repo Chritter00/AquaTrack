@@ -20,15 +20,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -62,13 +65,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
+import com.chrittershomelab.aquarium.domain.BioloadMathConfig
+import com.chrittershomelab.aquarium.domain.BioloadMathEngine
 import com.chrittershomelab.aquarium.domain.OverstockingCoverageResult
 import com.chrittershomelab.aquarium.domain.WalstadBalanceStatus
 import com.chrittershomelab.aquarium.domain.model.BioloadBreakdown
@@ -76,27 +80,27 @@ import com.chrittershomelab.aquarium.domain.model.FilterCatalogItem
 import com.chrittershomelab.aquarium.domain.model.FiltrationStatus
 import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
-import com.chrittershomelab.aquarium.domain.model.TankSizePreset
-import com.chrittershomelab.aquarium.domain.model.WaterType
 import com.chrittershomelab.aquarium.ui.components.BioloadSegmentedBar
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
 import com.chrittershomelab.aquarium.ui.components.FilterPickerDialog
+import com.chrittershomelab.aquarium.ui.components.FilterPickerTab
 import com.chrittershomelab.aquarium.ui.components.OverstockingCoverageBanner
 import com.chrittershomelab.aquarium.ui.components.SpeciesThumbnail
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
 import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
-import com.chrittershomelab.aquarium.ui.components.WalstadMethodConfirmationDialog
+import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
+import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.components.bioloadVisualStatePalette
-import com.chrittershomelab.aquarium.ui.components.toVisualState
 import com.chrittershomelab.aquarium.ui.components.copyToClipboard
 import com.chrittershomelab.aquarium.ui.components.formatEffectiveVolumeLabel
 import com.chrittershomelab.aquarium.ui.components.formatSpecNumber
+import com.chrittershomelab.aquarium.ui.components.toVisualState
 import com.chrittershomelab.aquarium.ui.components.turnoverRateColor
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
-import com.chrittershomelab.aquarium.ui.theme.BioloadFilterOffset
-import com.chrittershomelab.aquarium.ui.theme.BioloadPlantOffset
 import com.chrittershomelab.aquarium.ui.viewmodel.BioloadUiState
 import com.chrittershomelab.aquarium.ui.viewmodel.SpeciesCatalogViewModel
+import java.util.Locale
+import kotlin.math.min
 import kotlinx.coroutines.launch
 
 @Composable
@@ -106,11 +110,6 @@ fun BioloadScreen(
     onSelectTank: (Long) -> Unit,
     onAddTankClick: () -> Unit,
     onEditTankClick: (TankEntity) -> Unit,
-    onSelectSizePreset: (TankSizePreset) -> Unit,
-    onUpdateDimensions: (Double, Double, Double, Double, Boolean, WaterType, String?) -> Unit,
-    onTogglePlanted: (Boolean) -> Unit,
-    onToggleCo2: (Boolean) -> Unit,
-    onToggleWalstadMethod: (Boolean) -> Unit,
     onAddFilter: (TankFiltrationEntity) -> Unit,
     onReplaceFilter: (Long, TankFiltrationEntity) -> Unit,
     onToggleFilter: (Long, Boolean) -> Unit,
@@ -118,9 +117,11 @@ fun BioloadScreen(
     onRemoveFilter: (Long) -> Unit,
     onBuildTankSummary: () -> String?,
     onAdjustStockQuantity: (TankStockWithSpecies, Int) -> Unit,
+    onResetSimulatedStock: () -> Unit,
     onAddSandboxSpecies: (SpeciesEntity, Int, SizeStage) -> Unit,
     onDismissWaterChangeBanner: (String?) -> Unit,
     computeItemImpactLabel: (TankEntity, TankStockWithSpecies) -> String,
+    onOpenSpeciesTab: () -> Unit = {},
     contentPadding: PaddingValues
 ) {
     var showAddSpeciesDialog by remember { mutableStateOf(false) }
@@ -146,6 +147,7 @@ fun BioloadScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -181,19 +183,27 @@ fun BioloadScreen(
                 }
             }
 
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .imePadding(),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 12.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 20.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .imePadding()
+                    .aquaVerticalScrollbar(
+                        listState = listState,
+                        bottomInset = contentPadding.calculateBottomPadding() + 8.dp
+                    )
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = contentPadding.calculateBottomPadding() + 20.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
 
             item {
                 TankSelectorBar(
@@ -219,7 +229,6 @@ fun BioloadScreen(
                     breakdown = breakdown,
                     hasCo2 = workingTank.isPlanted && workingTank.hasCo2,
                     isWalstadMethod = workingTank.isWalstadMethod,
-                    filtrations = uiState.workingFiltrations,
                     overstockingCoverage = uiState.overstockingCoverage,
                     isExperiencedKeeper = uiState.isExperiencedKeeper,
                     waterChangeBannerDismissedForTier = uiState.waterChangeBannerDismissedForTier,
@@ -237,18 +246,9 @@ fun BioloadScreen(
             }
 
             item {
-                TankGeometryControlsCard(
-                    tank = workingTank,
-                    onSelectPreset = onSelectSizePreset,
-                    onApplyDimensions = onUpdateDimensions,
-                    onTogglePlanted = onTogglePlanted,
-                    onToggleCo2 = onToggleCo2,
-                    onToggleWalstadMethod = onToggleWalstadMethod
-                )
-            }
-
-            item {
                 TankFiltrationSimulatorCard(
+                    tankVolumeGal = workingTank.gallons,
+                    breakdown = breakdown,
                     filtrations = uiState.workingFiltrations,
                     filterCatalog = uiState.filterCatalog,
                     onOpenAddFilterPicker = { showAddFilterDialog = true },
@@ -270,13 +270,50 @@ fun BioloadScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Stocking Simulator", style = MaterialTheme.typography.titleMedium)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Stocking Simulator",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                )
+                                if (uiState.isStockModified) {
+                                    Surface(
+                                        onClick = onResetSimulatedStock,
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.RestartAlt,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "Modified — Reset",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             Text(
                                 "Adjust counts or add species — updates live",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         OutlinedButton(onClick = { showAddSpeciesDialog = true }) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -296,15 +333,41 @@ fun BioloadScreen(
             if (filterState.totalCount == 0) {
                 item {
                     Card(
+                        onClick = onOpenSpeciesTab,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "No species stocked yet. Tap \"Add Species\" to start stocking.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Tap to add your first fish or plant",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Open the Species tab to stock your tank and see live bioload.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             } else if (filterState.displayedItems.isEmpty()) {
@@ -377,8 +440,14 @@ fun BioloadScreen(
                     }
                 }
             }
+            }
         }
         }
+
+        AquaScrollDownIndicator(
+            listState = listState,
+            bottomPadding = contentPadding.calculateBottomPadding()
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -402,6 +471,7 @@ fun BioloadScreen(
     if (showAddFilterDialog) {
         FilterPickerDialog(
             catalog = uiState.filterCatalog,
+            initialTab = FilterPickerTab.CATALOG,
             tankId = uiState.workingTank?.id ?: 0L,
             onDismiss = { showAddFilterDialog = false },
             onSelect = { filter ->
@@ -426,26 +496,24 @@ fun BioloadScreen(
 
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BioloadBreakdownCard(
     breakdown: BioloadBreakdown,
     hasCo2: Boolean,
     isWalstadMethod: Boolean,
-    filtrations: List<TankFiltrationEntity>,
     overstockingCoverage: OverstockingCoverageResult?,
     isExperiencedKeeper: Boolean,
     waterChangeBannerDismissedForTier: String?,
     onDismissWaterChangeTip: (String?) -> Unit,
     onCopySummary: () -> Unit
 ) {
+    var howCalculatedExpanded by rememberSaveable { mutableStateOf(false) }
     val visualState = remember(breakdown, isExperiencedKeeper) {
         breakdown.toVisualState(isExperiencedAcknowledged = isExperiencedKeeper)
     }
     val palette = bioloadVisualStatePalette(visualState)
     val badgeText = visualState.statusLabel
     val statuses = AquaTrackThemeTokens.statusColors
-    val enabledFilters = filtrations.filter { it.enabled }
     val cardBorderColor = palette.accent.copy(alpha = 0.55f)
 
     Card(
@@ -455,36 +523,45 @@ private fun BioloadBreakdownCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Net Tank Bioload", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "${breakdown.footprintAreaSqIn} sq in footprint • ${formatEffectiveVolumeLabel(breakdown)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onCopySummary) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy tank summary",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Text(
+                        text = "Net Tank Bioload",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(onClick = onCopySummary) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy tank summary",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        StatusBadge(text = badgeText, palette = palette)
                     }
-                    StatusBadge(text = badgeText, palette = palette)
                 }
+                Text(
+                    text = "${breakdown.footprintAreaSqIn} sq in footprint • ${formatEffectiveVolumeLabel(breakdown)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Column(
@@ -598,40 +675,6 @@ private fun BioloadBreakdownCard(
                         )
                     }
                 }
-            } else if (breakdown.filtrationStatus == FiltrationStatus.ADEQUATE) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = statuses.caution.accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Adequate for low-tech/gentle flow (3.0x+).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = statuses.caution.content
-                    )
-                }
-            } else if (breakdown.filtrationStatus == FiltrationStatus.HIGH_FLOW) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = statuses.moderate.accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "High flow — suitable for high-tech/CO₂ setups or high-flow species.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = statuses.moderate.content
-                    )
-                }
             }
 
             OverstockingCoverageBanner(
@@ -647,87 +690,6 @@ private fun BioloadBreakdownCard(
                 visualState = visualState,
                 hasCo2 = hasCo2
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatColumn("Gross Stocking", "${breakdown.fishLoadPercent}%", MaterialTheme.colorScheme.onSurface)
-                StatColumn(
-                    "Plant Offset",
-                    "-${breakdown.plantOffsetPercent}%${if (hasCo2) " CO₂" else ""}",
-                    BioloadPlantOffset
-                )
-                StatColumn(
-                    "Filtration",
-                    "-${breakdown.filtrationOffsetPercent}%",
-                    BioloadFilterOffset
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatColumn(
-                    "Real Turnover",
-                    if (enabledFilters.isEmpty()) "0.0x" else "${breakdown.turnoverRate}x",
-                    turnoverRateColor(
-                        turnoverRate = breakdown.turnoverRate,
-                        hasActiveFilters = enabledFilters.isNotEmpty()
-                    )
-                )
-                StatColumn(
-                    "Target",
-                    "${breakdown.targetTurnoverRate}x+",
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                StatColumn(
-                    "Stages Active",
-                    buildString {
-                        if (breakdown.hasMechanicalCoverage) append("M ")
-                        if (breakdown.hasBiologicalCoverage) append("B ")
-                        if (breakdown.hasChemicalCoverage) append("C")
-                    }.trim().ifEmpty { "None" },
-                    MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "Turnover uses loaded GPH ÷ display-tank gallons (<3x flags Under-Filtered). Offsets compound multiplicatively (filter ≤35%, plants ≤25%/40% CO₂, combined ≤50%/60% CO₂) and never reduce Gross Stocking.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (breakdown.plantOffsetPercent > 10.0f) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Plant offset credits above ~10% assume active healthy growth and periodic trimming.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
 
             breakdown.advisories.forEach { advisory ->
                 Row(
@@ -745,6 +707,70 @@ private fun BioloadBreakdownCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = statuses.caution.content
                     )
+                }
+            }
+
+            Surface(
+                onClick = { howCalculatedExpanded = !howCalculatedExpanded },
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "How this is calculated",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Icon(
+                            imageVector = if (howCalculatedExpanded) {
+                                Icons.Rounded.ExpandLess
+                            } else {
+                                Icons.Rounded.ExpandMore
+                            },
+                            contentDescription = if (howCalculatedExpanded) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    if (howCalculatedExpanded) {
+                        Text(
+                            text = "Offsets compound multiplicatively (filter ≤35%, plants ≤25% / 40% CO₂, combined ≤50% / 60% CO₂) and never reduce Gross Stocking.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Plant offset credits above ~10% assume active healthy growth and periodic trimming.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Turnover uses loaded GPH ÷ display-tank gallons (below 3.0x flags Under-Filtered).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -770,291 +796,9 @@ private fun StatColumn(label: String, value: String, color: Color) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TankGeometryControlsCard(
-    tank: TankEntity,
-    onSelectPreset: (TankSizePreset) -> Unit,
-    onApplyDimensions: (Double, Double, Double, Double, Boolean, WaterType, String?) -> Unit,
-    onTogglePlanted: (Boolean) -> Unit,
-    onToggleCo2: (Boolean) -> Unit,
-    onToggleWalstadMethod: (Boolean) -> Unit
-) {
-    var showWalstadConfirmDialog by remember { mutableStateOf(false) }
-    var showWalstadInfoDialog by remember { mutableStateOf(false) }
-    var lengthText by remember(tank.id) { mutableStateOf(tank.lengthIn.toString()) }
-    var widthText by remember(tank.id) { mutableStateOf(tank.widthIn.toString()) }
-    var heightText by remember(tank.id) { mutableStateOf(tank.heightIn.toString()) }
-    var gallonsText by remember(tank.id) { mutableStateOf(tank.gallons.toString()) }
-
-    val activePreset = TankSizePreset.fromKey(tank.sizePreset)
-        ?: TankSizePreset.inferFromDimensions(tank.lengthIn, tank.widthIn, tank.heightIn, tank.gallons)
-
-    LaunchedEffect(tank.lengthIn, tank.widthIn, tank.heightIn, tank.gallons) {
-        lengthText = tank.lengthIn.toString()
-        widthText = tank.widthIn.toString()
-        heightText = tank.heightIn.toString()
-        gallonsText = tank.gallons.toString()
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("Tank Geometry, Presets & CO₂ Simulator", style = MaterialTheme.typography.titleMedium)
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TankSizePreset.selectablePresets.forEach { preset ->
-                    val chipLabel = preset.shortLabel
-                    FilterChip(
-                        selected = if (preset.isCustom) activePreset.isCustom else activePreset == preset,
-                        onClick = { onSelectPreset(preset) },
-                        label = { Text(chipLabel) }
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = lengthText,
-                    onValueChange = {
-                        lengthText = it
-                        val l = it.toDoubleOrNull()
-                        val w = widthText.toDoubleOrNull()
-                        val h = heightText.toDoubleOrNull()
-                        val nextPreset = if (activePreset.isVolumeOverride) TankSizePreset.RIMLESS_OVERRIDE else TankSizePreset.CUSTOM
-                        val g = if (nextPreset.isVolumeOverride) {
-                            gallonsText.toDoubleOrNull()
-                        } else if (l != null && w != null && h != null && l > 0 && w > 0 && h > 0) {
-                            TankSizePreset.calculateGallons(l, w, h).also { calc -> gallonsText = calc.toString() }
-                        } else {
-                            gallonsText.toDoubleOrNull()
-                        }
-                        if (l != null && w != null && h != null && g != null && l > 0 && w > 0 && h > 0 && g > 0) {
-                            onApplyDimensions(l, w, h, g, tank.hasCo2, tank.waterType, nextPreset.name)
-                        }
-                    },
-                    label = { Text("L (in)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = widthText,
-                    onValueChange = {
-                        widthText = it
-                        val l = lengthText.toDoubleOrNull()
-                        val w = it.toDoubleOrNull()
-                        val h = heightText.toDoubleOrNull()
-                        val nextPreset = if (activePreset.isVolumeOverride) TankSizePreset.RIMLESS_OVERRIDE else TankSizePreset.CUSTOM
-                        val g = if (nextPreset.isVolumeOverride) {
-                            gallonsText.toDoubleOrNull()
-                        } else if (l != null && w != null && h != null && l > 0 && w > 0 && h > 0) {
-                            TankSizePreset.calculateGallons(l, w, h).also { calc -> gallonsText = calc.toString() }
-                        } else {
-                            gallonsText.toDoubleOrNull()
-                        }
-                        if (l != null && w != null && h != null && g != null && l > 0 && w > 0 && h > 0 && g > 0) {
-                            onApplyDimensions(l, w, h, g, tank.hasCo2, tank.waterType, nextPreset.name)
-                        }
-                    },
-                    label = { Text("W (in)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = heightText,
-                    onValueChange = {
-                        heightText = it
-                        val l = lengthText.toDoubleOrNull()
-                        val w = widthText.toDoubleOrNull()
-                        val h = it.toDoubleOrNull()
-                        val nextPreset = if (activePreset.isVolumeOverride) TankSizePreset.RIMLESS_OVERRIDE else TankSizePreset.CUSTOM
-                        val g = if (nextPreset.isVolumeOverride) {
-                            gallonsText.toDoubleOrNull()
-                        } else if (l != null && w != null && h != null && l > 0 && w > 0 && h > 0) {
-                            TankSizePreset.calculateGallons(l, w, h).also { calc -> gallonsText = calc.toString() }
-                        } else {
-                            gallonsText.toDoubleOrNull()
-                        }
-                        if (l != null && w != null && h != null && g != null && l > 0 && w > 0 && h > 0 && g > 0) {
-                            onApplyDimensions(l, w, h, g, tank.hasCo2, tank.waterType, nextPreset.name)
-                        }
-                    },
-                    label = { Text("H (in)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = gallonsText,
-                    onValueChange = {
-                        gallonsText = it
-                        val l = lengthText.toDoubleOrNull()
-                        val w = widthText.toDoubleOrNull()
-                        val h = heightText.toDoubleOrNull()
-                        val g = it.toDoubleOrNull()
-                        if (l != null && w != null && h != null && g != null && l > 0 && w > 0 && h > 0 && g > 0) {
-                            onApplyDimensions(
-                                l,
-                                w,
-                                h,
-                                g,
-                                tank.hasCo2,
-                                tank.waterType,
-                                TankSizePreset.RIMLESS_OVERRIDE.name
-                            )
-                        }
-                    },
-                    label = { Text("Gal") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                WaterType.selectableOptions.forEach { option ->
-                    FilterChip(
-                        selected = tank.waterType == option,
-                        onClick = {
-                            onApplyDimensions(
-                                tank.lengthIn,
-                                tank.widthIn,
-                                tank.heightIn,
-                                tank.gallons,
-                                if (option == WaterType.FRESHWATER && tank.isPlanted) tank.hasCo2 else false,
-                                option,
-                                tank.sizePreset
-                            )
-                        },
-                        label = { Text(option.displayName) }
-                    )
-                }
-            }
-
-            if (tank.waterType == WaterType.FRESHWATER) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Planted Tank", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Enable live plant settings like CO₂ and Walstad Method",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = tank.isPlanted, onCheckedChange = onTogglePlanted)
-                }
-
-                if (tank.isPlanted) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Pressurized CO₂", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Boosts plant nutrient uptake multiplier (1.3×)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(checked = tank.hasCo2, onCheckedChange = onToggleCo2)
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Walstad Method (Dirted / Natural Planted Tank)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                IconButton(
-                                    onClick = { showWalstadInfoDialog = true },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = "About Walstad Method",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                "Suppresses <3x turnover warning and raises plant offset cap",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = tank.isWalstadMethod,
-                            onCheckedChange = { wantEnabled ->
-                                if (wantEnabled && !tank.isWalstadMethod) {
-                                    showWalstadConfirmDialog = true
-                                } else if (!wantEnabled) {
-                                    onToggleWalstadMethod(false)
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (showWalstadConfirmDialog) {
-                WalstadMethodConfirmationDialog(
-                    readOnly = false,
-                    onConfirm = {
-                        onToggleWalstadMethod(true)
-                        showWalstadConfirmDialog = false
-                    },
-                    onDismiss = { showWalstadConfirmDialog = false }
-                )
-            }
-
-            if (showWalstadInfoDialog) {
-                WalstadMethodConfirmationDialog(
-                    readOnly = true,
-                    onConfirm = { showWalstadInfoDialog = false },
-                    onDismiss = { showWalstadInfoDialog = false }
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun TankFiltrationSimulatorCard(
+    tankVolumeGal: Double,
+    breakdown: BioloadBreakdown,
     filtrations: List<TankFiltrationEntity>,
     filterCatalog: List<FilterCatalogItem>,
     onOpenAddFilterPicker: () -> Unit,
@@ -1063,6 +807,23 @@ private fun TankFiltrationSimulatorCard(
     onUpdateFilterStages: (Long, Boolean?, Boolean?, Boolean?) -> Unit,
     onRemoveFilter: (Long) -> Unit
 ) {
+    val enabledFilters = filtrations.filter { it.enabled }
+    val statuses = AquaTrackThemeTokens.statusColors
+    val adequacyLabel = when (breakdown.filtrationStatus) {
+        FiltrationStatus.NONE -> "No active filters"
+        FiltrationStatus.UNDER_FILTERED -> "Under-filtered"
+        FiltrationStatus.ADEQUATE -> "Adequate (low-tech)"
+        FiltrationStatus.OPTIMAL -> "Optimal flow"
+        FiltrationStatus.HIGH_FLOW -> "High flow"
+    }
+    val adequacyColor = when (breakdown.filtrationStatus) {
+        FiltrationStatus.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+        FiltrationStatus.UNDER_FILTERED -> statuses.danger.accent
+        FiltrationStatus.ADEQUATE -> statuses.caution.accent
+        FiltrationStatus.OPTIMAL -> statuses.optimal.accent
+        FiltrationStatus.HIGH_FLOW -> statuses.moderate.accent
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1074,11 +835,64 @@ private fun TankFiltrationSimulatorCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Filtration Equipment & Media", style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = "Pick commercial filter models or enter custom specs, then toggle active media stages.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            StatColumn(
+                                label = "Real Turnover",
+                                value = if (enabledFilters.isEmpty()) "0.0x" else "${breakdown.turnoverRate}x",
+                                color = turnoverRateColor(
+                                    turnoverRate = breakdown.turnoverRate,
+                                    hasActiveFilters = enabledFilters.isNotEmpty()
+                                )
+                            )
+                            StatColumn(
+                                label = "Target",
+                                value = "${breakdown.targetTurnoverRate}x+",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = adequacyColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, adequacyColor.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = adequacyLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = adequacyColor,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${formatSpecNumber(breakdown.totalLoadedGph)} GPH loaded ÷ ${BioloadCalculator.formatVolumeGal(tankVolumeGal)} gal display (below 3.0x flags Under-Filtered).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             if (filtrations.isEmpty()) {
                 Text(
@@ -1093,12 +907,13 @@ private fun TankFiltrationSimulatorCard(
                     val specsLine = buildList {
                         add(filter.filterType.shortLabel)
                         add("${formatSpecNumber(loadedGph)} GPH${if (isEstimated) " est." else " loaded"}")
-                        filter.maxGal?.takeIf { it > 0.0 }?.let { add("max ${formatSpecNumber(it)}g") }
                         filter.externalWaterVolumeGal.takeIf { it > 0.0 }?.let {
-                            add("+${BioloadCalculator.formatVolumeGal(it)}g water")
+                            add("+${BioloadCalculator.formatVolumeGal(it)} gal")
                         }
                         filter.wattage?.takeIf { it > 0.0 }?.let { add("${formatSpecNumber(it)}W") }
                     }.joinToString(" • ")
+
+                    val offsetCaption = formatFilterStageImpactCaption(filter, tankVolumeGal)
 
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1147,32 +962,45 @@ private fun TankFiltrationSimulatorCard(
                                     }
                                 }
                             }
-                            FlowRow(
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FilterChip(
+                                CompactStageTogglePill(
+                                    label = "Mechanical",
                                     selected = filter.hasMechanical,
                                     onClick = {
                                         onUpdateFilterStages(filter.id, !filter.hasMechanical, null, null)
                                     },
-                                    label = { Text("Mechanical") }
+                                    modifier = Modifier.weight(1f)
                                 )
-                                FilterChip(
+                                CompactStageTogglePill(
+                                    label = "Biological",
                                     selected = filter.hasBiological,
                                     onClick = {
                                         onUpdateFilterStages(filter.id, null, !filter.hasBiological, null)
                                     },
-                                    label = { Text("Biological") }
+                                    modifier = Modifier.weight(1f)
                                 )
-                                FilterChip(
+                                CompactStageTogglePill(
+                                    label = "Chemical",
                                     selected = filter.hasChemical,
                                     onClick = {
                                         onUpdateFilterStages(filter.id, null, null, !filter.hasChemical)
                                     },
-                                    label = { Text("Chemical") }
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
+                            Text(
+                                text = offsetCaption,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (!filter.enabled || !filter.hasBiological) {
+                                    statuses.caution.content
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
                             if (filter.catalogId == FilterCatalogItem.CUSTOM_ID) {
                                 Text(
                                     text = "Custom specs • ${filter.mediaBaskets} basket(s)",
@@ -1207,6 +1035,96 @@ private fun TankFiltrationSimulatorCard(
             }
         }
     }
+}
+
+@Composable
+private fun CompactStageTogglePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun formatFilterStageImpactCaption(
+    filter: TankFiltrationEntity,
+    tankVolumeGal: Double
+): String {
+    if (!filter.enabled) {
+        return "Filter disabled · Contributing -0.0% bioload offset."
+    }
+    val offsetPct = computeFilterOffsetPercent(filter, tankVolumeGal)
+    val offsetText = String.format(Locale.US, "%.1f", offsetPct)
+    val capText = BioloadMathConfig.TOTAL_FILTER_OFFSET_CAP.toInt()
+    val allActive = filter.hasMechanical && filter.hasBiological && filter.hasChemical
+    if (allActive) {
+        return "All 3 stages active · Contributing -$offsetText% bioload offset (max -$capText% cap)."
+    }
+    val missing = buildList {
+        if (!filter.hasBiological) add("Biological (reduces bio-media credit)")
+        if (!filter.hasMechanical) add("Mechanical (debris can foul bio-media faster)")
+        if (!filter.hasChemical) add("Chemical (optional polishing stage off)")
+    }
+    return "Contributing -$offsetText% bioload offset · Missing: ${missing.joinToString(", ")}."
+}
+
+private fun computeFilterOffsetPercent(
+    filter: TankFiltrationEntity,
+    tankVolumeGal: Double
+): Double {
+    if (!filter.enabled || !tankVolumeGal.isFinite() || tankVolumeGal <= 0.0) return 0.0
+    val input = BioloadCalculator.toFilterInput(filter)
+    val (loadedGph, _) = BioloadMathEngine.resolveLoadedGph(input)
+    val turnover = (loadedGph / tankVolumeGal).coerceAtLeast(0.0)
+    val turnoverCredit = min(
+        BioloadMathConfig.TURNOVER_CREDIT_CAP,
+        turnover * BioloadMathConfig.TURNOVER_CREDIT_MULT
+    )
+    val volumeCredit = min(
+        BioloadMathConfig.BIOMEDIA_CREDIT_CAP,
+        (input.bioMediaVolumeLiters / tankVolumeGal) * BioloadMathConfig.BIOMEDIA_RATIO_MULT
+    )
+    return min(
+        BioloadMathConfig.TOTAL_FILTER_OFFSET_CAP,
+        min(BioloadMathConfig.BASE_FILTER_OFFSET_CAP, turnoverCredit + volumeCredit)
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

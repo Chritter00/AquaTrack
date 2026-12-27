@@ -17,8 +17,12 @@ object AquaTrackViewModelFactories {
                 backupManager = container.backupManager,
                 photoRepository = container.speciesPhotoRepository,
                 selectedTankIdFlow = container.selectedTankId,
+                hasCompletedOnboardingFlow = container.hasCompletedOnboarding,
+                volumeUnitFlow = container.volumeUnit,
+                temperatureUnitFlow = container.temperatureUnit,
                 hardnessUnitFlow = container.hardnessUnit,
                 isExperiencedKeeperFlow = container.isExperiencedKeeper,
+                localAlertsEnabledFlow = container.localAlertsEnabled,
                 tankBannerStatesFlow = container.tankBannerStates,
                 dismissedConflictsByTankFlow = container.dismissedConflictsByTank
             )

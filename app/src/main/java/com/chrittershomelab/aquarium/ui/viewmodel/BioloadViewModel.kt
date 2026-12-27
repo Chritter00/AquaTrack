@@ -151,6 +151,7 @@ data class BioloadUiState(
     val overstockingCoverage: OverstockingCoverageResult? = null,
     val isExperiencedKeeper: Boolean = false,
     val waterChangeBannerDismissedForTier: String? = null,
+    val isStockModified: Boolean = false,
     val allSpecies: List<SpeciesEntity> = emptyList(),
     val filterCatalog: List<FilterCatalogItem> = emptyList()
 )
@@ -165,6 +166,9 @@ class BioloadViewModel(
 ) : ViewModel() {
 
     private val filterCatalogFlow = MutableStateFlow<List<FilterCatalogItem>>(emptyList())
+
+    // Tracks the pre-stepper stocking snapshot (stockId -> original quantity) while user previews changes.
+    private val stockBaselineFlow = MutableStateFlow<Pair<Long, Map<Long, com.chrittershomelab.aquarium.data.local.entity.TankStockEntity>>?>(null)
 
     private data class SavedTankBundle(
         val tank: TankEntity?,
@@ -233,14 +237,23 @@ class BioloadViewModel(
     val uiState: StateFlow<BioloadUiState> = combine(
         computedStateFlow,
         isExperiencedKeeperFlow,
-        tankBannerStatesFlow
-    ) { state, isExperiencedKeeper, bannerStates ->
+        tankBannerStatesFlow,
+        stockBaselineFlow
+    ) { state, isExperiencedKeeper, bannerStates, baselinePair ->
         val tankId = state.workingTank?.id ?: state.savedTank?.id
         val tankBanner = tankId?.let { bannerStates[it] }
             ?: com.chrittershomelab.aquarium.domain.TankBioloadBannerState()
+        val isModified = if (tankId != null && baselinePair != null && baselinePair.first == tankId) {
+            val currentById = state.workingStock.associate { it.stock.id to it.stock.quantity }
+            val baselineById = baselinePair.second.mapValues { it.value.quantity }
+            currentById != baselineById
+        } else {
+            false
+        }
         state.copy(
             isExperiencedKeeper = isExperiencedKeeper,
-            waterChangeBannerDismissedForTier = tankBanner.waterChangeBannerDismissedForTier
+            waterChangeBannerDismissedForTier = tankBanner.waterChangeBannerDismissedForTier,
+            isStockModified = isModified
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BioloadUiState())
 
@@ -432,9 +445,32 @@ class BioloadViewModel(
     }
 
     fun adjustStockQuantity(item: TankStockWithSpecies, delta: Int) {
+        val tankId = uiState.value.savedTank?.id ?: return
+        val currentBaseline = stockBaselineFlow.value
+        if (currentBaseline == null || currentBaseline.first != tankId) {
+            stockBaselineFlow.value = tankId to uiState.value.workingStock.associate {
+                it.stock.id to it.stock
+            }
+        }
         val nextQty = (item.stock.quantity + delta).coerceAtLeast(0)
         viewModelScope.launch {
             repository.updateStockQuantity(item.stock, nextQty)
+        }
+    }
+
+    fun resetSimulatedStock() {
+        val tankId = uiState.value.savedTank?.id ?: return
+        val baselinePair = stockBaselineFlow.value ?: return
+        if (baselinePair.first != tankId) {
+            stockBaselineFlow.value = null
+            return
+        }
+        val baselineMap = baselinePair.second
+        stockBaselineFlow.value = null
+        viewModelScope.launch {
+            baselineMap.values.forEach { savedStock ->
+                repository.updateStockQuantity(savedStock, savedStock.quantity)
+            }
         }
     }
 
@@ -461,7 +497,7 @@ class BioloadViewModel(
                     quantity = qty,
                     hasCo2 = tank.hasCo2
                 )
-                "-%.1f filter pts".format(offset)
+                "-%.1f plant offset".format(offset)
             }
 
             SpeciesCategory.FISH,

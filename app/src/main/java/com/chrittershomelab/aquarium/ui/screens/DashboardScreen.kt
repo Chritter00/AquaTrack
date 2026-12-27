@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -78,10 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -90,7 +86,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -109,84 +104,36 @@ import com.chrittershomelab.aquarium.domain.BioloadCalculator
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.OverstockingCoverageResult
 import com.chrittershomelab.aquarium.domain.ParameterConflict
-import com.chrittershomelab.aquarium.domain.ParameterReadingStatus
-import com.chrittershomelab.aquarium.domain.TankParameterCalculator
-import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
 import com.chrittershomelab.aquarium.domain.WalstadBalanceStatus
-import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.model.BioloadBreakdown
 import com.chrittershomelab.aquarium.domain.model.FiltrationStatus
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.ui.components.BioloadSegmentedBar
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
+import com.chrittershomelab.aquarium.ui.components.HomeWaterParametersCard
 import com.chrittershomelab.aquarium.ui.components.OverstockingCoverageBanner
-import com.chrittershomelab.aquarium.ui.components.RecommendedParametersCard
 import com.chrittershomelab.aquarium.ui.components.SpeciesThumbnail
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
 import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
+import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
+import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.components.bioloadVisualStatePalette
 import com.chrittershomelab.aquarium.ui.components.toVisualState
 import com.chrittershomelab.aquarium.ui.components.copyToClipboard
 import com.chrittershomelab.aquarium.ui.components.formatShortDateTime
-import com.chrittershomelab.aquarium.ui.components.waterHealthPalette
+import com.chrittershomelab.aquarium.ui.onboarding.SpotlightTargetId
+import com.chrittershomelab.aquarium.ui.onboarding.spotlightTarget
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.theme.BioloadFilterOffset
 import com.chrittershomelab.aquarium.ui.theme.BioloadPlantOffset
 import com.chrittershomelab.aquarium.ui.viewmodel.DashboardUiState
-import com.chrittershomelab.aquarium.ui.viewmodel.WaterLogsViewModel
 import kotlinx.coroutines.launch
 
 private val DashboardCardRadius = 22.dp
 private val DashboardCardSpacing = 18.dp
 private val DashboardCardPadding = 16.dp
 private val PillShape = RoundedCornerShape(999.dp)
-
-private fun Modifier.verticalLazyListScrollbar(
-    state: LazyListState,
-    color: Color,
-    width: Dp = 3.dp,
-    endPadding: Dp = 4.dp,
-    topInset: Dp = 8.dp,
-    bottomInset: Dp = 8.dp,
-    minThumbHeight: Dp = 32.dp
-): Modifier = drawWithContent {
-    drawContent()
-
-    val layoutInfo = state.layoutInfo
-    val totalItems = layoutInfo.totalItemsCount
-    val visibleItems = layoutInfo.visibleItemsInfo
-    if (totalItems == 0 || visibleItems.isEmpty()) return@drawWithContent
-    if (!state.canScrollForward && !state.canScrollBackward) return@drawWithContent
-
-    val topPx = topInset.toPx()
-    val bottomPx = bottomInset.toPx()
-    val trackHeight = (size.height - topPx - bottomPx).coerceAtLeast(1f)
-
-    val averageItemSize = visibleItems.sumOf { it.size }.toFloat() / visibleItems.size
-    val estimatedTotalHeight = (averageItemSize * totalItems)
-        .coerceAtLeast(size.height + 1f)
-    val viewportHeight = layoutInfo.viewportSize.height.toFloat().coerceAtLeast(1f)
-
-    val firstVisible = visibleItems.first()
-    val scrollOffset = (firstVisible.index * averageItemSize) - firstVisible.offset
-    val maxScrollOffset = (estimatedTotalHeight - viewportHeight).coerceAtLeast(1f)
-    val progress = (scrollOffset / maxScrollOffset).coerceIn(0f, 1f)
-
-    val rawThumbHeight = (viewportHeight / estimatedTotalHeight) * trackHeight
-    val thumbHeight = rawThumbHeight.coerceIn(minThumbHeight.toPx().coerceAtMost(trackHeight), trackHeight)
-    val thumbTop = topPx + progress * (trackHeight - thumbHeight)
-    val thumbWidthPx = width.toPx()
-    val thumbLeft = size.width - endPadding.toPx() - thumbWidthPx
-    val cornerRadius = CornerRadius(thumbWidthPx / 2f, thumbWidthPx / 2f)
-
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(x = thumbLeft, y = thumbTop),
-        size = Size(width = thumbWidthPx, height = thumbHeight),
-        cornerRadius = cornerRadius
-    )
-}
 
 @Composable
 fun DashboardScreen(
@@ -197,8 +144,10 @@ fun DashboardScreen(
     onEditTankClick: (TankEntity) -> Unit,
     onOpenSettingsSheet: () -> Unit,
     onBuildTankSummary: () -> String?,
+    onNavigateToTab: (Int) -> Unit = {},
     onOpenSpeciesTab: () -> Unit,
     onOpenWaterLogsTab: () -> Unit,
+    onOpenLogWaterTest: (WaterParameterKey?) -> Unit = { onOpenWaterLogsTab() },
     onOpenRemindersTab: () -> Unit,
     @Suppress("UNUSED_PARAMETER") onCompleteReminder: (Long) -> Unit,
     onUpdateStockQuantity: (TankStockWithSpecies, Int) -> Unit,
@@ -216,15 +165,7 @@ fun DashboardScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     val bottomBarPadding = contentPadding.calculateBottomPadding()
-    val bottomBarPaddingPx = with(LocalDensity.current) { bottomBarPadding.roundToPx() }
     val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
-    val showScrollDownHint by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex == 0 &&
-                listState.firstVisibleItemScrollOffset == 0 &&
-                listState.canScrollForward
-        }
-    }
     var highlightedConflictNames by remember(uiState.tank?.id) { mutableStateOf<Set<String>>(emptySet()) }
     var conflictHighlightLabel by remember(uiState.tank?.id) { mutableStateOf<String?>(null) }
     var selectedResidentForEdit by remember { mutableStateOf<TankStockWithSpecies?>(null) }
@@ -300,19 +241,16 @@ fun DashboardScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .aquaVerticalScrollbar(
+                        listState = listState,
+                        bottomInset = bottomBarPadding + 8.dp
+                    )
             ) {
-                val scrollbarColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                 val backgroundColor = MaterialTheme.colorScheme.background
 
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalLazyListScrollbar(
-                            state = listState,
-                            color = scrollbarColor,
-                            bottomInset = bottomBarPadding + 8.dp
-                        ),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -355,6 +293,7 @@ fun DashboardScreen(
                                 isExperiencedKeeper = uiState.isExperiencedKeeper,
                                 waterChangeBannerDismissedForTier = uiState.waterChangeBannerDismissedForTier,
                                 onDismissWaterChangeTip = onDismissWaterChangeBanner,
+                                onClick = { onNavigateToTab(1) },
                                 onCopySummary = {
                                     val text = onBuildTankSummary()
                                     if (text != null) {
@@ -368,22 +307,16 @@ fun DashboardScreen(
                         }
                     }
 
-                    item(key = "water_test_card") {
-                        WaterChemistrySnapshotCard(
+                    item(key = "water_parameters_card") {
+                        HomeWaterParametersCard(
                             latestLog = uiState.latestWaterLog,
                             recommendations = uiState.recommendations,
-                            onOpenWaterLogsTab = onOpenWaterLogsTab
-                        )
-                    }
-
-                    item(key = "recommended_params_card") {
-                        RecommendedParametersCard(
-                            recommendations = uiState.recommendations,
-                            latestLog = uiState.latestWaterLog,
                             hardnessUnit = hardnessUnit,
-                            useCompactGrid = true,
                             cornerRadius = DashboardCardRadius,
                             dismissedConflictSignatures = uiState.dismissedConflictSignatures,
+                            onLogNewTestClick = { onOpenLogWaterTest(null) },
+                            onLogParameterClick = { param -> onOpenLogWaterTest(param) },
+                            onOpenWaterLogsTab = { onNavigateToTab(3) },
                             onConflictClick = handleConflictClick,
                             onDismissConflicts = onDismissConflicts
                         )
@@ -393,6 +326,7 @@ fun DashboardScreen(
                         UpcomingMaintenanceCard(
                             reminders = uiState.upcomingReminders,
                             overdueCount = uiState.overdueCount,
+                            onClick = { onNavigateToTab(4) },
                             onOpenRemindersTab = onOpenRemindersTab
                         )
                     }
@@ -407,6 +341,7 @@ fun DashboardScreen(
                                 highlightedConflictNames = emptySet()
                                 conflictHighlightLabel = null
                             },
+                            onHeaderClick = { onNavigateToTab(2) },
                             onAddSpeciesClick = onOpenSpeciesTab,
                             onResidentClick = { selectedResidentForEdit = it }
                         )
@@ -440,50 +375,10 @@ fun DashboardScreen(
                 }
 
                 // Subtle floating down-chevron pill shown at top of Home screen to cue scrolling
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showScrollDownHint,
-                    enter = fadeIn(animationSpec = tween(250)),
-                    exit = fadeOut(animationSpec = tween(180)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = bottomBarPadding + 10.dp)
-                ) {
-                    Surface(
-                        onClick = {
-                            scope.launch {
-                                val layoutInfo = listState.layoutInfo
-                                val total = layoutInfo.totalItemsCount
-                                if (total > 1) {
-                                    val visibleBottom = layoutInfo.viewportEndOffset - bottomBarPaddingPx
-                                    val nextIndex = layoutInfo.visibleItemsInfo
-                                        .firstOrNull { it.offset + it.size > visibleBottom }
-                                        ?.index
-                                        ?: (layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 1)
-                                    listState.animateScrollToItem(nextIndex.coerceIn(1, total - 1))
-                                }
-                            }
-                        },
-                        shape = PillShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.semantics {
-                            contentDescription = "Scroll down to more cards"
-                        }
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
+                AquaScrollDownIndicator(
+                    listState = listState,
+                    bottomPadding = bottomBarPadding
+                )
             }
         }
 
@@ -575,7 +470,10 @@ private fun DashboardTopHeader(
                     )
                 }
             }
-            IconButton(onClick = onOpenSettings) {
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.spotlightTarget(SpotlightTargetId.SETTINGS_ICON)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Settings, Photos & Backup",
@@ -595,6 +493,7 @@ private fun BioloadSnapshotCard(
     isExperiencedKeeper: Boolean,
     waterChangeBannerDismissedForTier: String?,
     onDismissWaterChangeTip: (String?) -> Unit,
+    onClick: () -> Unit,
     onCopySummary: () -> Unit
 ) {
     val visualState = remember(bioload, isExperiencedKeeper) {
@@ -611,6 +510,7 @@ private fun BioloadSnapshotCard(
     val walstadStatus = if (tank.isWalstadMethod) bioload.walstadBalanceStatus else null
 
     Card(
+        onClick = onClick,
         shape = RoundedCornerShape(DashboardCardRadius),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
@@ -839,193 +739,11 @@ private fun BioloadStatPill(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WaterChemistrySnapshotCard(
-    latestLog: WaterLogEntity?,
-    recommendations: TankParameterRecommendations?,
-    onOpenWaterLogsTab: () -> Unit
-) {
-    val statuses = AquaTrackThemeTokens.statusColors
-    val health = WaterLogsViewModel.evaluateHealth(latestLog)
-    val palette = waterHealthPalette(health)
-
-    Card(
-        shape = RoundedCornerShape(DashboardCardRadius),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(DashboardCardPadding),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Header row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Latest Water Test",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (latestLog != null) {
-                            "Logged ${formatShortDateTime(latestLog.timestampMillis)}"
-                        } else {
-                            "No parameter tests recorded yet"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                StatusBadge(text = health.label, palette = palette)
-            }
-
-            // Metric pills with status indicator dots
-            if (latestLog != null) {
-                val phDotColor = when (
-                    TankParameterCalculator.evaluateReading(
-                        parameter = WaterParameterKey.PH,
-                        value = latestLog.ph,
-                        range = recommendations?.ph,
-                        ammoniaPpm = latestLog.ammoniaPpm,
-                        nitritePpm = latestLog.nitritePpm
-                    )
-                ) {
-                    ParameterReadingStatus.OUT_OF_RANGE -> statuses.danger.accent
-                    ParameterReadingStatus.BORDERLINE -> statuses.caution.accent
-                    ParameterReadingStatus.IN_RANGE,
-                    ParameterReadingStatus.STABLE_MINOR_VARIANCE -> statuses.optimal.accent
-                    else -> if (latestLog.ph < 6.0 || latestLog.ph > 8.4) statuses.caution.accent else statuses.optimal.accent
-                }
-
-                val tempDotColor = when (
-                    TankParameterCalculator.evaluateReading(
-                        WaterParameterKey.TEMP_F,
-                        latestLog.tempF,
-                        recommendations?.temperature
-                    )
-                ) {
-                    ParameterReadingStatus.OUT_OF_RANGE -> statuses.danger.accent
-                    ParameterReadingStatus.BORDERLINE -> statuses.caution.accent
-                    ParameterReadingStatus.IN_RANGE,
-                    ParameterReadingStatus.STABLE_MINOR_VARIANCE -> statuses.optimal.accent
-                    else -> statuses.optimal.accent
-                }
-
-                val nh3DotColor = when {
-                    latestLog.ammoniaPpm > 0.25 -> statuses.danger.accent
-                    latestLog.ammoniaPpm > 0.05 -> statuses.caution.accent
-                    else -> statuses.optimal.accent
-                }
-
-                val no2DotColor = when {
-                    latestLog.nitritePpm > 0.25 -> statuses.danger.accent
-                    latestLog.nitritePpm > 0.05 -> statuses.caution.accent
-                    else -> statuses.optimal.accent
-                }
-
-                val maxNo3 = recommendations?.maxNitratePpm ?: 40.0
-                val no3DotColor = when {
-                    latestLog.nitratePpm > maxNo3 + 10.0 -> statuses.danger.accent
-                    latestLog.nitratePpm > maxNo3 -> statuses.caution.accent
-                    else -> statuses.optimal.accent
-                }
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    WaterMetricDotPill(WaterChemistryLabels.PH, "%.1f".format(latestLog.ph), phDotColor)
-                    WaterMetricDotPill(WaterChemistryLabels.TEMP, "%.1f°F".format(latestLog.tempF), tempDotColor)
-                    WaterMetricDotPill(WaterChemistryLabels.AMMONIA, "%.2f".format(latestLog.ammoniaPpm), nh3DotColor)
-                    WaterMetricDotPill(WaterChemistryLabels.NITRITE, "%.2f".format(latestLog.nitritePpm), no2DotColor)
-                    WaterMetricDotPill(WaterChemistryLabels.NITRATE, "%.0f".format(latestLog.nitratePpm), no3DotColor)
-                }
-            }
-
-            // Action row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilledTonalButton(
-                    onClick = onOpenWaterLogsTab,
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Log New Test", style = MaterialTheme.typography.labelLarge)
-                }
-                TextButton(onClick = onOpenWaterLogsTab) {
-                    Text(
-                        text = "View Logs & Trends",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WaterMetricDotPill(
-    label: String,
-    value: String,
-    dotColor: Color
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
 @Composable
 private fun UpcomingMaintenanceCard(
     reminders: List<MaintenanceReminderEntity>,
     overdueCount: Int,
+    onClick: () -> Unit,
     onOpenRemindersTab: () -> Unit
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
@@ -1037,6 +755,7 @@ private fun UpcomingMaintenanceCard(
     }
 
     Card(
+        onClick = onClick,
         shape = RoundedCornerShape(DashboardCardRadius),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
@@ -1225,6 +944,7 @@ private fun ResidentsCarouselSection(
     highlightedConflictNames: Set<String>,
     conflictHighlightLabel: String?,
     onClearConflictHighlight: () -> Unit,
+    onHeaderClick: () -> Unit,
     onAddSpeciesClick: () -> Unit,
     onResidentClick: (TankStockWithSpecies) -> Unit
 ) {
@@ -1244,7 +964,11 @@ private fun ResidentsCarouselSection(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onHeaderClick)
+                    .padding(vertical = 4.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1307,26 +1031,40 @@ private fun ResidentsCarouselSection(
 
         if (carouselState.totalCount == 0) {
             Card(
+                onClick = onAddSpeciesClick,
                 shape = RoundedCornerShape(DashboardCardRadius),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(DashboardCardPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "No fish, invertebrates, or plants stocked yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
-                    OutlinedButton(
-                        onClick = onAddSpeciesClick,
-                        shape = PillShape
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text("Browse Species Catalog")
+                        Text(
+                            text = "Tap to add your first fish or plant",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Browse the offline species catalog to start stocking your tank.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

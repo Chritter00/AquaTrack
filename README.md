@@ -9,33 +9,56 @@ AquaTrack helps fish keepers plan tank setups, track inhabitants and plants sepa
 
 
 
-## 📊 Development Status: ~30% Complete (Early Alpha)
+## 📊 Development Status: v0.8-alpha (~35% Complete — Early Alpha)
 
 | Tank Type | Status |
 | :--- | :--- |
-| **Freshwater & Planted** | Core stocking, v2 bioload/offset math, Walstad support, water-log editing, offline species catalog, filtration checks, and maintenance reminders are functional. |
+| **Freshwater & Planted** | Core stocking, v2 bioload/offset math, Walstad support, water-log editing, offline species catalog, filtration checks, onboarding tour, unit preferences, optional self-hosted sync, and maintenance reminders are functional. |
 | **Marine & Brackish** | Early planning — salinity/parameter handling, marine species workflows, and dedicated filtration/bioload rules still need significant work. |
 
 *(Looking for experienced marine/saltwater hobbyists to help test and guide marine features as development ramps up.)*
 
 ## ✨ Current Features
 
-- **Offline Species Catalog:** Bundled 18,606-species FishBase freshwater dataset (built via DuckDB) so common and niche species load instantly offline, with support for species renaming.
-- **Resident Organization:** Separate tracking for fish, plants, and invertebrates within each tank, paired with auto-fetched species photos.
+- **Offline Species Catalog:** Bundled 18,606-species FishBase freshwater dataset (built via DuckDB) so common and niche species load instantly offline, with support for species renaming and cached care profiles.
+- **Resident Organization:** Separate tracking for fish, plants, and invertebrates within each tank, paired with auto-fetched species photos and custom tank banner photos.
 - **Bioload, Filtration & Walstad Math (v2):** Computes gross stocking load alongside multiplicative/capped filtration and plant offsets, chemical media bonuses, geometric tank-profile checks, Walstad method support, and under-filtration warnings.
-- **Water Logs & Chemistry Evaluation:** Add and edit water tests in a bottom-sheet form, track trends and swings, view card status summaries, and read beginner-friendly labels (e.g., Ammonia (NH₃), Nitrate (NO₃)) with GH/KH in ppm.
+- **Water Logs & Chemistry Evaluation:** Add and edit water tests in a bottom-sheet form, track trends and swings, view card status summaries, and read beginner-friendly labels (e.g., Ammonia (NH₃), Nitrate (NO₃)) with configurable volume (`gal`/`L`), temperature (`°F`/`°C`), and hardness (`dGH`/`dKH` or `ppm`) units.
+- **Onboarding & App Tour:** Guided first-run setup wizard and interactive spotlight tour that can be replayed from Settings.
 - **Maintenance & Reminders:** Time-of-day maintenance reminders with calendar sync and per-tank overstocking/water-change banner controls.
-- **Ad-Free & Privacy-First:** No ads, no subscriptions, no required accounts—just direct APK installs and local persistence (Room DB v12 with migrations).
+- **Self-Hosted Sync (Optional):** Back up and sync your data with a self-hosted AquaTrack Docker server on your local network using last-write-wins resolution.
+- **In-App Updates & Changelog:** Built-in GitHub Release update checker and on-demand "What's New" changelog viewer.
+- **Ad-Free & Privacy-First:** No ads, no subscriptions, no required accounts—just direct APK installs and local persistence (Room DB v13 with migrations).
+
+## 🐳 Self-Hosted Docker Server (Optional)
+
+You can run the optional AquaTrack backup & sync backend locally using the published GitHub Container Registry (GHCR) image:
+
+```bash
+# Pull the versioned release or latest image
+docker pull ghcr.io/chritter00/aquatrack:0.8-alpha
+# or:
+docker pull ghcr.io/chritter00/aquatrack:latest
+
+# Run the container (adjust volume path, port, and API_SECRET as needed)
+docker run -d \
+  --name aquatrack \
+  --restart unless-stopped \
+  -p 8112:8080 \
+  -e API_SECRET=change-me \
+  -v /path/to/aquatrack-data:/app/data \
+  ghcr.io/chritter00/aquatrack:0.8-alpha
+```
 
 ## 🛠 Tech Stack
 
-- **Platform:** Android (Native)
-- **Language & UI:** Kotlin, Jetpack Compose
-- **Persistence & Data:** Room (v12), offline FishBase freshwater catalog (DuckDB-processed)
+- **Platform:** Android (Native, API 29+)
+- **Language & UI:** Kotlin, Jetpack Compose, Material 3
+- **Persistence & Data:** Room (v13), offline FishBase freshwater catalog (DuckDB-processed)
 
 ## 📦 Installation
 
-This app is distributed via direct APK builds attached to GitHub Releases rather than the Play Store. Download the latest APK from the Releases tab once available and install it on your Android device (API 30+).
+This app is distributed via direct APK builds attached to GitHub Releases rather than the Play Store. Download the latest APK (`v0.8-alpha`) from the Releases tab and install it on your Android device (Android 10 / API 29+).
 
 ## 🤝 Credits & Acknowledgments
 

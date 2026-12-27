@@ -16,8 +16,13 @@ import com.chrittershomelab.aquarium.data.repository.FishBaseRepository
 import com.chrittershomelab.aquarium.data.repository.HobbyVariantRepository
 import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
 import com.chrittershomelab.aquarium.data.repository.PlantRepository
+import com.chrittershomelab.aquarium.data.sync.DevSyncManager
+import com.chrittershomelab.aquarium.data.sync.SyncApiClient
+import com.chrittershomelab.aquarium.data.sync.SyncPreferences
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
+import com.chrittershomelab.aquarium.domain.TemperatureUnit
+import com.chrittershomelab.aquarium.domain.VolumeUnit
 import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.reminders.ReminderScheduler
@@ -79,12 +84,21 @@ class AppContainer(context: Context) {
     val appUpdateManager: AppUpdateManager = AppUpdateManager(
         context = appContext,
         baseOkHttpClient = okHttpClient,
-        preferences = updatePreferences,
-        scheduler = appUpdateScheduler
+        preferences = updatePreferences
+    )
+    val devSyncManager: DevSyncManager = DevSyncManager(
+        context = appContext,
+        database = database,
+        preferences = SyncPreferences(appContext),
+        apiClient = SyncApiClient(context = appContext)
     )
     val selectedTankId: MutableStateFlow<Long?> = MutableStateFlow(preferences.getSelectedTankId())
+    val hasCompletedOnboarding: MutableStateFlow<Boolean> = MutableStateFlow(preferences.hasCompletedOnboarding())
+    val volumeUnit: MutableStateFlow<VolumeUnit> = MutableStateFlow(preferences.getVolumeUnit())
+    val temperatureUnit: MutableStateFlow<TemperatureUnit> = MutableStateFlow(preferences.getTemperatureUnit())
     val hardnessUnit: MutableStateFlow<HardnessUnit> = MutableStateFlow(preferences.getHardnessUnit())
     val isExperiencedKeeper: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isExperiencedKeeper())
+    val localAlertsEnabled: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isLocalAlertsEnabled())
     val tankBannerStates: MutableStateFlow<Map<Long, TankBioloadBannerState>> =
         MutableStateFlow(preferences.loadAllTankBannerStates())
     val dismissedConflictsByTank: MutableStateFlow<Map<Long, Set<String>>> =
@@ -103,9 +117,7 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
         container = AppContainer(this)
         ReminderNotificationHelper.ensureChannel(this)
         AppUpdateNotificationHelper.ensureChannel(this)
-        if (container.updatePreferences.isAutoCheckEnabled()) {
-            container.appUpdateScheduler.schedulePeriodicCheck()
-        }
+        container.appUpdateScheduler.cancelPeriodicCheck()
         appScope.launch {
             container.repository.ensureSeededAndScheduled()
             runCatching { container.fishBaseRepository.preloadAndLogSummary() }

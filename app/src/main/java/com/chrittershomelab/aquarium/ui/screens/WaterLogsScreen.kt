@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +73,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -84,7 +86,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
@@ -92,13 +93,13 @@ import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
-import com.chrittershomelab.aquarium.ui.components.RecommendedParametersCard
-import com.chrittershomelab.aquarium.ui.components.StatusBadge
 import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
+import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
+import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
+import com.chrittershomelab.aquarium.ui.components.WaterChemistryTargetsCard
 import com.chrittershomelab.aquarium.ui.components.formatShortDateTime
-import com.chrittershomelab.aquarium.ui.components.waterHealthPalette
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
-import com.chrittershomelab.aquarium.ui.viewmodel.WaterHealthStatus
+import com.chrittershomelab.aquarium.ui.viewmodel.WaterLogLaunchRequest
 import com.chrittershomelab.aquarium.ui.viewmodel.WaterLogsUiState
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -154,12 +155,25 @@ fun WaterLogsScreen(
     onDeleteWaterLog: (WaterLogEntity) -> Unit,
     onConsumeSnackbar: () -> Unit = {},
     contentPadding: PaddingValues,
-    hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D
+    hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+    pendingLogRequest: WaterLogLaunchRequest? = null,
+    onConsumePendingLogRequest: () -> Unit = {}
 ) {
     var showAddSheet by remember { mutableStateOf(false) }
+    var addSheetFocusParam by remember { mutableStateOf<WaterParameterKey?>(null) }
     var editingLog by remember { mutableStateOf<WaterLogEntity?>(null) }
     var logPendingDelete by remember { mutableStateOf<WaterLogEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(pendingLogRequest?.requestId, uiState.tank?.id) {
+        val request = pendingLogRequest ?: return@LaunchedEffect
+        if (uiState.tank != null) {
+            addSheetFocusParam = request.focusParameter
+            showAddSheet = true
+            onConsumePendingLogRequest()
+        }
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val message = uiState.snackbarMessage ?: return@LaunchedEffect
@@ -167,8 +181,17 @@ fun WaterLogsScreen(
         onConsumeSnackbar()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .aquaVerticalScrollbar(
+                listState = listState,
+                topInset = contentPadding.calculateTopPadding() + 8.dp,
+                bottomInset = contentPadding.calculateBottomPadding() + 8.dp
+            )
+    ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -220,18 +243,15 @@ fun WaterLogsScreen(
             }
 
             item {
-                WaterHealthSummaryCard(
+                WaterChemistryTargetsCard(
                     healthStatus = uiState.healthStatus,
-                    latestLog = uiState.latestLog
-                )
-            }
-
-            item {
-                RecommendedParametersCard(
-                    recommendations = uiState.recommendations,
                     latestLog = uiState.latestLog,
-                    recentLogs = uiState.logs,
-                    hardnessUnit = hardnessUnit
+                    recommendations = uiState.recommendations,
+                    hardnessUnit = hardnessUnit,
+                    onLogParameterClick = { param ->
+                        addSheetFocusParam = param
+                        showAddSheet = true
+                    }
                 )
             }
 
@@ -273,6 +293,11 @@ fun WaterLogsScreen(
             }
         }
 
+        AquaScrollDownIndicator(
+            listState = listState,
+            bottomPadding = contentPadding.calculateBottomPadding()
+        )
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -286,10 +311,15 @@ fun WaterLogsScreen(
             editingLog = null,
             latestLog = uiState.latestLog,
             hardnessUnit = hardnessUnit,
-            onDismiss = { showAddSheet = false },
+            initialFocusParam = addSheetFocusParam,
+            onDismiss = {
+                showAddSheet = false
+                addSheetFocusParam = null
+            },
             onSave = { _, ph, tempF, nh3, no2, no3, notes, gh, kh, tds, po4 ->
                 onAddWaterLog(ph, tempF, nh3, no2, no3, notes, gh, kh, tds, po4)
                 showAddSheet = false
+                addSheetFocusParam = null
             }
         )
     }
@@ -609,127 +639,6 @@ private fun WaterTrendSparklineCard(logs: List<WaterLogEntity>) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WaterHealthSummaryCard(
-    healthStatus: WaterHealthStatus,
-    latestLog: WaterLogEntity?
-) {
-    val palette = waterHealthPalette(healthStatus)
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.55f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Science,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Current Chemistry", style = MaterialTheme.typography.titleMedium)
-                }
-                StatusBadge(text = healthStatus.label, palette = palette)
-            }
-
-            if (latestLog != null) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ParameterStat(
-                            label = WaterChemistryLabels.PH,
-                            value = "%.1f".format(latestLog.ph),
-                            warn = latestLog.ph < 6.0 || latestLog.ph > 8.4,
-                            modifier = Modifier.weight(1f)
-                        )
-                        ParameterStat(
-                            label = WaterChemistryLabels.TEMP,
-                            value = "%.1f°F".format(latestLog.tempF),
-                            warn = false,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ParameterStat(
-                            label = WaterChemistryLabels.AMMONIA,
-                            value = "%.2f".format(latestLog.ammoniaPpm),
-                            warn = latestLog.ammoniaPpm > 0.05,
-                            modifier = Modifier.weight(1f)
-                        )
-                        ParameterStat(
-                            label = WaterChemistryLabels.NITRITE,
-                            value = "%.2f".format(latestLog.nitritePpm),
-                            warn = latestLog.nitritePpm > 0.05,
-                            modifier = Modifier.weight(1f)
-                        )
-                        ParameterStat(
-                            label = WaterChemistryLabels.NITRATE,
-                            value = "%.0f".format(latestLog.nitratePpm),
-                            warn = latestLog.nitratePpm > 40.0,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = "No water tests recorded yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ParameterStat(
-    label: String,
-    value: String,
-    warn: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val statuses = AquaTrackThemeTokens.statusColors
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (warn) statuses.danger.accent else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1
-        )
     }
 }
 
@@ -1085,6 +994,7 @@ private fun WaterLogFormBottomSheet(
     editingLog: WaterLogEntity?,
     latestLog: WaterLogEntity?,
     hardnessUnit: HardnessUnit,
+    initialFocusParam: WaterParameterKey? = null,
     onDismiss: () -> Unit,
     onSave: (Long, Double, Double, Double, Double, Double, String, Double?, Double?, Double?, Double?) -> Unit
 ) {
@@ -1105,11 +1015,38 @@ private fun WaterLogFormBottomSheet(
     var po4Text by remember(initialSnapshot) { mutableStateOf(initialSnapshot.po4Text) }
     var notes by remember(initialSnapshot) { mutableStateOf(initialSnapshot.notes) }
 
+    val focusRequiresAdvanced = initialFocusParam in setOf(
+        WaterParameterKey.GH,
+        WaterParameterKey.KH,
+        WaterParameterKey.TDS
+    )
     val hasInitialAdvanced = initialSnapshot.ghText.isNotBlank() ||
         initialSnapshot.khText.isNotBlank() ||
         initialSnapshot.tdsText.isNotBlank() ||
         initialSnapshot.po4Text.isNotBlank()
-    var showAdvanced by remember(initialSnapshot) { mutableStateOf(isEditMode && hasInitialAdvanced) }
+    var showAdvanced by remember(initialSnapshot, initialFocusParam) {
+        mutableStateOf((isEditMode && hasInitialAdvanced) || focusRequiresAdvanced)
+    }
+    val phFocusRequester = remember { FocusRequester() }
+    val tempFocusRequester = remember { FocusRequester() }
+    val ghFocusRequester = remember { FocusRequester() }
+    val khFocusRequester = remember { FocusRequester() }
+    val tdsFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(initialFocusParam) {
+        val target = when (initialFocusParam) {
+            WaterParameterKey.PH -> phFocusRequester
+            WaterParameterKey.TEMP_F -> tempFocusRequester
+            WaterParameterKey.GH -> ghFocusRequester
+            WaterParameterKey.KH -> khFocusRequester
+            WaterParameterKey.TDS -> tdsFocusRequester
+            null -> null
+        }
+        if (target != null) {
+            kotlinx.coroutines.delay(180)
+            runCatching { target.requestFocus() }
+        }
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
@@ -1225,6 +1162,7 @@ private fun WaterLogFormBottomSheet(
                     singleLine = true,
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(phFocusRequester)
                         .testTag("water_log_ph_input")
                 )
                 OutlinedTextField(
@@ -1237,6 +1175,7 @@ private fun WaterLogFormBottomSheet(
                     singleLine = true,
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(tempFocusRequester)
                         .testTag("water_log_temp_input")
                 )
             }
@@ -1326,6 +1265,7 @@ private fun WaterLogFormBottomSheet(
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(ghFocusRequester)
                                 .testTag("water_log_gh_input")
                         )
                         OutlinedTextField(
@@ -1338,6 +1278,7 @@ private fun WaterLogFormBottomSheet(
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(khFocusRequester)
                                 .testTag("water_log_kh_input")
                         )
                     }
@@ -1359,6 +1300,7 @@ private fun WaterLogFormBottomSheet(
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(tdsFocusRequester)
                                 .testTag("water_log_tds_input")
                         )
                         OutlinedTextField(

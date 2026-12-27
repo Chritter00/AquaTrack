@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,6 +108,8 @@ import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
 import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
+import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
+import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.components.formatRelativeDue
 import com.chrittershomelab.aquarium.ui.components.formatShortDateTime
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
@@ -205,6 +208,7 @@ fun RemindersScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var completeTarget by remember { mutableStateOf<MaintenanceReminderEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(uiState.snackbar?.id) {
         val current = uiState.snackbar
@@ -222,8 +226,17 @@ fun RemindersScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .aquaVerticalScrollbar(
+                listState = listState,
+                topInset = contentPadding.calculateTopPadding() + 8.dp,
+                bottomInset = contentPadding.calculateBottomPadding() + 8.dp
+            )
+    ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -407,6 +420,11 @@ fun RemindersScreen(
                 }
             }
         }
+
+        AquaScrollDownIndicator(
+            listState = listState,
+            bottomPadding = contentPadding.calculateBottomPadding()
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,
