@@ -174,13 +174,15 @@ fun turnoverRateColor(turnoverRate: Double, hasActiveFilters: Boolean): Color {
     }
 }
 
+@Composable
 fun formatEffectiveVolumeLabel(breakdown: BioloadBreakdown): String {
-    val eff = BioloadCalculator.formatVolumeGal(breakdown.effectiveVolumeGallons)
+    val volumeUnit = com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit.current
+    val eff = BioloadCalculator.formatVolume(breakdown.effectiveVolumeGallons, volumeUnit)
     return if (breakdown.externalFilterWaterGallons > 0.0) {
-        val ext = BioloadCalculator.formatVolumeGal(breakdown.externalFilterWaterGallons)
-        "$eff gal effective (+$ext gal filter)"
+        val ext = BioloadCalculator.formatVolume(breakdown.externalFilterWaterGallons, volumeUnit)
+        "$eff effective (+$ext filter)"
     } else {
-        "$eff gal effective"
+        "$eff effective"
     }
 }
 
@@ -296,13 +298,14 @@ fun TankSelectorBar(
                                 )
                             }
                         }
+                        val volumeUnit = com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit.current
                         if (selectedTank != null) {
                             val subtitleText = if (showWaterTypeInSubtitle) {
-                                val volumeText = "${BioloadCalculator.formatVolumeGal(selectedTank.gallons)} Gal"
+                                val volumeText = BioloadCalculator.formatVolume(selectedTank.gallons, volumeUnit)
                                 "$volumeText • ${selectedTank.waterType.displayName}"
                             } else {
                                 val co2Label = if (!showTankBanner && selectedTank.isPlanted && selectedTank.hasCo2) " • CO₂" else ""
-                                "${selectedTank.gallons.toInt()} gal$co2Label"
+                                "${BioloadCalculator.formatVolume(selectedTank.gallons, volumeUnit)}$co2Label"
                             }
                             Text(
                                 text = subtitleText,
@@ -336,7 +339,7 @@ fun TankSelectorBar(
                                         fontWeight = if (tank.id == selectedTank?.id) FontWeight.Bold else FontWeight.Normal
                                     )
                                     Text(
-                                        text = "${tank.gallons.toInt()} gal • ${tank.waterType.displayName}",
+                                        text = "${BioloadCalculator.formatVolume(tank.gallons, com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit.current)} • ${tank.waterType.displayName}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -412,7 +415,8 @@ fun TankSelectorBar(
             }
 
             // Concise metadata strip beneath photo (or beneath header if no photo is set)
-            val tempStatus = TankPhotoTransformMath.formatTempLabel(latestTempF)
+            val tempUnit = com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current
+            val tempStatus = TankPhotoTransformMath.formatTempLabel(latestTempF, tempUnit)
             val metadataText = if (selectedTank.isPlanted) {
                 val co2Status = if (selectedTank.hasCo2) "Injected" else "Not Injected"
                 val lightStatus = TankPhotoTransformMath.formatLightHours(selectedTank.lightHoursPerDay)

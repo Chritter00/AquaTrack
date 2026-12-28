@@ -360,7 +360,12 @@ fun SpeciesCareProfileSection(
                     if (species.tempMinF != null && species.tempMaxF != null) {
                         CompactSpecTag(
                             "Temp",
-                            WaterParameterKey.TEMP_F.formatRange(species.tempMinF, species.tempMaxF),
+                            WaterParameterKey.TEMP_F.formatRange(
+                                species.tempMinF,
+                                species.tempMaxF,
+                                hardnessUnit,
+                                com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current
+                            ),
                             statuses.neutral
                         )
                     }

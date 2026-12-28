@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.chrittershomelab.aquarium.data.local.dao.MaintenanceReminderDao
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesCareCacheDao
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesDao
+import com.chrittershomelab.aquarium.data.local.dao.SyncTombstoneDao
 import com.chrittershomelab.aquarium.data.local.dao.TankDao
 import com.chrittershomelab.aquarium.data.local.dao.TankFiltrationDao
 import com.chrittershomelab.aquarium.data.local.dao.TankStockDao
@@ -18,6 +19,7 @@ import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesCareCacheEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.SyncTombstoneEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
@@ -35,9 +37,10 @@ import java.util.UUID
         WaterLogEntity::class,
         MaintenanceReminderEntity::class,
         MaintenanceLogEntity::class,
-        SpeciesCareCacheEntity::class
+        SpeciesCareCacheEntity::class,
+        SyncTombstoneEntity::class
     ],
-    version = 18,
+    version = 20,
     exportSchema = true
 )
 @TypeConverters(AquaTrackConverters::class)
@@ -49,10 +52,11 @@ abstract class AquaTrackDatabase : RoomDatabase() {
     abstract fun waterLogDao(): WaterLogDao
     abstract fun maintenanceReminderDao(): MaintenanceReminderDao
     abstract fun speciesCareCacheDao(): SpeciesCareCacheDao
+    abstract fun syncTombstoneDao(): SyncTombstoneDao
 
     companion object {
         const val DATABASE_NAME = "aquatrack.db"
-        const val SCHEMA_VERSION = 18
+        const val SCHEMA_VERSION = 20
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -513,6 +517,38 @@ abstract class AquaTrackDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_tombstones` (
+                        `id` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `tankId` TEXT NOT NULL,
+                        `syncId` TEXT,
+                        `deleted` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_sync_tombstones_type` ON `sync_tombstones` (`type`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_sync_tombstones_updatedAt` ON `sync_tombstones` (`updatedAt`)"
+                )
+            }
+        }
+
+        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `isPublicShowcase` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AquaTrackDatabase? = null
 
@@ -540,7 +576,9 @@ abstract class AquaTrackDatabase : RoomDatabase() {
                         MIGRATION_14_15,
                         MIGRATION_15_16,
                         MIGRATION_16_17,
-                        MIGRATION_17_18
+                        MIGRATION_17_18,
+                        MIGRATION_18_19,
+                        MIGRATION_19_20
                     )
                     .build()
                     .also { instance = it }

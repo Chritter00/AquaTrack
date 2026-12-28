@@ -124,6 +124,13 @@ class SyncPreferences(context: Context) {
         prefs.edit { putLong(photoUploadKey(tankId), timestamp) }
     }
 
+    fun hasUnsyncedChanges(): Boolean =
+        prefs.getBoolean(KEY_HAS_UNSYNCED_CHANGES, false)
+
+    fun setHasUnsyncedChanges(dirty: Boolean) {
+        prefs.edit { putBoolean(KEY_HAS_UNSYNCED_CHANGES, dirty) }
+    }
+
     private fun photoUploadKey(tankId: Long): String = "${KEY_PHOTO_UPLOAD_PREFIX}$tankId"
 
     companion object {
@@ -141,6 +148,7 @@ class SyncPreferences(context: Context) {
         const val KEY_API_KEY = "sync_api_key"
         const val KEY_LAST_SYNC_TIMESTAMP = "last_sync_timestamp"
         const val KEY_LAST_PULL_TIMESTAMP = "last_pull_timestamp"
+        const val KEY_HAS_UNSYNCED_CHANGES = "has_unsynced_changes"
         const val KEY_PHOTO_UPLOAD_PREFIX = "tank_photo_uploaded_at_"
 
         /**

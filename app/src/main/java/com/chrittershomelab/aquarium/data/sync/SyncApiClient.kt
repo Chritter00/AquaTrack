@@ -91,6 +91,7 @@ class SyncApiClient(
 
         val request = Request.Builder()
             .url("$normalized/api/health")
+            .header("Connection", "close")
             .get()
             .build()
 
@@ -98,7 +99,7 @@ class SyncApiClient(
         try {
             pingClient.newCall(request).execute().use { response ->
                 val elapsedMs = System.currentTimeMillis() - startMs
-                // Drain body to allow connection reuse
+                // Drain body before closing connection
                 response.body?.string()
                 if (BuildConfig.DEBUG) {
                     Log.d(TAG, "Ping <- ${response.code} $normalized/api/health (${elapsedMs}ms)")
@@ -301,6 +302,7 @@ class SyncApiClient(
 
                 val request = Request.Builder()
                     .url("$normalized/api/health")
+                    .header("Connection", "close")
                     .get()
                     .build()
 

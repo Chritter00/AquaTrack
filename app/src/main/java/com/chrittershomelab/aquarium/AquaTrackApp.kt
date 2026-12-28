@@ -1,7 +1,10 @@
 package com.chrittershomelab.aquarium
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
+import android.widget.Toast
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.chrittershomelab.aquarium.data.backup.AquaTrackBackupManager
@@ -36,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 class AppContainer(context: Context) {
@@ -114,6 +118,7 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
         private set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var startedActivityCount: Int = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -122,8 +127,30 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
         AppUpdateNotificationHelper.ensureChannel(this)
         container.appUpdateScheduler.cancelPeriodicCheck()
         container.devSyncManager.startNetworkMonitoring()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                if (startedActivityCount == 0) {
+                    container.devSyncManager.startAutoSyncLoop()
+                }
+                startedActivityCount++
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (startedActivityCount == 0) {
+                    container.devSyncManager.stopAutoSyncLoop()
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         appScope.launch {
             container.repository.ensureSeededAndScheduled()
+            container.devSyncManager.startLocalChangeTracking()
             runCatching { container.fishBaseRepository.preloadAndLogSummary() }
             container.speciesPhotoRepository.reconcileStoredPhotoUris()
             if (container.preferences.isPostRestoreSyncNeeded()) {
@@ -134,6 +161,20 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
                     scope = appScope,
                     userInitiated = false
                 )
+            }
+            // Trigger automatic background sync on app launch without blocking UI.
+            // Fails silently if neither Local nor Remote endpoint returns HTTP 200.
+            val syncResult = runCatching {
+                container.devSyncManager.syncNow(silent = true)
+            }.getOrNull()
+            if (syncResult != null && syncResult.success) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@AquaTrackApp,
+                        syncResult.toastMessage,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }

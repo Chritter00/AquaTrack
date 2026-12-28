@@ -149,6 +149,23 @@ class FishBaseRepositoryTest {
         assertTrue(l046.first().isVariant)
         assertEquals("hypancistrus-zebra", l046.first().slug)
 
+        val albino = repo.search("albino cory")
+        assertTrue("Expected albino cory to return matches", albino.isNotEmpty())
+        assertTrue("Expected Albino Cory variant to rank first", albino.first().isVariant)
+        assertEquals("Albino Cory", albino.first().displayCommonName)
+        assertEquals("osteogaster-aenea-albino-bronze-cory", albino.first().variantId)
+        assertEquals("osteogaster-aenea", albino.first().slug)
+        val baseBronzeIndex = albino.indexOfFirst { !it.isVariant && it.slug == "osteogaster-aenea" }
+        if (baseBronzeIndex != -1) {
+            assertTrue("Expected Albino Cory to rank above base Osteogaster aenea", 0 < baseBronzeIndex)
+        }
+
+        val venezuelan = repo.search("venezuelan cory")
+        assertTrue("Expected venezuelan cory to return matches", venezuelan.isNotEmpty())
+        assertTrue("Expected Venezuelan Orange Cory variant to rank first", venezuelan.first().isVariant)
+        assertEquals("Venezuelan Orange Cory", venezuelan.first().displayCommonName)
+        assertEquals("osteogaster-aenea-venezuelan-orange-cory", venezuelan.first().variantId)
+
         val defaultLimited = repo.search("a")
         assertEquals(25, defaultLimited.size)
     }

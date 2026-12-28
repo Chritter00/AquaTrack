@@ -37,6 +37,16 @@ enum class TemperatureUnit(val displayLabel: String, val shortLabel: String) {
     FAHRENHEIT(displayLabel = "Fahrenheit (°F)", shortLabel = "°F"),
     CELSIUS(displayLabel = "Celsius (°C)", shortLabel = "°C");
 
+    fun toDisplayValue(tempF: Double): Double = when (this) {
+        FAHRENHEIT -> tempF
+        CELSIUS -> (tempF - 32.0) * 5.0 / 9.0
+    }
+
+    fun toFahrenheit(displayValue: Double): Double = when (this) {
+        FAHRENHEIT -> displayValue
+        CELSIUS -> (displayValue * 9.0 / 5.0) + 32.0
+    }
+
     companion object {
         fun fromKey(raw: String?): TemperatureUnit =
             entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FAHRENHEIT
@@ -107,7 +117,16 @@ enum class WaterParameterKey(
     private val isHardness: Boolean
         get() = this == GH || this == KH
 
-    fun formatValue(value: Double, hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
+    fun formatValue(
+        value: Double,
+        hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT
+    ): String {
+        if (this == TEMP_F) {
+            val displayVal = temperatureUnit.toDisplayValue(value)
+            val rounded = "%.1f".format(displayVal).trimEnd('0').trimEnd('.')
+            return "$rounded${temperatureUnit.shortLabel}"
+        }
         if (isHardness && hardnessUnit == HardnessUnit.PPM) {
             return "${hardnessUnit.toDisplayValue(value).roundToInt()} ppm"
         }
@@ -120,7 +139,20 @@ enum class WaterParameterKey(
         return if (unit.isEmpty()) formatted else "$formatted$unit"
     }
 
-    fun formatRange(min: Double, max: Double, hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
+    fun formatRange(
+        min: Double,
+        max: Double,
+        hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT
+    ): String {
+        if (this == TEMP_F) {
+            val minD = temperatureUnit.toDisplayValue(min)
+            val maxD = temperatureUnit.toDisplayValue(max)
+            val minStr = "%.1f".format(minD).trimEnd('0').trimEnd('.')
+            val maxStr = "%.1f".format(maxD).trimEnd('0').trimEnd('.')
+            val base = if (abs(minD - maxD) < 0.05) minStr else "$minStr–$maxStr"
+            return "$base${temperatureUnit.shortLabel}"
+        }
         if (isHardness && hardnessUnit == HardnessUnit.PPM) {
             val minPpm = hardnessUnit.toDisplayValue(min).roundToInt()
             val maxPpm = hardnessUnit.toDisplayValue(max).roundToInt()
@@ -163,11 +195,19 @@ data class ParameterSwingWarning(
     val previousTimestampMillis: Long,
     val latestTimestampMillis: Long
 ) {
-    fun describe(hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
-        val prev = parameter.formatValue(previousValue, hardnessUnit)
-        val curr = parameter.formatValue(latestValue, hardnessUnit)
+    fun describe(
+        hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT
+    ): String {
+        val prev = parameter.formatValue(previousValue, hardnessUnit, temperatureUnit)
+        val curr = parameter.formatValue(latestValue, hardnessUnit, temperatureUnit)
         val direction = if (delta >= 0) "rose" else "dropped"
-        val deltaStr = parameter.formatValue(abs(delta), hardnessUnit)
+        val deltaStr = if (parameter == WaterParameterKey.TEMP_F && temperatureUnit == TemperatureUnit.CELSIUS) {
+            val dC = abs(delta) * 5.0 / 9.0
+            "%.1f°C".format(dC).trimEnd('0').trimEnd('.')
+        } else {
+            parameter.formatValue(abs(delta), hardnessUnit, temperatureUnit)
+        }
         return "${parameter.label} $direction by $deltaStr ($prev → $curr)"
     }
 }
@@ -190,10 +230,13 @@ data class ParameterConflict(
     val signature: String
         get() = "${parameter.name}|${lowMaxSpecies.commonName}:${lowMaxSpecies.min}-${lowMaxSpecies.max}|${highMinSpecies.commonName}:${highMinSpecies.min}-${highMinSpecies.max}"
 
-    fun describe(hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
+    fun describe(
+        hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT
+    ): String {
         val paramLabel = parameter.label
-        val highRange = parameter.formatRange(highMinSpecies.min, highMinSpecies.max, hardnessUnit)
-        val lowRange = parameter.formatRange(lowMaxSpecies.min, lowMaxSpecies.max, hardnessUnit)
+        val highRange = parameter.formatRange(highMinSpecies.min, highMinSpecies.max, hardnessUnit, temperatureUnit)
+        val lowRange = parameter.formatRange(lowMaxSpecies.min, lowMaxSpecies.max, hardnessUnit, temperatureUnit)
         return "$paramLabel conflict: ${lowMaxSpecies.commonName} needs $lowRange, while ${highMinSpecies.commonName} needs $highRange."
     }
 }
@@ -210,7 +253,10 @@ data class SweetSpotRange(
     val hasConflict: Boolean
         get() = conflict != null
 
-    fun formatTarget(hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
+    fun formatTarget(
+        hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT
+    ): String {
         if (hasConflict) return "Conflict"
         val isSinglePoint = when (parameter) {
             WaterParameterKey.PH -> abs(max - min) < 0.05
@@ -230,17 +276,19 @@ data class SweetSpotRange(
                 WaterParameterKey.PH -> parameter.formatRange(
                     (min - 0.2).coerceAtLeast(0.0),
                     (max + 0.2).coerceAtMost(14.0),
-                    hardnessUnit
+                    hardnessUnit,
+                    temperatureUnit
                 )
                 WaterParameterKey.GH, WaterParameterKey.KH -> parameter.formatRange(
                     (min - 1.0).coerceAtLeast(0.0),
                     max + 1.0,
-                    hardnessUnit
+                    hardnessUnit,
+                    temperatureUnit
                 )
-                else -> parameter.formatRange(min, max, hardnessUnit)
+                else -> parameter.formatRange(min, max, hardnessUnit, temperatureUnit)
             }
         } else {
-            parameter.formatRange(min, max, hardnessUnit)
+            parameter.formatRange(min, max, hardnessUnit, temperatureUnit)
         }
     }
 }

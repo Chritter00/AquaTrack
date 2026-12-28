@@ -40,7 +40,8 @@ data class TankEntity(
     val photoRotationDeg: Float = 0f,
     val photoUpdatedAt: Long = 0L,
     val lightHoursPerDay: Float = 8f,
-    val isPlanted: Boolean = false
+    val isPlanted: Boolean = false,
+    val isPublicShowcase: Boolean = false
 )
 
 @Entity(
@@ -286,4 +287,20 @@ data class SpeciesCareCacheEntity(
     val iucnStatus: String? = null,
     val lede: String? = null,
     val fetchedAtMillis: Long
+)
+
+@Entity(
+    tableName = "sync_tombstones",
+    indices = [
+        Index(value = ["type"]),
+        Index(value = ["updatedAt"])
+    ]
+)
+data class SyncTombstoneEntity(
+    @PrimaryKey val id: String,
+    val type: String,
+    val tankId: String,
+    val syncId: String? = null,
+    val deleted: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis()
 )

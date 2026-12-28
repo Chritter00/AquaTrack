@@ -147,6 +147,27 @@ data class EndpointResolutionResult(
         get() = activeUrl != null
 }
 
+data class SyncResult(
+    val success: Boolean,
+    val pulledCount: Int = 0,
+    val pushedCount: Int = 0,
+    val photosUploaded: Int = 0,
+    val activeUrl: String? = null,
+    val serverTime: Long = 0L,
+    val errorMessage: String? = null
+) {
+    /**
+     * Concise user-facing notification message per sync direction.
+     */
+    val toastMessage: String
+        get() = when {
+            pulledCount > 0 && pushedCount > 0 -> "Synced (pulled from Web UI & pushed from app)"
+            pulledCount > 0 -> "Synced (pulled from Web UI)"
+            pushedCount > 0 -> "Synced (pushed from app)"
+            else -> "Synced"
+        }
+}
+
 data class DevSyncUiState(
     val localServerUrl: String = SyncPreferences.DEFAULT_LOCAL_SERVER_URL,
     val remoteServerUrl: String = SyncPreferences.DEFAULT_REMOTE_SERVER_URL,

@@ -558,7 +558,10 @@ private fun BioloadSnapshotCard(
                     }
                 }
                 Text(
-                    text = "${BioloadCalculator.formatVolumeGal(tank.gallons)} gal",
+                    text = BioloadCalculator.formatVolume(
+                        tank.gallons,
+                        com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit.current
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

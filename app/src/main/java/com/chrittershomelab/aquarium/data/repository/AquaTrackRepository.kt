@@ -9,6 +9,7 @@ import com.chrittershomelab.aquarium.data.local.dao.ReminderCompletionResult
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.SyncTombstoneEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
@@ -43,6 +44,26 @@ class AquaTrackRepository(
     private val stockDao = database.tankStockDao()
     private val waterLogDao = database.waterLogDao()
     private val reminderDao = database.maintenanceReminderDao()
+    private val tombstoneDao = database.syncTombstoneDao()
+
+    private suspend fun recordTombstone(
+        id: String,
+        type: String,
+        tankId: Long,
+        syncId: String? = null,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        tombstoneDao.upsert(
+            SyncTombstoneEntity(
+                id = id,
+                type = type,
+                tankId = tankId.toString(),
+                syncId = syncId,
+                deleted = true,
+                updatedAt = updatedAt
+            )
+        )
+    }
 
     suspend fun ensureSeededAndScheduled() {
         val plantProfiles = runCatching {
@@ -82,8 +103,34 @@ class AquaTrackRepository(
     }
 
     suspend fun deleteTank(tank: TankEntity) {
+        val now = System.currentTimeMillis()
         val tankReminders = reminderDao.observeRemindersForTank(tank.id).first()
         tankReminders.forEach { reminderScheduler.cancelReminder(it.id) }
+        val filtrations = filtrationDao.getFiltrationsForTank(tank.id)
+        val stockList = stockDao.getAllStock().filter { it.tankId == tank.id }
+        val waterLogs = waterLogDao.getAllLogs().filter { it.tankId == tank.id }
+        val tombstones = mutableListOf(
+            SyncTombstoneEntity(
+                id = "tank_${tank.id}",
+                type = "tank",
+                tankId = tank.id.toString(),
+                deleted = true,
+                updatedAt = now
+            )
+        )
+        tankReminders.forEach {
+            tombstones.add(SyncTombstoneEntity("reminder_${it.id}", "maintenance_reminder", tank.id.toString(), null, true, now))
+        }
+        filtrations.forEach {
+            tombstones.add(SyncTombstoneEntity("filtration_${it.id}", "tank_filtration", tank.id.toString(), null, true, now))
+        }
+        stockList.forEach {
+            tombstones.add(SyncTombstoneEntity("stock_${it.id}", "tank_stock", tank.id.toString(), null, true, now))
+        }
+        waterLogs.forEach {
+            tombstones.add(SyncTombstoneEntity("water_log_${it.id}", "water_log", tank.id.toString(), it.syncId, true, now))
+        }
+        tombstoneDao.upsertAll(tombstones)
         tankDao.delete(tank)
     }
 
@@ -139,6 +186,10 @@ class AquaTrackRepository(
     }
 
     suspend fun deleteFiltration(filtrationId: Long) {
+        val existing = filtrationDao.getById(filtrationId)
+        if (existing != null) {
+            recordTombstone("filtration_${existing.id}", "tank_filtration", existing.tankId)
+        }
         filtrationDao.deleteById(filtrationId)
     }
 
@@ -225,6 +276,18 @@ class AquaTrackRepository(
             if (fetched.isEmpty()) {
                 return@withTransaction Triple(emptyList<SpeciesEntity>(), 0, emptyList<SpeciesEntity>())
             }
+            val now = System.currentTimeMillis()
+            tombstoneDao.upsertAll(
+                fetched.map {
+                    SyncTombstoneEntity(
+                        id = "species_${it.id}",
+                        type = "species",
+                        tankId = "0",
+                        deleted = true,
+                        updatedAt = now
+                    )
+                }
+            )
             val removed = uniqueIds.chunked(DELETE_CHUNK_SIZE).sumOf { speciesDao.deleteByIds(it) }
             val remaining = if (photosDir != null) speciesDao.getAllSpecies() else emptyList()
             Triple(fetched, removed, remaining)
@@ -263,13 +326,19 @@ class AquaTrackRepository(
 
     suspend fun updateStockQuantity(stock: TankStockEntity, newQuantity: Int) {
         if (newQuantity <= 0) {
+            recordTombstone("stock_${stock.id}", "tank_stock", stock.tankId)
             stockDao.delete(stock)
         } else {
+            tombstoneDao.deleteById("stock_${stock.id}")
             stockDao.update(stock.copy(quantity = newQuantity))
         }
     }
 
     suspend fun removeStock(stockId: Long) {
+        val existing = stockDao.getById(stockId)
+        if (existing != null) {
+            recordTombstone("stock_${existing.id}", "tank_stock", existing.tankId)
+        }
         stockDao.deleteById(stockId)
     }
 
@@ -284,7 +353,10 @@ class AquaTrackRepository(
 
     suspend fun updateWaterLog(log: WaterLogEntity) = waterLogDao.update(log)
 
-    suspend fun deleteWaterLog(log: WaterLogEntity) = waterLogDao.delete(log)
+    suspend fun deleteWaterLog(log: WaterLogEntity) {
+        recordTombstone("water_log_${log.id}", "water_log", log.tankId, syncId = log.syncId)
+        waterLogDao.delete(log)
+    }
 
     // Reminders & Completion Logs
     fun observeRemindersForTank(tankId: Long): Flow<List<MaintenanceReminderEntity>> =
@@ -408,6 +480,7 @@ class AquaTrackRepository(
         if (reminder.calendarEventId != null) {
             calendarSyncManager?.deleteEvent(reminder.calendarEventId)
         }
+        recordTombstone("reminder_${reminder.id}", "maintenance_reminder", reminder.tankId)
         reminderDao.delete(reminder)
         reminderScheduler.cancelReminder(reminder.id)
     }

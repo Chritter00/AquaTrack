@@ -538,14 +538,15 @@ private fun HomeEnvironmentParameterRow(
         Modifier
     }
 
+    val temperatureUnit = com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current
     val currentText = item.loggedValue?.let {
-        item.parameter.formatValue(it, hardnessUnit)
+        item.parameter.formatValue(it, hardnessUnit, temperatureUnit)
     } ?: "--"
 
     val targetText = when {
         range == null -> "Target: --"
         range.hasConflict -> "Target: Conflict"
-        else -> "Target: ${range.formatTarget(hardnessUnit)}"
+        else -> "Target: ${range.formatTarget(hardnessUnit, temperatureUnit)}"
     }
 
     Surface(
@@ -786,10 +787,11 @@ fun WaterChemistryTargetsCard(
             // Stacked parameter rows
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Temp
+                val temperatureUnit = com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current
                 ChemistryTargetRow(
                     label = WaterChemistryLabels.TEMP,
-                    currentValue = tempEval.loggedValue?.let { WaterParameterKey.TEMP_F.formatValue(it) } ?: "--",
-                    targetValue = tempEval.range?.formatTarget(hardnessUnit) ?: "--",
+                    currentValue = tempEval.loggedValue?.let { WaterParameterKey.TEMP_F.formatValue(it, hardnessUnit, temperatureUnit) } ?: "--",
+                    targetValue = tempEval.range?.formatTarget(hardnessUnit, temperatureUnit) ?: "--",
                     statusText = when {
                         tempEval.range?.hasConflict == true -> "Conflict"
                         tempEval.loggedValue == null -> null
@@ -1195,8 +1197,9 @@ internal fun CompatibilityConflictsBanner(
                             Text(
                                 text = if (compact && displayedConflicts.size == 1) {
                                     val c = displayedConflicts.first()
-                                    val highRange = c.parameter.formatRange(c.highMinSpecies.min, c.highMinSpecies.max, hardnessUnit)
-                                    val lowRange = c.parameter.formatRange(c.lowMaxSpecies.min, c.lowMaxSpecies.max, hardnessUnit)
+                                    val tempUnitConflict = com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current
+                                val highRange = c.parameter.formatRange(c.highMinSpecies.min, c.highMinSpecies.max, hardnessUnit, tempUnitConflict)
+                                    val lowRange = c.parameter.formatRange(c.lowMaxSpecies.min, c.lowMaxSpecies.max, hardnessUnit, tempUnitConflict)
                                     "${c.parameter.label} Conflict: ${c.lowMaxSpecies.commonName} needs $lowRange, while ${c.highMinSpecies.commonName} needs $highRange."
                                 } else {
                                     "Compatibility Conflict Detected"

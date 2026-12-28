@@ -2453,7 +2453,7 @@ private fun ExtractedCareMetadataCard(draft: ImportedSpeciesDraft) {
             )
             draft.minTankGallons?.let { gallons ->
                 Text(
-                    text = "Min Tank: ${formatOneDecimal(gallons)} gal",
+                    text = "Min Tank: ${com.chrittershomelab.aquarium.domain.BioloadCalculator.formatVolume(gallons, com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit.current)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3249,13 +3249,9 @@ private fun AquaristAtlasCareCard(
                 val tempMinF = careSheet.tempMinF
                 val tempMaxF = careSheet.tempMaxF
                 if (tempMinF != null && tempMaxF != null) {
-                    val tempC = if (careSheet.tempMinC != null && careSheet.tempMaxC != null) {
-                        " (${formatOneDecimal(careSheet.tempMinC)}–${formatOneDecimal(careSheet.tempMaxC)}°C)"
-                    } else {
-                        ""
-                    }
+                    val tempUnit = com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current
                     Text(
-                        text = "Temp: ${formatOneDecimal(tempMinF)}–${formatOneDecimal(tempMaxF)}°F$tempC",
+                        text = "Temp: ${com.chrittershomelab.aquarium.domain.WaterParameterKey.TEMP_F.formatRange(tempMinF, tempMaxF, temperatureUnit = tempUnit)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

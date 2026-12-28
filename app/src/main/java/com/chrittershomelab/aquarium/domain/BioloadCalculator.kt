@@ -488,6 +488,13 @@ object BioloadCalculator {
         }
     }
 
+    fun formatVolume(gallons: Double, volumeUnit: VolumeUnit = VolumeUnit.GALLONS): String {
+        return when (volumeUnit) {
+            VolumeUnit.GALLONS -> "${formatVolumeGal(gallons)} gal"
+            VolumeUnit.LITERS -> "${"%.1f".format(volumeUnit.fromGallons(gallons))} L"
+        }
+    }
+
     private fun formatWholeOrOne(value: Double): String {
         val rounded = roundOneDecimalDouble(value)
         return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else "%.1f".format(rounded)

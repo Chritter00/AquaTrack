@@ -239,7 +239,11 @@ fun AquaTrackRoot(
         return
     }
 
-    CompositionLocalProvider(LocalSpotlightTargetRegistry provides spotlightRegistry) {
+    CompositionLocalProvider(
+        LocalSpotlightTargetRegistry provides spotlightRegistry,
+        com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit provides volumeUnit,
+        com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit provides temperatureUnit
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -622,11 +626,8 @@ fun AquaTrackRoot(
             onDevSyncTestConnection = {
                 coroutineScope.launch { devSyncManager.testConnection() }
             },
-            onDevSyncPushLocalData = {
-                coroutineScope.launch { devSyncManager.pushLocalData() }
-            },
-            onDevSyncPullFromServer = {
-                coroutineScope.launch { devSyncManager.pullFromServer(since = 0L) }
+            onDevSyncNow = {
+                coroutineScope.launch { devSyncManager.syncNow(silent = false) }
             },
             onDevSyncRestoreFromExport = {
                 coroutineScope.launch { devSyncManager.restoreFromExport() }

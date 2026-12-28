@@ -11,6 +11,7 @@ import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesCareCacheEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.SyncTombstoneEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
@@ -60,6 +61,9 @@ interface TankFiltrationDao {
 
     @Query("SELECT * FROM tank_filtrations ORDER BY tankId ASC, id ASC")
     suspend fun getAllFiltrations(): List<TankFiltrationEntity>
+
+    @Query("SELECT * FROM tank_filtrations WHERE id = :filtrationId LIMIT 1")
+    suspend fun getById(filtrationId: Long): TankFiltrationEntity?
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(filtration: TankFiltrationEntity): Long
@@ -190,6 +194,9 @@ interface TankStockDao {
 
     @Query("SELECT * FROM tank_stock ORDER BY tankId ASC, id ASC")
     suspend fun getAllStock(): List<TankStockEntity>
+
+    @Query("SELECT * FROM tank_stock WHERE id = :stockId LIMIT 1")
+    suspend fun getById(stockId: Long): TankStockEntity?
 
     @Query(
         """
@@ -424,4 +431,25 @@ interface SpeciesCareCacheDao {
 
     @Query("SELECT COUNT(*) FROM species_care_cache")
     suspend fun count(): Int
+}
+
+@Dao
+interface SyncTombstoneDao {
+    @Query("SELECT * FROM sync_tombstones ORDER BY updatedAt ASC")
+    suspend fun getAll(): List<SyncTombstoneEntity>
+
+    @Query("SELECT * FROM sync_tombstones WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): SyncTombstoneEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(tombstone: SyncTombstoneEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tombstones: List<SyncTombstoneEntity>)
+
+    @Query("DELETE FROM sync_tombstones WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM sync_tombstones WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 }

@@ -125,8 +125,7 @@ fun BackupAndSettingsSheet(
     onDevSyncUseCurrentWifiSsid: () -> String? = { null },
     onDevSyncApiKeyChange: (String) -> Unit = {},
     onDevSyncTestConnection: () -> Unit = {},
-    onDevSyncPushLocalData: () -> Unit = {},
-    onDevSyncPullFromServer: () -> Unit = {},
+    onDevSyncNow: () -> Unit = {},
     onDevSyncRestoreFromExport: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -827,8 +826,7 @@ fun BackupAndSettingsSheet(
                     onUseCurrentWifiSsid = onDevSyncUseCurrentWifiSsid,
                     onApiKeyChange = onDevSyncApiKeyChange,
                     onTestConnection = onDevSyncTestConnection,
-                    onPushLocalData = onDevSyncPushLocalData,
-                    onPullFromServer = onDevSyncPullFromServer,
+                    onSyncNow = onDevSyncNow,
                     onRestoreFromExport = onDevSyncRestoreFromExport
                 )
             }

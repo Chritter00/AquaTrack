@@ -16,6 +16,24 @@
     "photoQuery": "Venezuelan orange corydoras"
   },
   {
+    "id": "osteogaster-aenea-albino-bronze-cory",
+    "parentSlug": "osteogaster-aenea",
+    "parentScientificName": "Osteogaster aenea",
+    "displayName": "Albino Cory",
+    "variantType": "color_strain",
+    "tradeCode": null,
+    "searchAliases": [
+      "albino cory",
+      "albino corys",
+      "albino corydoras",
+      "albino bronze cory",
+      "corydoras aeneus albino"
+    ],
+    "notes": "Captive-bred albino strain of the bronze corydoras.",
+    "parameterOverrides": null,
+    "photoQuery": "Corydoras aeneus albino"
+  },
+  {
     "id": "xiphophorus-maculatus-platinum-platy",
     "parentSlug": "xiphophorus-maculatus",
     "parentScientificName": "Xiphophorus maculatus",

@@ -91,7 +91,7 @@ class BioloadMathEngineTest {
         assertEquals(19.94, result.filterBarWidthPct, tol)
         assertEquals(20.39, result.plantBarWidthPct, tol)
         assertEquals("Overstocked · Buffered", result.statusBadge)
-        assertEquals(110.0, result.trackMaxPct, 0.01)
+        assertEquals(104.0, result.trackMaxPct, 0.01)
         assertBarSumInvariant(result)
     }
 

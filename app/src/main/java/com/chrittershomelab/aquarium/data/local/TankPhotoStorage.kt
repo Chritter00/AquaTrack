@@ -202,11 +202,15 @@ object TankPhotoTransformMath {
         }
     }
 
-    fun formatTempLabel(tempF: Double?): String {
+    fun formatTempLabel(
+        tempF: Double?,
+        temperatureUnit: com.chrittershomelab.aquarium.domain.TemperatureUnit =
+            com.chrittershomelab.aquarium.domain.TemperatureUnit.FAHRENHEIT
+    ): String {
         return if (tempF == null || !tempF.isFinite()) {
             "--"
         } else {
-            String.format(Locale.US, "%.1f°F", tempF)
+            String.format(Locale.US, "%.1f%s", temperatureUnit.toDisplayValue(tempF), temperatureUnit.shortLabel)
         }
     }
 }

@@ -919,8 +919,9 @@ private fun TankFiltrationSimulatorCard(
                             )
                         }
                     }
+                    val volumeUnit = com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit.current
                     Text(
-                        text = "${formatSpecNumber(breakdown.totalLoadedGph)} GPH loaded ÷ ${BioloadCalculator.formatVolumeGal(tankVolumeGal)} gal display (below 3.0x flags Under-Filtered).",
+                        text = "${formatSpecNumber(breakdown.totalLoadedGph)} GPH loaded ÷ ${BioloadCalculator.formatVolume(tankVolumeGal, volumeUnit)} display (below 3.0x flags Under-Filtered).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -937,11 +938,12 @@ private fun TankFiltrationSimulatorCard(
                 filtrations.forEach { filter ->
                     val loadedGph = BioloadCalculator.resolvedLoadedGph(filter)
                     val isEstimated = filter.loadedGph == null || filter.loadedGph <= 0.0
+                    val filterVolumeUnit = com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit.current
                     val specsLine = buildList {
                         add(filter.filterType.shortLabel)
                         add("${formatSpecNumber(loadedGph)} GPH${if (isEstimated) " est." else " loaded"}")
                         filter.externalWaterVolumeGal.takeIf { it > 0.0 }?.let {
-                            add("+${BioloadCalculator.formatVolumeGal(it)} gal")
+                            add("+${BioloadCalculator.formatVolume(it, filterVolumeUnit)}")
                         }
                         filter.wattage?.takeIf { it > 0.0 }?.let { add("${formatSpecNumber(it)}W") }
                     }.joinToString(" • ")

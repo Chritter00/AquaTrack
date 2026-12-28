@@ -47,6 +47,14 @@ data class AquaTrackStatusColors(
 
 private val LocalAquaTrackStatusColors = staticCompositionLocalOf { AquaTrackStatusColors() }
 
+val LocalVolumeUnit = staticCompositionLocalOf {
+    com.chrittershomelab.aquarium.domain.VolumeUnit.GALLONS
+}
+
+val LocalTemperatureUnit = staticCompositionLocalOf {
+    com.chrittershomelab.aquarium.domain.TemperatureUnit.FAHRENHEIT
+}
+
 private val OceanTealDarkColorScheme = darkColorScheme(
     primary = AquaPrimary,
     onPrimary = OnAquaPrimary,

@@ -191,6 +191,9 @@ fun TankEditorDialog(
         mutableStateOf(initialTank?.waterType ?: WaterType.FRESHWATER)
     }
     var notes by remember(initialTank) { mutableStateOf(initialTank?.notes ?: "") }
+    var isPublicShowcase by remember(initialTank) {
+        mutableStateOf(initialTank?.isPublicShowcase ?: false)
+    }
     var filtrations by remember(initialTank, initialFiltrations) {
         mutableStateOf(
             BioloadCalculator.stripLegacyPlaceholderFiltersForWalstad(
@@ -801,6 +804,38 @@ fun TankEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Show on Public Showcase",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "Display this tank on the web login page without signing in",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = isPublicShowcase,
+                            onCheckedChange = { isPublicShowcase = it }
+                        )
+                    }
+                }
+
                 if (initialTank != null && onDelete != null) {
                     TextButton(
                         onClick = {
@@ -963,7 +998,8 @@ fun TankEditorDialog(
                                 photoRotationDeg = if (photoDraft.removed) 0f else photoDraft.rotationDeg,
                                 photoUpdatedAt = if (photoDraft.removed) 0L else photoDraft.photoUpdatedAt,
                                 lightHoursPerDay = normalizedFlags.lightHoursPerDay,
-                                isPlanted = normalizedFlags.isPlanted
+                                isPlanted = normalizedFlags.isPlanted,
+                                isPublicShowcase = isPublicShowcase
                             ),
                             filtrations,
                             draftToCommit

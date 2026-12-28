@@ -124,9 +124,13 @@ private enum class TrendParameter(val label: String) {
         NITRATE -> log.nitratePpm
     }
 
-    fun formatValue(value: Double): String = when (this) {
+    fun formatValue(
+        value: Double,
+        temperatureUnit: com.chrittershomelab.aquarium.domain.TemperatureUnit =
+            com.chrittershomelab.aquarium.domain.TemperatureUnit.FAHRENHEIT
+    ): String = when (this) {
         PH -> "%.1f".format(value)
-        TEMPERATURE -> "%.1f°F".format(value)
+        TEMPERATURE -> "%.1f%s".format(temperatureUnit.toDisplayValue(value), temperatureUnit.shortLabel)
         NITRATE -> "%.0f ppm".format(value)
     }
 }
@@ -444,7 +448,7 @@ private fun WaterTrendSparklineCard(logs: List<WaterLogEntity>) {
                 }
                 if (values.isNotEmpty()) {
                     Text(
-                        text = "Latest: ${selectedParam.formatValue(values.last())}",
+                        text = "Latest: ${selectedParam.formatValue(values.last(), com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current)}",
                         style = MaterialTheme.typography.labelLarge,
                         color = lineColor,
                         fontWeight = FontWeight.SemiBold
@@ -648,7 +652,7 @@ private fun WaterTrendSparklineCard(logs: List<WaterLogEntity>) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Min ${selectedParam.formatValue(minVal)} • Max ${selectedParam.formatValue(maxVal)}",
+                            text = "Min ${selectedParam.formatValue(minVal, com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current)} • Max ${selectedParam.formatValue(maxVal, com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -776,7 +780,13 @@ private fun WaterLogCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text("${WaterChemistryLabels.PH} %.1f".format(log.ph), style = MaterialTheme.typography.bodyMedium)
-                Text("%.1f°F".format(log.tempF), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    WaterParameterKey.TEMP_F.formatValue(
+                        log.tempF,
+                        temperatureUnit = com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit.current
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Text(
                     text = "${WaterChemistryLabels.AMMONIA} %.2f".format(log.ammoniaPpm),
                     style = MaterialTheme.typography.bodyMedium,

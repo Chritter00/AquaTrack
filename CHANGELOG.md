@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.10-alpha (2026-12-28)
+
+### New Features & Improvements
+- **Unified Two-Way Auto-Sync & Deletion Tombstones**: Consolidated separate Push/Pull buttons in Backup & Sync into a single **Sync Now** action (`syncNow`), added automatic background sync on launch and foreground polling driven by Room invalidation tracking (`hasUnsyncedChanges`), added concise sync-direction toast feedback, and implemented tombstone tracking (`sync_tombstones`) so deletions propagate across devices instead of resurrecting.
+- **Public Tank Showcase**: Added an `isPublicShowcase` toggle in the tank editor ("Display this tank on the web login page without signing in") and a corresponding read-only public showcase endpoint (`GET /api/public/showcase`) on the self-hosted server and Web UI login screen.
+- **Full Temperature & Volume Unit Support**: Added `LocalTemperatureUnit` and `LocalVolumeUnit` CompositionLocals along with conversion/formatting helpers so `°F`/`°C` and `gal`/`L` preferences apply consistently across Water Logs, Water Parameter cards, Recommended Parameters, Dashboard, Tank Banner Photos, Bioload, and Species Catalog.
+- **Bioload Track Scaling & Species Aliases**: Refined over-100% bioload progress track scaling to round dynamically instead of rounding up to the next 10%, and added the "Albino Cory" (`osteogaster-aenea-albino-bronze-cory`) hobby variant entry with search aliases to `hobby_variants.json`.
+- **Self-Hosted Server & Web UI Updates**: Added `is_public_showcase` database migration, public showcase API endpoint, tombstone filtering, and updated login showcase UI in `X:\Docker\aquatrack` (`server.js` and `public/index.html`). Added `Connection: close` on `/api/health` pings in `SyncApiClient` for cleaner endpoint checks.
+
+### Database & Reliability
+- **Room Database v20**:
+  - `MIGRATION_18_19`: Creates the `sync_tombstones` table with `type` and `updatedAt` indices for reliable cross-device delete propagation.
+  - `MIGRATION_19_20`: Adds the `isPublicShowcase` column (default `0`) to `tanks`.
+  - Exported Room schema snapshots `19.json` and `20.json`.
+
 ## v0.9-alpha (2026-12-28)
 
 ### New Features & Improvements

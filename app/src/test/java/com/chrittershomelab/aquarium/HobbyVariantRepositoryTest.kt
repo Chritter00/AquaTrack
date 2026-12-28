@@ -92,6 +92,13 @@ class HobbyVariantRepositoryTest {
         val byDisplayName = variantRepo.search("Venezuelan Orange Cory")
         assertEquals("osteogaster-aenea-venezuelan-orange-cory", byDisplayName.first().id)
 
+        val byVenezuelanAlias = variantRepo.search("venezuelan cory")
+        assertEquals("osteogaster-aenea-venezuelan-orange-cory", byVenezuelanAlias.first().id)
+
+        val byAlbinoAlias = variantRepo.search("albino cory")
+        assertEquals("osteogaster-aenea-albino-bronze-cory", byAlbinoAlias.first().id)
+        assertEquals("Albino Cory", byAlbinoAlias.first().displayName)
+
         val byTradeCode = variantRepo.search("L046")
         assertEquals("hypancistrus-zebra-zebra-pleco", byTradeCode.first().id)
 

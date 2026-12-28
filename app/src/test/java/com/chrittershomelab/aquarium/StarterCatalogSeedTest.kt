@@ -576,6 +576,9 @@ class StarterCatalogSeedTest {
         override suspend fun getAllStock(): List<TankStockEntity> =
             items.value.sortedWith(compareBy({ it.tankId }, { it.id }))
 
+        override suspend fun getById(stockId: Long): TankStockEntity? =
+            items.value.firstOrNull { it.id == stockId }
+
         override suspend fun findMatchingStock(
             tankId: Long,
             speciesId: Long,

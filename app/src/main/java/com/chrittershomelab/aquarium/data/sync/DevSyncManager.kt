@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
 import com.chrittershomelab.aquarium.BuildConfig
 import com.chrittershomelab.aquarium.data.local.AquaTrackDatabase
@@ -13,6 +15,7 @@ import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesCareCacheEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.SyncTombstoneEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
@@ -40,7 +43,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -73,6 +79,29 @@ class DevSyncManager(
     private val monitorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var pendingRecheckJob: Job? = null
+    private var autoSyncJob: Job? = null
+    private var dbObserver: InvalidationTracker.Observer? = null
+    private val endpointMutex = Mutex()
+    private val syncMutex = Mutex()
+    private val localMutationVersion = AtomicLong(0L)
+
+    @Volatile
+    private var isMergingRemote: Boolean = false
+
+    @Volatile
+    private var lastRemoteMergeEndMs: Long = 0L
+
+    private val _hasUnsyncedChanges = MutableStateFlow(preferences.hasUnsyncedChanges())
+    val hasUnsyncedChanges: StateFlow<Boolean> = _hasUnsyncedChanges.asStateFlow()
+
+    @Volatile
+    private var hasVerifiedEndpoint: Boolean = false
+
+    @Volatile
+    private var activeEndpoint: String? = null
+
+    @Volatile
+    private var lastEndpointResolution: EndpointResolutionResult? = null
 
     private val _uiState = MutableStateFlow(
         DevSyncUiState(
@@ -108,13 +137,94 @@ class DevSyncManager(
         networkCallback = null
     }
 
+    /**
+     * Observes all Room database tables so any local insert, update, or delete
+     * marks the store dirty for the next conditional 5-second background sync.
+     * Remote pulls executed inside [mergeIncomingRecords] are excluded.
+     */
+    fun startLocalChangeTracking() {
+        if (dbObserver != null) return
+        val observer = object : InvalidationTracker.Observer(SYNCED_TABLE_NAMES) {
+            override fun onInvalidated(tables: Set<String>) {
+                val now = System.currentTimeMillis()
+                val withinMergeWindow = isMergingRemote ||
+                    (now - lastRemoteMergeEndMs < REMOTE_MERGE_SUPPRESSION_MS && !_hasUnsyncedChanges.value)
+                if (withinMergeWindow) {
+                    return
+                }
+                markDirty(tables)
+            }
+        }
+        dbObserver = observer
+        database.invalidationTracker.addObserver(observer)
+    }
+
+    fun stopLocalChangeTracking() {
+        dbObserver?.let { database.invalidationTracker.removeObserver(it) }
+        dbObserver = null
+    }
+
+    fun markDirty(tables: Set<String> = emptySet()) {
+        localMutationVersion.incrementAndGet()
+        if (!_hasUnsyncedChanges.value) {
+            _hasUnsyncedChanges.value = true
+            preferences.setHasUnsyncedChanges(true)
+            Log.d(
+                SyncApiClient.TAG,
+                "Marked local data dirty for auto-sync${if (tables.isNotEmpty()) " (tables=$tables)" else ""}"
+            )
+        }
+    }
+
+    private fun clearDirtyIfUnchanged(versionAtSyncStart: Long) {
+        if (localMutationVersion.get() == versionAtSyncStart) {
+            _hasUnsyncedChanges.value = false
+            preferences.setHasUnsyncedChanges(false)
+        }
+    }
+
+    /**
+     * Starts a periodic 5-second check while the app is in the foreground.
+     * Skips syncing entirely when there are no unsynced local changes.
+     */
+    fun startAutoSyncLoop() {
+        if (autoSyncJob?.isActive == true) return
+        autoSyncJob = monitorScope.launch {
+            while (isActive) {
+                delay(AUTO_SYNC_INTERVAL_MS)
+                checkAndAutoSyncIfDirty()
+            }
+        }
+    }
+
+    fun stopAutoSyncLoop() {
+        autoSyncJob?.cancel()
+        autoSyncJob = null
+    }
+
+    suspend fun checkAndAutoSyncIfDirty(): SyncResult? {
+        if (!_hasUnsyncedChanges.value && !preferences.hasUnsyncedChanges()) {
+            return null
+        }
+        Log.d(SyncApiClient.TAG, "Dirty flag set — running silent conditional auto-sync")
+        return runCatching { syncNow(silent = true) }.getOrNull()
+    }
+
+    private fun resetVerifiedEndpoint() {
+        hasVerifiedEndpoint = false
+        activeEndpoint = null
+        lastEndpointResolution = null
+    }
+
     private fun scheduleBackgroundResolve(delayMs: Long = 800L) {
+        if (hasVerifiedEndpoint && activeEndpoint != null) return
         pendingRecheckJob?.cancel()
         pendingRecheckJob = monitorScope.launch {
             if (delayMs > 0L) delay(delayMs)
+            if (hasVerifiedEndpoint && activeEndpoint != null) return@launch
             val state = _uiState.value
             if (state.localServerUrl.isNotBlank() || state.remoteServerUrl.isNotBlank()) {
-                resolveActiveBaseUrl(persistInputs = false)
+                resolveActiveBaseUrl(persistInputs = false, force = false)
             } else {
                 val connectionType = networkResolver.getConnectionType()
                 val currentSsid = networkResolver.getCurrentWifiSsid()
@@ -132,17 +242,25 @@ class DevSyncManager(
     }
 
     fun updateLocalServerUrl(url: String) {
+        val changed = SyncPreferences.normalizeBaseUrl(url) !=
+            SyncPreferences.normalizeBaseUrl(_uiState.value.localServerUrl)
+        if (changed) resetVerifiedEndpoint()
         _uiState.update { it.copy(localServerUrl = url, errorMessage = null) }
         preferences.setLocalServerUrl(url)
     }
 
     fun updateRemoteServerUrl(url: String) {
+        val changed = SyncPreferences.normalizeBaseUrl(url) !=
+            SyncPreferences.normalizeBaseUrl(_uiState.value.remoteServerUrl)
+        if (changed) resetVerifiedEndpoint()
         _uiState.update { it.copy(remoteServerUrl = url, errorMessage = null) }
         preferences.setRemoteServerUrl(url)
     }
 
     fun updateHomeWifiSsid(ssid: String) {
         val cleaned = SyncPreferences.normalizeSsid(ssid)
+        val changed = cleaned != SyncPreferences.normalizeSsid(_uiState.value.homeWifiSsid)
+        if (changed) resetVerifiedEndpoint()
         val onHomeWifi = networkResolver.isOnHomeWifi(cleaned)
         _uiState.update {
             it.copy(
@@ -206,12 +324,32 @@ class DevSyncManager(
      * 3. Only remote HTTP 200: remote.
      * 4. Neither HTTP 200: offline (keeps preferred fallback URL).
      */
-    suspend fun resolveActiveBaseUrl(persistInputs: Boolean = true): EndpointResolutionResult =
+    suspend fun resolveActiveBaseUrl(
+        persistInputs: Boolean = true,
+        force: Boolean = false
+    ): EndpointResolutionResult =
         withContext(Dispatchers.IO) {
-            val currentState = _uiState.value
-            val localUrl = SyncPreferences.normalizeBaseUrl(currentState.localServerUrl)
-            val remoteUrl = SyncPreferences.normalizeBaseUrl(currentState.remoteServerUrl)
-            val homeSsid = SyncPreferences.normalizeSsid(currentState.homeWifiSsid)
+            if (!force && hasVerifiedEndpoint) {
+                val cached = activeEndpoint
+                val cachedResult = lastEndpointResolution
+                if (cached != null && cachedResult != null) {
+                    return@withContext cachedResult
+                }
+            }
+
+            endpointMutex.withLock {
+                if (!force && hasVerifiedEndpoint) {
+                    val cached = activeEndpoint
+                    val cachedResult = lastEndpointResolution
+                    if (cached != null && cachedResult != null) {
+                        return@withLock cachedResult
+                    }
+                }
+
+                val currentState = _uiState.value
+                val localUrl = SyncPreferences.normalizeBaseUrl(currentState.localServerUrl)
+                val remoteUrl = SyncPreferences.normalizeBaseUrl(currentState.remoteServerUrl)
+                val homeSsid = SyncPreferences.normalizeSsid(currentState.homeWifiSsid)
 
             if (persistInputs) {
                 preferences.setLocalServerUrl(localUrl)
@@ -280,11 +418,12 @@ class DevSyncManager(
 
             val (activeUrl, source) = when {
                 localOk && remoteOk -> {
-                    if (onHomeWifi) {
-                        localUrl to ActiveEndpointSource.LOCAL_HOME_WIFI
+                    val localSource = if (onHomeWifi) {
+                        ActiveEndpointSource.LOCAL_HOME_WIFI
                     } else {
-                        remoteUrl to remoteSource
+                        ActiveEndpointSource.LOCAL_ONLY
                     }
+                    localUrl to localSource
                 }
                 localOk -> {
                     val localSource = if (onHomeWifi) {
@@ -322,6 +461,16 @@ class DevSyncManager(
                 )
             }
 
+            if (localOk || remoteOk) {
+                activeEndpoint = activeUrl
+                lastEndpointResolution = result
+                hasVerifiedEndpoint = true
+            } else {
+                activeEndpoint = null
+                lastEndpointResolution = null
+                hasVerifiedEndpoint = false
+            }
+
             if (BuildConfig.DEBUG) {
                 Log.d(
                     SyncApiClient.TAG,
@@ -332,6 +481,7 @@ class DevSyncManager(
                 )
             }
             result
+            }
         }
 
     suspend fun testConnection() {
@@ -346,7 +496,7 @@ class DevSyncManager(
             )
         }
 
-        val resolution = resolveActiveBaseUrl(persistInputs = true)
+        val resolution = resolveActiveBaseUrl(persistInputs = true, force = true)
         val hasAnyUrl = resolution.localPing.status != EndpointPingStatus.UNCONFIGURED ||
             resolution.remotePing.status != EndpointPingStatus.UNCONFIGURED
 
@@ -482,6 +632,229 @@ class DevSyncManager(
         val currentKey = _uiState.value.apiKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
         preferences.setApiKey(currentKey)
         return currentKey
+    }
+
+    /**
+     * Unified bidirectional sync using Last-Write-Wins (updated_at) and tombstones:
+     * 1. Concurrently ping /api/health on Local and Remote URLs (default to Local if both return 200).
+     * 2. Pull GET /api/sync/pull?since=0 and merge newer remote creates/updates/tombstones in parent-first order.
+     * 3. Push local records + pending tombstones that are newer than or missing on the server (Android species always win ties).
+     * 4. Upload any missing tank/species photos via syncMissingPhotos().
+     * 5. Update lastSyncTimestamp and return a structured [SyncResult].
+     */
+    suspend fun syncNow(silent: Boolean = false): SyncResult = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+        val currentKey = resolveRequiredApiKey()
+
+        if (!silent) {
+            _uiState.update {
+                it.copy(
+                    apiKey = currentKey,
+                    isBusy = true,
+                    activeActionLabel = "Resolving server endpoint...",
+                    statusMessage = null,
+                    errorMessage = null
+                )
+            }
+        }
+
+        // 1. Resolve active endpoint concurrently (defaults to Local URL if both return HTTP 200)
+        val resolution = resolveActiveBaseUrl(persistInputs = !silent)
+        val currentUrl = resolution.activeUrl
+        if (currentUrl == null) {
+            val errMsg = "Offline — no configured sync server is reachable."
+            if (!silent) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        errorMessage = errMsg
+                    )
+                }
+            }
+            return@withContext SyncResult(success = false, errorMessage = errMsg)
+        }
+
+        // 2. Pull full snapshot from server so we can accurately diff both directions
+        if (!silent) {
+            _uiState.update { it.copy(activeActionLabel = "Pulling latest changes...") }
+        }
+        val pullResult = apiClient.pullChanges(currentUrl, currentKey, since = 0L)
+        val pullResponse = pullResult.getOrElse { error ->
+            val errMsg = error.localizedMessage ?: "Pull failed."
+            if (!silent) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        errorMessage = errMsg
+                    )
+                }
+            }
+            return@withContext SyncResult(success = false, activeUrl = currentUrl, errorMessage = errMsg)
+        }
+
+        // Build lookup maps of server timestamps and species sources before merging
+        val serverTimestampById = HashMap<String, Long>(pullResponse.logs.size)
+        val serverTimestampBySyncId = HashMap<String, Long>()
+        val serverSpeciesSourceById = HashMap<String, String>()
+        for (rec in pullResponse.logs) {
+            serverTimestampById[rec.id] = rec.updatedAt
+            rec.syncId?.takeIf { it.isNotBlank() }?.let { serverTimestampBySyncId[it] = rec.updatedAt }
+            val obj = rec.dataJsonObject(json)
+            if (obj?.stringOrNull("type") == TYPE_SPECIES) {
+                serverSpeciesSourceById[rec.id] = obj.stringOrNull("source").orEmpty().lowercase()
+            }
+        }
+
+        val pulledCount = runCatching { mergeIncomingRecords(pullResponse.logs) }.getOrElse { error ->
+            val errMsg = error.localizedMessage ?: "Failed to merge pulled records."
+            if (!silent) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        errorMessage = errMsg
+                    )
+                }
+            }
+            return@withContext SyncResult(success = false, activeUrl = currentUrl, errorMessage = errMsg)
+        }
+
+        val pullServerTime = if (pullResponse.resolvedServerTime > 0L) {
+            pullResponse.resolvedServerTime
+        } else {
+            System.currentTimeMillis()
+        }
+
+        // 3. Collect local Room records + pending local tombstones that are newer than or missing on server
+        if (!silent) {
+            _uiState.update { it.copy(activeActionLabel = "Pushing newer local changes...") }
+        }
+        val mutationVersionAtPushStart = localMutationVersion.get()
+        val allLocalRecords = runCatching { collectLocalSyncRecords() }.getOrElse { error ->
+            val errMsg = error.localizedMessage ?: "Failed to read local records."
+            if (!silent) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        errorMessage = errMsg
+                    )
+                }
+            }
+            return@withContext SyncResult(
+                success = false,
+                pulledCount = pulledCount,
+                activeUrl = currentUrl,
+                serverTime = pullServerTime,
+                errorMessage = errMsg
+            )
+        }
+
+        val recordsToPush = allLocalRecords.filter { local ->
+            val serverTs = serverTimestampById[local.id]
+                ?: local.syncId?.let { serverTimestampBySyncId[it] }
+            if (serverTs == null) {
+                true
+            } else {
+                val obj = local.dataJsonObject(json)
+                val isSpecies = obj?.stringOrNull("type") == TYPE_SPECIES
+                val serverSource = serverSpeciesSourceById[local.id]
+                when {
+                    isSpecies && serverSource != "android" -> true
+                    isSpecies && local.updatedAt >= serverTs -> true
+                    else -> local.updatedAt > serverTs
+                }
+            }
+        }
+
+        var pushedCount = 0
+        var finalServerTime = pullServerTime
+        if (recordsToPush.isNotEmpty()) {
+            val pushResult = apiClient.pushLogs(currentUrl, currentKey, recordsToPush)
+            pushResult.fold(
+                onSuccess = { response ->
+                    pushedCount = response.synced ?: response.pushed ?: response.count ?: recordsToPush.size
+                    finalServerTime = response.serverTime ?: pullServerTime
+                },
+                onFailure = { error ->
+                    preferences.setLastPullTimestamp(pullServerTime)
+                    val errMsg = error.localizedMessage ?: "Push failed."
+                    if (!silent) {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                activeActionLabel = null,
+                                lastPullTimestamp = pullServerTime,
+                                errorMessage = errMsg
+                            )
+                        }
+                    }
+                    return@withContext SyncResult(
+                        success = false,
+                        pulledCount = pulledCount,
+                        activeUrl = currentUrl,
+                        serverTime = pullServerTime,
+                        errorMessage = errMsg
+                    )
+                }
+            )
+        }
+
+        // 4. Upload any tank/species photos missing on the server
+        if (!silent) {
+            _uiState.update { it.copy(activeActionLabel = "Syncing missing photos...") }
+        }
+        val photoSummary = runCatching {
+            syncMissingPhotos(currentUrl, currentKey)
+        }.getOrElse { error ->
+            Log.e(SyncApiClient.TAG, "Photo diff sync pass failed unexpectedly", error)
+            PhotoUploadSummary(uploaded = 0, skipped = 0, missingLocal = 0, failed = 1)
+        }
+
+        // 5. Update sync timestamps, clear dirty flag if no newer local edits occurred, and update UI state
+        preferences.setLastPullTimestamp(pullServerTime)
+        preferences.setLastSyncTimestamp(finalServerTime)
+        clearDirtyIfUnchanged(mutationVersionAtPushStart)
+
+        val result = SyncResult(
+            success = true,
+            pulledCount = pulledCount,
+            pushedCount = pushedCount,
+            photosUploaded = photoSummary.uploaded,
+            activeUrl = currentUrl,
+            serverTime = finalServerTime
+        )
+
+        val statusMsg = buildString {
+            append(result.toastMessage)
+            if (pulledCount > 0 || pushedCount > 0) {
+                append(" ($pulledCount pulled, $pushedCount pushed).")
+            } else {
+                append(" — already up to date.")
+            }
+            if (photoSummary.uploaded > 0) {
+                append(" Uploaded ${photoSummary.uploaded} photo(s).")
+            }
+            if (photoSummary.failed > 0) {
+                append(" ${photoSummary.failed} photo upload(s) failed.")
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                isBusy = false,
+                activeActionLabel = null,
+                lastSyncTimestamp = finalServerTime,
+                lastPullTimestamp = pullServerTime,
+                statusMessage = if (silent) it.statusMessage else statusMsg,
+                errorMessage = if (silent) it.errorMessage else null
+            )
+        }
+
+        result
+        }
     }
 
     suspend fun pushLocalData() {
@@ -1045,6 +1418,7 @@ class DevSyncManager(
                     put("photoUpdatedAt", tank.photoUpdatedAt)
                     put("lightHoursPerDay", tank.lightHoursPerDay)
                     put("isPlanted", tank.isPlanted)
+                    put("isPublicShowcase", tank.isPublicShowcase)
                 }
                 records.add(
                     SyncLogRecord(
@@ -1168,6 +1542,7 @@ class DevSyncManager(
             database.speciesDao().getAllSpecies().forEach { species ->
                 val dataObj = buildJsonObject {
                     put("type", TYPE_SPECIES)
+                    put("source", "android")
                     put("id", species.id)
                     put("commonName", species.commonName)
                     put("scientificName", species.scientificName)
@@ -1267,6 +1642,28 @@ class DevSyncManager(
                 )
             }
 
+            // Include pending local tombstones so deletions sync to the server and Web UI
+            database.syncTombstoneDao().getAll().forEach { tombstone ->
+                val dataObj = buildJsonObject {
+                    put("type", tombstone.type)
+                    put("id", tombstone.id)
+                    put("tankId", tombstone.tankId)
+                    tombstone.syncId?.let { put("syncId", it) }
+                    put("deleted", true)
+                    put("is_deleted", 1)
+                    put("updatedAtMillis", tombstone.updatedAt)
+                }
+                records.add(
+                    SyncLogRecord(
+                        id = tombstone.id,
+                        tankId = tombstone.tankId,
+                        dataJson = JsonPrimitive(dataObj.toString()),
+                        updatedAt = tombstone.updatedAt,
+                        syncId = tombstone.syncId
+                    )
+                )
+            }
+
             records
         }
 
@@ -1301,6 +1698,8 @@ class DevSyncManager(
 
             var mergedCount = 0
 
+            isMergingRemote = true
+            try {
             database.withTransaction {
                 val tankDao = database.tankDao()
                 val filtrationDao = database.tankFiltrationDao()
@@ -1309,6 +1708,7 @@ class DevSyncManager(
                 val careCacheDao = database.speciesCareCacheDao()
                 val waterLogDao = database.waterLogDao()
                 val reminderDao = database.maintenanceReminderDao()
+                val tombstoneDao = database.syncTombstoneDao()
 
                 val existingTanksById = tankDao.getAllTanks().associateBy { it.id }.toMutableMap()
                 val existingFiltrationsById = filtrationDao.getAllFiltrations().associateBy { it.id }.toMutableMap()
@@ -1327,9 +1727,131 @@ class DevSyncManager(
                 val existingWaterLogsById = existingWaterLogs.associateBy { it.id }.toMutableMap()
                 val existingWaterLogsBySyncId = existingWaterLogs.associateBy { it.syncId }.toMutableMap()
                 val existingRemindersById = reminderDao.getAllReminders().associateBy { it.id }.toMutableMap()
-                val existingMaintenanceLogsById = reminderDao.getAllCompletionLogs().associateBy { it.id }
+                val existingMaintenanceLogsById = reminderDao.getAllCompletionLogs().associateBy { it.id }.toMutableMap()
+                val existingTombstonesById = tombstoneDao.getAll().associateBy { it.id }.toMutableMap()
 
                 for ((record, type, obj) in ordered) {
+                    val isDeleted = obj.booleanOrNull("deleted") == true ||
+                        obj.intOrNull("is_deleted") == 1 ||
+                        obj.booleanOrNull("is_deleted") == true
+                    val incomingTs = obj.longOrNull("updatedAtMillis") ?: record.updatedAt
+
+                    if (isDeleted) {
+                        val localTombstone = existingTombstonesById[record.id]
+                        if (localTombstone != null && localTombstone.updatedAt > incomingTs) {
+                            continue
+                        }
+
+                        var deletedLocal = false
+                        when (type) {
+                            TYPE_TANK -> {
+                                val tankId = obj.longOrNull("id") ?: record.id.removePrefix("tank_").toLongOrNull() ?: record.tankId.toLongOrNull()
+                                val existing = tankId?.let { existingTanksById[it] }
+                                val localTs = existing?.photoUpdatedAt ?: -1L
+                                if (existing != null && incomingTs >= localTs) {
+                                    tankDao.delete(existing)
+                                    existingTanksById.remove(existing.id)
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_TANK_FILTRATION -> {
+                                val filtrationId = obj.longOrNull("id") ?: record.id.removePrefix("filtration_").toLongOrNull()
+                                val existing = filtrationId?.let { existingFiltrationsById[it] }
+                                if (existing != null && incomingTs >= 0L) {
+                                    filtrationDao.deleteById(existing.id)
+                                    existingFiltrationsById.remove(existing.id)
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_SPECIES -> {
+                                val speciesId = obj.longOrNull("id") ?: record.id.removePrefix("species_").toLongOrNull()
+                                val existing = speciesId?.let { existingSpeciesById[it] }
+                                if (existing != null && incomingTs >= 0L) {
+                                    speciesDao.deleteByIds(listOf(existing.id))
+                                    existingSpeciesById.remove(existing.id)
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_TANK_STOCK -> {
+                                val stockId = obj.longOrNull("id") ?: record.id.removePrefix("stock_").toLongOrNull()
+                                val existing = stockId?.let { existingStockById[it] }
+                                if (existing != null && incomingTs >= 0L) {
+                                    stockDao.deleteById(existing.id)
+                                    existingStockById.remove(existing.id)
+                                    existingStockByCompositeKey.remove(Triple(existing.tankId, existing.speciesId, existing.sizeStage))
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_WATER_LOG -> {
+                                val incomingSyncId = obj.stringOrNull("syncId")?.takeIf { it.isNotBlank() }
+                                    ?: obj.stringOrNull("sync_id")?.takeIf { it.isNotBlank() }
+                                    ?: record.syncId?.takeIf { it.isNotBlank() }
+                                val logId = obj.longOrNull("id") ?: record.id.removePrefix("water_log_").toLongOrNull()
+                                val existing = (incomingSyncId?.let { existingWaterLogsBySyncId[it] ?: waterLogDao.getBySyncId(it) })
+                                    ?: logId?.let { existingWaterLogsById[it] }
+                                val localTs = existing?.let { it.updatedAtMillis ?: it.timestampMillis } ?: -1L
+                                if (existing != null && incomingTs >= localTs) {
+                                    waterLogDao.delete(existing)
+                                    existingWaterLogsById.remove(existing.id)
+                                    existingWaterLogsBySyncId.remove(existing.syncId)
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_MAINTENANCE_REMINDER -> {
+                                val reminderId = obj.longOrNull("id") ?: record.id.removePrefix("reminder_").toLongOrNull()
+                                val existing = reminderId?.let { existingRemindersById[it] }
+                                val localTs = existing?.nextDueMillis ?: -1L
+                                if (existing != null && incomingTs >= localTs) {
+                                    reminderDao.delete(existing)
+                                    existingRemindersById.remove(existing.id)
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_MAINTENANCE_LOG -> {
+                                val logId = obj.longOrNull("id") ?: record.id.removePrefix("maintenance_log_").toLongOrNull()
+                                val existing = logId?.let { existingMaintenanceLogsById[it] }
+                                val localTs = existing?.completedAtMillis ?: -1L
+                                if (existing != null && incomingTs >= localTs) {
+                                    reminderDao.deleteCompletionLogById(existing.id)
+                                    existingMaintenanceLogsById.remove(existing.id)
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_SPECIES_CARE_CACHE -> {
+                                val slug = obj.stringOrNull("slug")?.takeIf { it.isNotBlank() }
+                                    ?: record.id.removePrefix("care_").takeIf { it.isNotBlank() }
+                                val existing = slug?.let { existingCareCacheBySlug[it] }
+                                val localTs = existing?.fetchedAtMillis ?: -1L
+                                if (existing != null && incomingTs >= localTs) {
+                                    careCacheDao.deleteBySlug(existing.slug)
+                                    existingCareCacheBySlug.remove(existing.slug)
+                                    deletedLocal = true
+                                }
+                            }
+                        }
+
+                        val newTombstone = SyncTombstoneEntity(
+                            id = record.id,
+                            type = type,
+                            tankId = record.tankId,
+                            syncId = record.syncId ?: obj.stringOrNull("syncId"),
+                            deleted = true,
+                            updatedAt = incomingTs
+                        )
+                        if (localTombstone == null || incomingTs > localTombstone.updatedAt) {
+                            tombstoneDao.upsert(newTombstone)
+                            existingTombstonesById[record.id] = newTombstone
+                            if (deletedLocal) mergedCount++
+                        }
+                        continue
+                    }
+
+                    // If local has a strictly newer deletion tombstone, keep the deletion so it wins & pushes back
+                    val localTombstone = existingTombstonesById[record.id]
+                    if (localTombstone != null && localTombstone.updatedAt > incomingTs) {
+                        continue
+                    }
+
                     when (type) {
                         TYPE_TANK -> {
                             val tankId = obj.longOrNull("id") ?: record.tankId.toLongOrNull() ?: continue
@@ -1359,7 +1881,11 @@ class DevSyncManager(
                                 photoRotationDeg = obj.floatOrNull("photoRotationDeg") ?: existing?.photoRotationDeg ?: 0f,
                                 photoUpdatedAt = obj.longOrNull("photoUpdatedAt") ?: record.updatedAt,
                                 lightHoursPerDay = obj.floatOrNull("lightHoursPerDay") ?: existing?.lightHoursPerDay ?: 8f,
-                                isPlanted = obj.booleanOrNull("isPlanted") ?: existing?.isPlanted ?: false
+                                isPlanted = obj.booleanOrNull("isPlanted") ?: existing?.isPlanted ?: false,
+                                isPublicShowcase = obj.booleanOrNull("isPublicShowcase")
+                                    ?: obj.booleanOrNull("is_public_showcase")
+                                    ?: existing?.isPublicShowcase
+                                    ?: false
                             )
                             if (existing == null) {
                                 tankDao.insert(entity)
@@ -1704,6 +2230,10 @@ class DevSyncManager(
                     }
                 }
             }
+            } finally {
+                lastRemoteMergeEndMs = System.currentTimeMillis()
+                isMergingRemote = false
+            }
 
             mergedCount
         }
@@ -1737,6 +2267,20 @@ class DevSyncManager(
         const val TYPE_MAINTENANCE_LOG = "maintenance_log"
         const val CATEGORY_TANK = "tank"
         const val CATEGORY_SPECIES = "species"
+        const val AUTO_SYNC_INTERVAL_MS = 5_000L
+        const val REMOTE_MERGE_SUPPRESSION_MS = 350L
+
+        val SYNCED_TABLE_NAMES = arrayOf(
+            "tanks",
+            "tank_filtrations",
+            "species",
+            "tank_stock",
+            "water_logs",
+            "maintenance_reminders",
+            "maintenance_logs",
+            "species_care_cache",
+            "sync_tombstones"
+        )
 
         fun formatActiveSourceLabel(source: ActiveEndpointSource): String = when (source) {
             ActiveEndpointSource.LOCAL_HOME_WIFI -> "Local (Home Wi-Fi)"

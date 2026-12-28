@@ -9,7 +9,7 @@ AquaTrack helps fish keepers plan tank setups, track inhabitants and plants sepa
 
 
 
-## 📊 Development Status: v0.9-alpha (~35% Complete — Early Alpha)
+## 📊 Development Status: v0.10-alpha (~35% Complete — Early Alpha)
 
 | Tank Type | Status |
 | :--- | :--- |
@@ -26,9 +26,9 @@ AquaTrack helps fish keepers plan tank setups, track inhabitants and plants sepa
 - **Water Logs & Chemistry Evaluation:** Add and edit water tests in a bottom-sheet form, track trends and swings, view card status summaries, and read beginner-friendly labels (e.g., Ammonia (NH₃), Nitrate (NO₃)) with configurable volume (`gal`/`L`), temperature (`°F`/`°C`), and hardness (`dGH`/`dKH` or `ppm`) units.
 - **Onboarding & App Tour:** Guided first-run setup wizard and interactive spotlight tour that can be replayed from Settings.
 - **Maintenance & Reminders:** Time-of-day maintenance reminders with calendar sync and per-tank overstocking/water-change banner controls.
-- **Self-Hosted Sync (Optional):** Back up and sync your data with a self-hosted AquaTrack Docker server with multi-user accounts, a web UI, and automatic local Home Wi-Fi vs. remote URL routing using last-write-wins resolution.
+- **Self-Hosted Sync (Optional):** Back up and sync your data with a self-hosted AquaTrack Docker server with multi-user accounts, a web UI, automatic two-way sync with deletion tombstones, optional public tank showcase on the login screen, and automatic local Home Wi-Fi vs. remote URL routing using last-write-wins resolution.
 - **In-App Updates & Changelog:** Built-in GitHub Release update checker and on-demand "What's New" changelog viewer.
-- **Ad-Free & Privacy-First:** No ads, no subscriptions, no required accounts—just direct APK installs and local persistence (Room DB v18 with migrations).
+- **Ad-Free & Privacy-First:** No ads, no subscriptions, no required accounts—just direct APK installs and local persistence (Room DB v20 with migrations).
 
 ## 🐳 Self-Hosted Docker Server (Optional)
 
@@ -36,7 +36,7 @@ You can run the optional AquaTrack backup & sync backend locally using the publi
 
 ```bash
 # Pull the versioned release or latest image
-docker pull ghcr.io/chritter00/aquatrack:v0.9-alpha
+docker pull ghcr.io/chritter00/aquatrack:v0.10-alpha
 # or:
 docker pull ghcr.io/chritter00/aquatrack:latest
 
@@ -50,7 +50,7 @@ docker run -d \
   -e ADMIN_PASSWORD=change-me \
   -e ALLOW_REGISTRATION=true \
   -v /path/to/aquatrack-data:/app/data \
-  ghcr.io/chritter00/aquatrack:v0.9-alpha
+  ghcr.io/chritter00/aquatrack:v0.10-alpha
 ```
 
 Optional environment variables `LOCAL_URL` and `REMOTE_URL` can also be set to pre-fill the "Connect Your Phone App" setup guide in the web UI.
@@ -59,11 +59,11 @@ Optional environment variables `LOCAL_URL` and `REMOTE_URL` can also be set to p
 
 - **Platform:** Android (Native, API 29+)
 - **Language & UI:** Kotlin, Jetpack Compose, Material 3
-- **Persistence & Data:** Room (v18), offline FishBase freshwater catalog (DuckDB-processed)
+- **Persistence & Data:** Room (v20), offline FishBase freshwater catalog (DuckDB-processed)
 
 ## 📦 Installation
 
-This app is distributed via direct APK builds attached to GitHub Releases rather than the Play Store. Download the latest APK (`v0.9-alpha`) from the Releases tab and install it on your Android device (Android 10 / API 29+).
+This app is distributed via direct APK builds attached to GitHub Releases rather than the Play Store. Download the latest APK (`v0.10-alpha`) from the Releases tab and install it on your Android device (Android 10 / API 29+).
 
 ## 🤝 Credits & Acknowledgments
 

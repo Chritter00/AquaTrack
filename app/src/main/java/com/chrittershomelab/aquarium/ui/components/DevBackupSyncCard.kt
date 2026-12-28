@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Sync
@@ -88,8 +87,7 @@ fun DevBackupSyncCard(
     onUseCurrentWifiSsid: () -> String?,
     onApiKeyChange: (String) -> Unit,
     onTestConnection: () -> Unit,
-    onPushLocalData: () -> Unit,
-    onPullFromServer: () -> Unit,
+    onSyncNow: () -> Unit,
     onRestoreFromExport: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -457,36 +455,18 @@ fun DevBackupSyncCard(
                 Text("Test Both Connections")
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+                onClick = { runWithLocalNetworkPermission(onSyncNow) },
+                enabled = !state.isBusy,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Button(
-                    onClick = { runWithLocalNetworkPermission(onPushLocalData) },
-                    enabled = !state.isBusy,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        Icons.Rounded.CloudUpload,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Push Local Data")
-                }
-                FilledTonalButton(
-                    onClick = { runWithLocalNetworkPermission(onPullFromServer) },
-                    enabled = !state.isBusy,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        Icons.Rounded.CloudDownload,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pull From Server")
-                }
+                Icon(
+                    Icons.Rounded.Sync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Sync Now")
             }
 
             OutlinedButton(

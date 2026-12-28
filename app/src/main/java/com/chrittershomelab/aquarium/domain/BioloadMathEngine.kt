@@ -1,7 +1,6 @@
 package com.chrittershomelab.aquarium.domain
 
 import java.util.Locale
-import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -343,7 +342,7 @@ object BioloadMathEngine {
         val effectiveNitrogenLoadPct = (safeGross * (1.0 - (effectiveReductionPct / 100.0))).safeNonNegative()
 
         // Proportional bar slicing so: effectiveNitrogenLoadPct + filterBarWidthPct + plantBarWidthPct == grossStockingPct
-        val trackMaxPct = max(100.0, ceil(safeGross / 10.0) * 10.0)
+        val trackMaxPct = if (safeGross > 100.0) kotlin.math.round(safeGross) else 100.0
         val totalSaved = max(0.0, safeGross - effectiveNitrogenLoadPct)
         val rawSum = totalFilterOffsetPct + plantOffsetPct
         val (filterBarWidthPct, plantBarWidthPct) = if (totalSaved > 0.0 && rawSum > 0.0) {
@@ -528,7 +527,9 @@ fun resolveBioloadVisualState(
     isExperiencedAcknowledged: Boolean,
     plantBarWidthPct: Double = 0.0,
     filterBarWidthPct: Double = 0.0,
-    trackMaxPct: Double = max(100.0, ceil(max(grossPct.safeNonNeg(), netPct.safeNonNeg()) / 10.0) * 10.0),
+    trackMaxPct: Double = max(grossPct.safeNonNeg(), netPct.safeNonNeg()).let { peak ->
+        if (peak > 100.0) kotlin.math.round(peak) else 100.0
+    },
     walstadBalanceStatus: WalstadBalanceStatus? = null
 ): BioloadVisualState {
     val safeNet = netPct.safeNonNeg()
@@ -585,8 +586,9 @@ fun resolveBioloadVisualState(
             "${fmt(safeNet - 100.0)}% over 100% net limit · ${fmt(safeGross - 100.0)}% over baseline" to null
     }
 
-    // Never allow trackMaxPct below max(100.0, netPct) even if offsets are zero; align to 10% rounded scale.
-    val computedMax = max(100.0, ceil(max(safeGross, safeNet) / 10.0) * 10.0)
+    // Never allow trackMaxPct below max(100.0, netPct) even if offsets are zero; round dynamically when over 100%.
+    val peak = max(safeGross, safeNet)
+    val computedMax = if (peak > 100.0) kotlin.math.round(peak) else 100.0
     val resolvedTrackMax = max(max(100.0, safeNet), max(trackMaxPct.safeNonNeg(), computedMax))
 
     val safePlantBar = plantBarWidthPct.safeNonNeg()

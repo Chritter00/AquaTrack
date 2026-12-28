@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AquaTrack — Public Showcase</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Google Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-gradient: radial-gradient(circle at top, #0d2b2e 0%, #071416 65%, #050d0e 100%);
+      --card-bg: #0f2124;
+      --border-teal: rgba(45, 212, 191, 0.14);
+      --accent: #2dd4bf;
+      --accent-hover: #14b8a6;
+      --accent-dark-text: #042f2e;
+      --text-primary: #f0fdfa;
+      --text-secondary: #8ba8ab;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-gradient);
+      background-attachment: fixed;
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .aqua-card {
+      background-color: var(--card-bg);
+      border: 1px solid var(--border-teal);
+      border-radius: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(45, 212, 191, 0.08) inset;
+    }
+
+    .aqua-input {
+      background-color: #162a2e;
+      border: 1px solid rgba(139, 168, 171, 0.18);
+      color: var(--text-primary);
+      border-radius: 10px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .aqua-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.16);
+    }
+
+    .aqua-input::placeholder { color: #617f83; }
+
+    .aqua-btn-primary {
+      background-color: var(--accent);
+      color: var(--accent-dark-text);
+      font-weight: 700;
+      border-radius: 9999px;
+      transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .aqua-btn-primary:hover {
+      background-color: var(--accent-hover);
+      box-shadow: 0 6px 20px rgba(45, 212, 191, 0.28);
+    }
+
+    .aqua-btn-primary:active { transform: scale(0.985); }
+
+    .species-chip {
+      background-color: #0b191c;
+      border: 1px solid rgba(45, 212, 191, 0.12);
+      border-radius: 12px;
+      transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .species-chip:hover {
+      border-color: rgba(45, 212, 191, 0.3);
+      background-color: #0e2024;
+    }
+
+    .tank-card-hover {
+      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .tank-card-hover:hover {
+      transform: translateY(-4px);
+      border-color: rgba(45, 212, 191, 0.4);
+      box-shadow: 0 24px 55px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(45, 212, 191, 0.18);
+    }
+
+    .fade-in {
+      animation: fadeSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes swimFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-3px); }
+    }
+
+    .swim-float { animation: swimFloat 4.5s ease-in-out infinite; }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #050d0e; }
+    ::-webkit-scrollbar-thumb { background: #1a3a3f; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #235057; }
+  </style>
+</head>
+<body class="text-[#f0fdfa] selection:bg-[#2dd4bf] selection:text-[#042f2e]">
+
+  <!-- ==================== MAIN GALLERY VIEW ==================== -->
+  <main id="gallery-container" class="w-full min-h-screen"></main>
+
+  <!-- ==================== MODAL: SIGN IN / CREATE ACCOUNT ==================== -->
+  <div id="auth-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="relative w-full max-w-md aqua-card p-6 sm:p-8 fade-in">
+      <button
+        type="button"
+        onclick="closeAuthModal()"
+        aria-label="Close modal"
+        class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-[#8ba8ab] hover:text-[#f0fdfa] hover:bg-white/5 transition-colors cursor-pointer"
+      >
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+      <div id="auth-modal-content"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: TANK DETAIL VIEW ==================== -->
+  <div id="tank-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm">
+    <div class="relative w-full max-w-4xl max-h-[92vh] flex flex-col aqua-card overflow-hidden fade-in">
+      <div id="tank-detail-modal-content" class="flex flex-col max-h-[92vh] overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+    <div class="flex items-center gap-2.5 bg-[#0f2124] border border-[#2dd4bf]/40 text-[#f0fdfa] px-4 py-2.5 rounded-xl shadow-2xl text-sm">
+      <svg class="w-4 h-4 text-[#2dd4bf] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span id="toast-message">Sign in required</span>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       MOCK DATA (Using speciesCount everywhere instead of specimenTotal)
+    ===================================================================== */
+    const TANKS = [
+      {
+        id: 'pride-and-joy',
+        name: 'My Pride and Joy',
+        size: '75 gal',
+        waterType: 'Freshwater',
+        tankType: 'Planted Community Tank',
+        speciesCount: 15,
+        illustrationId: 'tank-75',
+        species: [
+          // Fish & Inverts
+          { name: 'Albino Cory', type: 'Fish', category: 'fauna', count: 6, accent: '#e2e8f0' },
+          { name: 'Angelfish', type: 'Fish', category: 'fauna', count: 1, accent: '#94a3b8' },
+          { name: 'Apistogramma Cacatuoides', type: 'Fish', category: 'fauna', count: 1, accent: '#f59e0b' },
+          { name: 'Bristlenose Pleco', type: 'Fish', category: 'fauna', count: 1, accent: '#a16207' },
+          { name: 'Cardinal Tetra', type: 'Fish', category: 'fauna', count: 10, accent: '#38bdf8' },
+          { name: 'Congo Tetra', type: 'Fish', category: 'fauna', count: 8, accent: '#2dd4bf' },
+          { name: 'Platy', type: 'Fish', category: 'fauna', count: 15, accent: '#fb7185' },
+          // Plants
+          { name: 'Amazon Sword', type: 'Plant', category: 'flora', count: 1, accent: '#4ade80' },
+          { name: 'Anubias Barteri', type: 'Plant', category: 'flora', count: 1, accent: '#22c55e' },
+          { name: 'Cryptocoryne Spiralis', type: 'Plant', category: 'flora', count: 1, accent: '#86efac' },
+          { name: 'Dwarf Hairgrass', type: 'Plant', category: 'flora', count: 2, accent: '#4ade80' },
+          { name: 'Dwarf Sagittaria', type: 'Plant', category: 'flora', count: 1, accent: '#34d399' },
+          { name: 'Java Fern', type: 'Plant', category: 'flora', count: 5, accent: '#22c55e' },
+          { name: 'Water Lettuce', type: 'Plant', category: 'flora', count: 7, accent: '#86efac' },
+          { name: 'Water Wisteria', type: 'Plant', category: 'flora', count: 1, accent: '#4ade80' }
+        ]
+      },
+      {
+        id: 'nano-betta',
+        name: 'Nano Betta Garden',
+        size: '8 gal',
+        waterType: 'Freshwater',
+        tankType: 'Low-Tech Rimless',
+        speciesCount: 4,
+        illustrationId: 'tank-8',
+        species: [
+          { name: 'Betta Splendens', type: 'Fish', category: 'fauna', count: 1, accent: '#f43f5e' },
+          { name: 'Nerite Snail', type: 'Invert', category: 'fauna', count: 2, accent: '#d97706' },
+          { name: 'Java Moss', type: 'Plant', category: 'flora', count: 1, accent: '#4ade80' },
+          { name: 'Anubias Nana', type: 'Plant', category: 'flora', count: 1, accent: '#22c55e' }
+        ]
+      }
+    ];
+
+    /* =====================================================================
+       APPLICATION STATE
+    ===================================================================== */
+    let state = {
+      authMode: 'signin', // 'signin' | 'signup'
+      selectedTankId: null,
+      filter: 'all' // 'all' | 'fauna' | 'flora'
+    };
+
+    /* =====================================================================
+       SVG ASSETS (Inline SVG — zero external dependencies)
+    ===================================================================== */
+    function getLogoSVG(size = 36) {
+      return `
+        <svg width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" class="shrink-0 drop-shadow-[0_4px_12px_rgba(45,212,191,0.28)]">
+          <rect width="40" height="40" rx="11" fill="url(#logoBg)"/>
+          <path d="M5 24.5C9.5 22 14 26.5 19 24.5C24 22.5 29.5 26 35 23.5V31C35 33.2091 33.2091 35 31 35H9C6.79086 35 5 33.2091 5 31V24.5Z" fill="#0d9488" fill-opacity="0.45"/>
+          <path d="M12.5 19.5C15.5 14.5 22.5 13.5 27.5 18C22.5 22.5 15.5 22.5 12.5 19.5Z" fill="#2dd4bf"/>
+          <path d="M26.5 18L31.5 14.5V21.5L26.5 18Z" fill="#14b8a6"/>
+          <circle cx="17" cy="17.8" r="1.2" fill="#042f2e"/>
+          <circle cx="11" cy="13" r="1.4" fill="#99f6e4" fill-opacity="0.8"/>
+          <circle cx="14.5" cy="9.5" r="0.9" fill="#99f6e4" fill-opacity="0.6"/>
+          <defs>
+            <linearGradient id="logoBg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#134e4a"/>
+              <stop offset="1" stop-color="#071e22"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      `;
+    }
+
+    function getSpeciesThumbSVG(species) {
+      if (species.category === 'flora') {
+        return `
+          <div class="w-10 h-10 rounded-lg bg-[#0c2621] border border-[rgba(74,222,128,0.22)] flex items-center justify-center shrink-0">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none">
+              <path d="M12 21V9" stroke="#22c55e" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M12 13C12 9 16 6 20 6C20 10.5 16.5 14 12 13Z" fill="${species.accent}" fill-opacity="0.85"/>
+              <path d="M12 16C12 12 8 9 4 9C4 13.5 7.5 17 12 16Z" fill="${species.accent}" fill-opacity="0.65"/>
+              <path d="M12 9C10 6.5 10.5 4 12 3C13.5 4 14 6.5 12 9Z" fill="${species.accent}"/>
+            </svg>
+          </div>
+        `;
+      }
+      return `
+        <div class="w-10 h-10 rounded-lg bg-[#0c222a] border border-[rgba(45,212,191,0.2)] flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none">
+            <path d="M3.5 12C6.2 7.8 12.2 6.8 16.5 10.8L20.5 8V16L16.5 13.2C12.2 17.2 6.2 16.2 3.5 12Z" fill="${species.accent}" fill-opacity="0.9"/>
+            <circle cx="8.2" cy="11.2" r="1" fill="#042f2e"/>
+            <path d="M11 8.5C12.3 7.2 13.8 7 15 8.5" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1" stroke-linecap="round"/>
+          </svg>
+        </div>
+      `;
+    }
+
+    function getTankIllustrationSVG(illustrationId) {
+      if (illustrationId === 'tank-8') {
+        return `
+          <svg viewBox="0 0 800 450" class="w-full h-full block object-cover" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="nanoWater" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#134e4a"/><stop offset="45%" stop-color="#0b2f33"/><stop offset="100%" stop-color="#06191b"/>
+              </linearGradient>
+              <radialGradient id="nanoLight" cx="50%" cy="0%" r="70%">
+                <stop offset="0%" stop-color="#99f6e4" stop-opacity="0.42"/><stop offset="55%" stop-color="#2dd4bf" stop-opacity="0.08"/><stop offset="100%" stop-color="#06191b" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect width="800" height="450" fill="url(#nanoWater)"/><rect width="800" height="450" fill="url(#nanoLight)"/>
+            <rect x="200" y="14" width="400" height="8" rx="4" fill="#ccfbf1" fill-opacity="0.9"/>
+            <rect x="230" y="22" width="340" height="4" rx="2" fill="#2dd4bf" fill-opacity="0.5"/>
+            <path d="M0 375 Q220 352 430 370 T800 358 L800 450 L0 450 Z" fill="#1b2a29"/>
+            <path d="M0 392 Q260 372 520 388 T800 378 L800 450 L0 450 Z" fill="#121c1b"/>
+            <path d="M210 375 C255 315 340 285 450 250 C495 235 540 210 570 190 C540 232 490 265 445 288 C380 322 330 350 295 378 Z" fill="#3b271c"/>
+            <path d="M350 295 C310 245 275 215 245 190 C285 205 330 238 380 282 Z" fill="#4a3123"/>
+            <g fill="#15803d">
+              <ellipse cx="290" cy="300" rx="28" ry="15" transform="rotate(-18 290 300)"/>
+              <ellipse cx="325" cy="285" rx="24" ry="13" transform="rotate(14 325 285)"/>
+              <ellipse cx="265" cy="322" rx="25" ry="12" transform="rotate(-8 265 322)"/>
+            </g>
+            <g fill="#22c55e" fill-opacity="0.88">
+              <ellipse cx="305" cy="292" rx="20" ry="10" transform="rotate(-12 305 292)"/>
+              <ellipse cx="450" cy="255" rx="22" ry="11" transform="rotate(20 450 255)"/>
+              <ellipse cx="480" cy="242" rx="18" ry="9" transform="rotate(-10 480 242)"/>
+            </g>
+            <path d="M200 370 Q218 335 238 360 Q258 325 280 358 Q296 340 315 370 Z" fill="#4ade80" fill-opacity="0.45"/>
+            <path d="M510 365 Q535 320 562 355 Q588 325 612 365 Z" fill="#4ade80" fill-opacity="0.38"/>
+            <g class="swim-float" transform="translate(465, 165)">
+              <path d="M-30 12 C-65 -10 -78 30 -55 48 C-40 60 -15 38 0 22 Z" fill="#e11d48" fill-opacity="0.82"/>
+              <path d="M-12 20 C-30 48 -10 68 12 48 C22 38 15 24 5 18 Z" fill="#fb7185" fill-opacity="0.72"/>
+              <path d="M-15 6 C-5 -22 20 -26 24 -2 Z" fill="#f43f5e" fill-opacity="0.85"/>
+              <ellipse cx="14" cy="14" rx="22" ry="10" fill="#be123c"/>
+              <ellipse cx="18" cy="12" rx="14" ry="5" fill="#fb7185" fill-opacity="0.5"/>
+              <circle cx="29" cy="12" r="2.2" fill="#042f2e"/>
+            </g>
+            <g transform="translate(565, 368)"><ellipse cx="0" cy="0" rx="10" ry="7" fill="#b45309"/><path d="M-5 -2 Q0 -7 5 -2" stroke="#451a03" stroke-width="1.8" fill="none"/></g>
+            <g transform="translate(185, 376)"><ellipse cx="0" cy="0" rx="9" ry="6.5" fill="#d97706"/><path d="M-4 -2 Q0 -6 4 -2" stroke="#451a03" stroke-width="1.6" fill="none"/></g>
+            <rect x="0" y="0" width="800" height="450" fill="none" stroke="rgba(45,212,191,0.18)" stroke-width="2"/>
+          </svg>
+        `;
+      }
+      return `
+        <svg viewBox="0 0 800 450" class="w-full h-full block object-cover" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="water75" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1b5e58"/><stop offset="35%" stop-color="#103d3c"/><stop offset="75%" stop-color="#0b282b"/><stop offset="100%" stop-color="#07191b"/>
+            </linearGradient>
+            <radialGradient id="tankLight75" cx="50%" cy="2%" r="75%">
+              <stop offset="0%" stop-color="#d9f99d" stop-opacity="0.32"/><stop offset="40%" stop-color="#5eead4" stop-opacity="0.14"/><stop offset="100%" stop-color="#07191b" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="substrate75" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4b5553"/><stop offset="100%" stop-color="#222a29"/>
+            </linearGradient>
+          </defs>
+          <rect width="800" height="450" fill="url(#water75)"/><rect width="800" height="450" fill="url(#tankLight75)"/>
+          <polygon points="180,0 320,0 240,450 80,450" fill="#99f6e4" fill-opacity="0.035"/>
+          <polygon points="410,0 560,0 640,450 450,450" fill="#bef264" fill-opacity="0.035"/>
+          <g opacity="0.92">
+            <path d="M220 26 Q240 8 260 26 Q285 6 310 28 Q340 10 365 28 Q395 8 425 27 Q455 10 485 28 Q515 10 545 27 Q575 10 605 26 Q635 12 655 28 L655 34 L220 34 Z" fill="#84cc16"/>
+            <path d="M240 28 L236 68 M265 28 L268 74 M298 28 L292 64 M340 28 L345 78 M385 28 L380 65 M430 28 L434 80 M475 28 L470 68 M520 28 L525 76 M565 28 L560 66 M610 28 L614 72" stroke="#a3e635" stroke-opacity="0.48" stroke-width="1.4" stroke-linecap="round"/>
+          </g>
+          <path d="M0 370 Q180 358 380 372 T800 362 L800 450 L0 450 Z" fill="url(#substrate75)"/>
+          <path d="M0 398 Q240 388 480 400 T800 392 L800 450 L0 450 Z" fill="#182020"/>
+          <g transform="translate(195, 365)">
+            <path d="M0 0 C-22 -48 -58 -85 -78 -110 C-40 -95 -10 -55 0 0 Z" fill="#22c55e"/>
+            <path d="M0 0 C-15 -60 -32 -115 -38 -148 C-10 -118 4 -65 0 0 Z" fill="#4ade80"/>
+            <path d="M0 0 C8 -68 20 -122 32 -152 C38 -110 24 -55 0 0 Z" fill="#22c55e"/>
+            <path d="M0 0 C28 -55 62 -95 85 -118 C52 -88 26 -48 0 0 Z" fill="#16a34a"/>
+            <path d="M0 0 C38 -36 72 -58 98 -68 C65 -42 32 -20 0 0 Z" fill="#4ade80" fill-opacity="0.9"/>
+            <path d="M0 0 C-38 -34 -74 -52 -96 -62 C-62 -36 -30 -18 0 0 Z" fill="#16a34a"/>
+          </g>
+          <g transform="translate(650, 355)">
+            <path d="M0 0 C-28 -50 -48 -98 -55 -132 C-25 -100 -8 -52 0 0 Z" fill="#22c55e"/>
+            <path d="M0 0 C-6 -58 -8 -118 -2 -150 C14 -112 10 -58 0 0 Z" fill="#4ade80"/>
+            <path d="M0 0 C22 -52 46 -98 58 -128 C38 -88 18 -46 0 0 Z" fill="#15803d"/>
+            <path d="M-8 0 C-42 -36 -70 -62 -86 -82 C-54 -56 -28 -28 -8 0 Z" fill="#4ade80" fill-opacity="0.85"/>
+          </g>
+          <g transform="translate(565, 360)" fill="#4ade80" fill-opacity="0.72">
+            <path d="M0 0 C-10 -45 -18 -85 -8 -120 C6 -85 4 -45 0 0 Z"/>
+            <path d="M16 0 C8 -40 12 -78 24 -108 C28 -75 24 -38 16 0 Z"/>
+          </g>
+          <path d="M60 375 C95 320 120 265 138 232 C148 258 142 308 158 372 Z" fill="#473122"/>
+          <path d="M290 368 C330 315 390 282 440 245 C470 222 495 198 518 184 C505 225 480 265 445 292 C398 326 365 348 340 372 Z" fill="#4f3626"/>
+          <path d="M445 290 C482 315 520 342 560 368 L518 370 C488 345 458 325 426 308 Z" fill="#3a261a"/>
+          <path d="M555 362 C610 318 675 295 740 278 C710 312 668 340 618 368 Z" fill="#38251a"/>
+          <g fill="#15803d">
+            <ellipse cx="368" cy="312" rx="18" ry="10" transform="rotate(-14 368 312)"/>
+            <ellipse cx="395" cy="296" rx="20" ry="11" transform="rotate(12 395 296)"/>
+            <ellipse cx="422" cy="278" rx="17" ry="9" transform="rotate(-18 422 278)"/>
+          </g>
+          <g stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-opacity="0.78">
+            <path d="M240 372 Q235 348 228 338 M248 372 Q250 346 258 336 M262 372 Q265 352 272 342"/>
+            <path d="M360 374 Q356 350 348 340 M372 374 Q374 345 382 334 M388 374 Q392 350 400 340"/>
+            <path d="M430 374 Q426 346 418 334 M444 374 Q446 348 456 336 M460 374 Q465 348 475 338"/>
+            <path d="M500 372 Q498 346 490 335 M516 372 Q518 344 528 334 M532 372 Q536 350 544 338"/>
+            <path d="M582 370 Q578 348 572 338 M596 370 Q598 346 606 336 M612 370 Q616 350 622 340"/>
+          </g>
+          <g class="swim-float" transform="translate(382, 132)">
+            <path d="M0 16 L-18 -26 L6 0 Z" fill="#cbd5e1" fill-opacity="0.9"/>
+            <path d="M0 24 L-16 68 L10 38 Z" fill="#cbd5e1" fill-opacity="0.9"/>
+            <path d="M-12 20 L18 6 L34 20 L18 34 Z" fill="#e2e8f0"/>
+            <path d="M8 10 L13 30 M18 7 L21 33" stroke="#1e293b" stroke-width="2.2" stroke-opacity="0.65"/>
+            <circle cx="25" cy="18" r="1.8" fill="#0f172a"/>
+          </g>
+          <g>
+            <g transform="translate(260, 215)"><ellipse cx="0" cy="0" rx="8" ry="2.8" fill="#38bdf8"/><path d="M-2 1 L7 1" stroke="#f43f5e" stroke-width="2"/></g>
+            <g transform="translate(285, 224)"><ellipse cx="0" cy="0" rx="7.5" ry="2.6" fill="#38bdf8"/><path d="M-2 1 L6.5 1" stroke="#f43f5e" stroke-width="2"/></g>
+            <g transform="translate(245, 232)"><ellipse cx="0" cy="0" rx="8" ry="2.7" fill="#38bdf8"/><path d="M-2 1 L7 1" stroke="#f43f5e" stroke-width="2"/></g>
+          </g>
+          <g opacity="0.92">
+            <g transform="translate(505, 260)"><ellipse cx="0" cy="0" rx="13" ry="4.5" fill="#5eead4" fill-opacity="0.82"/><path d="M12 0 L19 -5 L19 5 Z" fill="#99f6e4" fill-opacity="0.7"/></g>
+            <g transform="translate(540, 276)"><ellipse cx="0" cy="0" rx="12" ry="4.2" fill="#2dd4bf" fill-opacity="0.78"/><path d="M11 0 L17 -4 L17 4 Z" fill="#99f6e4" fill-opacity="0.7"/></g>
+          </g>
+          <g>
+            <g transform="translate(318, 326)"><ellipse cx="0" cy="0" rx="9" ry="4.2" fill="#f97316"/><path d="M-9 0 L-14 -4 L-14 4 Z" fill="#fb923c"/></g>
+            <g transform="translate(348, 336)"><ellipse cx="0" cy="0" rx="8.5" ry="4" fill="#fb7185"/><path d="M-8 0 L-13 -3.5 L-13 3.5 Z" fill="#fda4af"/></g>
+            <g transform="translate(285, 342)"><ellipse cx="0" cy="0" rx="8" ry="3.8" fill="#f97316"/><path d="M-8 0 L-12 -3.5 L-12 3.5 Z" fill="#fb923c"/></g>
+          </g>
+          <g transform="translate(262, 362)">
+            <ellipse cx="0" cy="0" rx="11" ry="4.8" fill="#fef3c7" fill-opacity="0.92"/>
+            <path d="M-10 0 L-16 -4 L-15 4 Z" fill="#fde68a"/>
+          </g>
+          <rect x="0" y="0" width="800" height="450" fill="none" stroke="rgba(45,212,191,0.18)" stroke-width="2"/>
+        </svg>
+      `;
+    }
+
+    /* =====================================================================
+       UI BUILDERS
+    ===================================================================== */
+    function buildAuthCardInner() {
+      const isSignIn = state.authMode === 'signin';
+      return `
+        <div class="flex flex-col items-center text-center mb-6">
+          <div class="flex items-center gap-3 mb-2">
+            ${getLogoSVG(38)}
+            <span class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#2dd4bf]">AquaTrack</span>
+          </div>
+          <p class="text-sm text-[#8ba8ab]">${isSignIn ? 'Sign in to view & manage your aquariums' : 'Create an account to track your own tanks'}</p>
+        </div>
+
+        <div class="grid grid-cols-2 p-1 rounded-full bg-[#0a181a] border border-[rgba(45,212,191,0.16)] mb-5">
+          <button
+            type="button"
+            onclick="setAuthMode('signin')"
+            class="py-2 text-sm font-semibold rounded-full transition-all cursor-pointer ${
+              isSignIn ? 'bg-[#0f2f31] text-[#2dd4bf] border border-[rgba(45,212,191,0.3)]' : 'text-[#8ba8ab] hover:text-[#f0fdfa]'
+            }"
+          >Sign In</button>
+          <button
+            type="button"
+            onclick="setAuthMode('signup')"
+            class="py-2 text-sm font-semibold rounded-full transition-all cursor-pointer ${
+              !isSignIn ? 'bg-[#0f2f31] text-[#2dd4bf] border border-[rgba(45,212,191,0.3)]' : 'text-[#8ba8ab] hover:text-[#f0fdfa]'
+            }"
+          >Create Account</button>
+        </div>
+
+        <form onsubmit="handleAuthSubmit(event)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-medium text-[#b7d3d6] mb-1.5">Username</label>
+            <input type="text" placeholder="username" class="aqua-input w-full px-3.5 py-2.5 text-sm" required />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#b7d3d6] mb-1.5">Password</label>
+            <input type="password" placeholder="Enter password" class="aqua-input w-full px-3.5 py-2.5 text-sm" required />
+          </div>
+          <button type="submit" class="aqua-btn-primary w-full py-2.5 text-sm cursor-pointer mt-1">
+            ${isSignIn ? 'Sign In' : 'Create Account'}
+          </button>
+        </form>
+
+        <div class="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-[#8ba8ab]">
+          <svg class="w-3.5 h-3.5 text-[#2dd4bf]/80 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Account required to edit species or log water parameters</span>
+        </div>
+      `;
+    }
+
+    function buildFilterPills(currentFilter) {
+      const pills = [
+        { id: 'all', label: 'All' },
+        { id: 'fauna', label: 'Fish & Inverts' },
+        { id: 'flora', label: 'Plants' }
+      ];
+      return `
+        <div class="inline-flex flex-wrap items-center gap-2">
+          ${pills.map((p) => {
+            const active = currentFilter === p.id;
+            return `
+              <button
+                type="button"
+                onclick="setFilter('${p.id}')"
+                class="px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[rgba(45,212,191,0.18)] text-[#2dd4bf] border border-[rgba(45,212,191,0.45)]'
+                    : 'bg-[#0a181a] text-[#8ba8ab] border border-[rgba(45,212,191,0.14)] hover:text-[#f0fdfa] hover:border-[rgba(45,212,191,0.3)]'
+                }"
+              >${p.label}</button>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function buildSpeciesGrid(tank, filter) {
+      const items = tank.species.filter((s) => filter === 'all' || s.category === filter);
+      if (items.length === 0) return `<p class="text-sm text-[#8ba8ab] py-4">No species in this category.</p>`;
+      return `
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          ${items.map((s) => `
+            <div class="species-chip flex items-center justify-between gap-2.5 p-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                ${getSpeciesThumbSVG(s)}
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-[#f0fdfa] truncate" title="${s.name}">${s.name}</div>
+                  <div class="text-xs text-[#8ba8ab]">${s.type}</div>
+                </div>
+              </div>
+              <span class="shrink-0 inline-flex items-center justify-center min-w-[34px] px-2 py-0.5 rounded-full text-xs font-bold bg-[rgba(45,212,191,0.12)] text-[#2dd4bf] border border-[rgba(45,212,191,0.28)]">
+                x${s.count}
+              </span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    /* =====================================================================
+       RENDER MAIN GALLERY
+    ===================================================================== */
+    function renderGallery() {
+      document.getElementById('gallery-container').innerHTML = `
+        <section class="w-full fade-in">
+          <header class="sticky top-0 z-40 w-full border-b border-[rgba(45,212,191,0.12)] bg-[#071618]/75 backdrop-blur-md">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                ${getLogoSVG(32)}
+                <span class="text-xl font-extrabold tracking-tight text-[#2dd4bf]">AquaTrack</span>
+                <span class="hidden sm:inline-flex ml-2 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[rgba(45,212,191,0.1)] text-[#8ba8ab] border border-[rgba(45,212,191,0.16)]">
+                  Public Showcase
+                </span>
+              </div>
+              <button type="button" onclick="openAuthModal()" class="aqua-btn-primary px-5 py-2 text-sm cursor-pointer">
+                Sign In
+              </button>
+            </div>
+          </header>
+
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-8 text-center">
+            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[rgba(45,212,191,0.08)] border border-[rgba(45,212,191,0.2)] text-xs font-medium text-[#2dd4bf] mb-4">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              No login required to browse
+            </div>
+            <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-[#f0fdfa] mb-3">
+              Explore Live Aquariums
+            </h1>
+            <p class="max-w-2xl mx-auto text-sm sm:text-base text-[#8ba8ab]">
+              Browse public tank setups, sizes, and complete fish &amp; plant stocking lists.
+            </p>
+          </div>
+
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+              ${TANKS.map((tank) => `
+                <article onclick="openTankDetailModal('${tank.id}')" class="aqua-card tank-card-hover overflow-hidden cursor-pointer group">
+                  <div class="relative aspect-video w-full bg-[#061517] overflow-hidden border-b border-[rgba(45,212,191,0.12)]">
+                    ${getTankIllustrationSVG(tank.illustrationId)}
+                    <div class="absolute inset-0 bg-gradient-to-t from-[#071416]/70 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity"></div>
+                    <span class="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#071416]/85 border border-[rgba(45,212,191,0.3)] text-xs font-semibold text-[#2dd4bf] opacity-95 group-hover:bg-[#2dd4bf] group-hover:text-[#042f2e] transition-colors">
+                      View Stocking List &rarr;
+                    </span>
+                  </div>
+                  <div class="p-5 sm:p-6 flex items-center justify-between gap-4">
+                    <div>
+                      <h2 class="text-xl font-bold text-[#f0fdfa] group-hover:text-[#2dd4bf] transition-colors">${tank.name}</h2>
+                      <p class="text-sm text-[#8ba8ab] mt-0.5">${tank.size} &bull; ${tank.waterType}</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-[rgba(45,212,191,0.1)] text-[#2dd4bf] border border-[rgba(45,212,191,0.22)]">
+                        ${tank.speciesCount} species
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              `).join('')}
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    /* =====================================================================
+       MODAL & INTERACTION HANDLERS
+    ===================================================================== */
+    function setAuthMode(mode) {
+      state.authMode = mode;
+      document.getElementById('auth-modal-content').innerHTML = buildAuthCardInner();
+    }
+
+    function handleAuthSubmit(e) {
+      e.preventDefault();
+      showToast('Prototype demo: sign in would unlock species edits & water parameter logs.');
+      closeAuthModal();
+    }
+
+    function openAuthModal() {
+      const modal = document.getElementById('auth-modal');
+      document.getElementById('auth-modal-content').innerHTML = buildAuthCardInner();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeAuthModal() {
+      const modal = document.getElementById('auth-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function openTankDetailModal(tankId) {
+      state.selectedTankId = tankId;
+      state.filter = 'all';
+      renderTankDetailModal();
+      const modal = document.getElementById('tank-detail-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeTankDetailModal() {
+      const modal = document.getElementById('tank-detail-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function setFilter(filter) {
+      state.filter = filter;
+      renderTankDetailModal();
+    }
+
+    function renderTankDetailModal() {
+      const tank = TANKS.find((t) => t.id === state.selectedTankId) || TANKS[0];
+      document.getElementById('tank-detail-modal-content').innerHTML = `
+        <div class="relative aspect-video w-full bg-[#061517] shrink-0 overflow-hidden border-b border-[rgba(45,212,191,0.12)]">
+          ${getTankIllustrationSVG(tank.illustrationId)}
+          <button
+            type="button"
+            onclick="closeTankDetailModal()"
+            aria-label="Close tank view"
+            class="absolute top-3.5 right-3.5 w-9 h-9 rounded-full bg-[#071416]/85 backdrop-blur-md border border-[rgba(45,212,191,0.3)] flex items-center justify-center text-[#f0fdfa] hover:bg-[#2dd4bf] hover:text-[#042f2e] transition-colors cursor-pointer"
+          >
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+          <div class="absolute top-3.5 left-3.5 flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#071416]/85 backdrop-blur-md border border-[rgba(45,212,191,0.3)] text-xs font-semibold text-[#2dd4bf]">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Read-Only Preview
+          </div>
+        </div>
+
+        <div class="p-5 sm:p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+            <div>
+              <h2 class="text-2xl font-bold text-[#f0fdfa]">${tank.name}</h2>
+              <p class="text-sm text-[#8ba8ab] mt-0.5">${tank.size} &bull; ${tank.waterType} &bull; ${tank.speciesCount} species</p>
+            </div>
+            ${buildFilterPills(state.filter)}
+          </div>
+          ${buildSpeciesGrid(tank, state.filter)}
+        </div>
+
+        <div class="mt-auto px-5 sm:px-6 py-4 bg-[#0a181a] border-t border-[rgba(45,212,191,0.14)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="flex items-center gap-2 text-xs sm:text-sm text-[#8ba8ab]">
+            <svg class="w-4 h-4 text-[#2dd4bf] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Want to log parameters or edit species? Sign in to manage your tank.</span>
+          </div>
+          <button
+            type="button"
+            onclick="closeTankDetailModal(); openAuthModal();"
+            class="aqua-btn-primary px-4 py-2 text-xs sm:text-sm shrink-0 cursor-pointer"
+          >Sign In</button>
+        </div>
+      `;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-message').textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-2', 'pointer-events-none');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2', 'pointer-events-none');
+      }, 3000);
+    }
+
+    // Close modals when clicking the backdrop
+    document.getElementById('auth-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'auth-modal') closeAuthModal();
+    });
+    document.getElementById('tank-detail-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'tank-detail-modal') closeTankDetailModal();
+    });
+
+    window.addEventListener('DOMContentLoaded', renderGallery);
+  </script>
+</body>
+</html>

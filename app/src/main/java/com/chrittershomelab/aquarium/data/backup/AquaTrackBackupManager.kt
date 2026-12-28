@@ -333,6 +333,7 @@ class AquaTrackBackupManager(
                                     put("sizePreset", t.sizePreset)
                                     put("isWalstadMethod", t.isWalstadMethod)
                                     put("isPlanted", t.isPlanted)
+                                    put("isPublicShowcase", t.isPublicShowcase)
                                     put("lightHoursPerDay", t.lightHoursPerDay.toDouble())
                                     put("photoFileName", t.photoFileName)
                                     put("photoPanX", t.photoPanX.toDouble())
@@ -554,7 +555,11 @@ class AquaTrackBackupManager(
                     photoRotationDeg = obj.doubleOrDefault("photoRotationDeg", 0.0).toFloat(),
                     photoUpdatedAt = obj.longOrDefault("photoUpdatedAt", 0L),
                     lightHoursPerDay = normalized.lightHoursPerDay,
-                    isPlanted = normalized.isPlanted
+                    isPlanted = normalized.isPlanted,
+                    isPublicShowcase = obj.booleanOrDefault(
+                        "isPublicShowcase",
+                        obj.booleanOrDefault("is_public_showcase", false)
+                    )
                 )
             }
 
