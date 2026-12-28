@@ -24,6 +24,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
 import java.time.ZoneId
+import java.util.UUID
 
 @Database(
     entities = [
@@ -36,7 +37,7 @@ import java.time.ZoneId
         MaintenanceLogEntity::class,
         SpeciesCareCacheEntity::class
     ],
-    version = 16,
+    version = 18,
     exportSchema = true
 )
 @TypeConverters(AquaTrackConverters::class)
@@ -51,7 +52,7 @@ abstract class AquaTrackDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "aquatrack.db"
-        const val SCHEMA_VERSION = 16
+        const val SCHEMA_VERSION = 18
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -404,6 +405,114 @@ abstract class AquaTrackDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_16_17: Migration = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Deduplicate "Albino Bronze Cory" (Osteogaster aenea) into canonical
+                // "Albino Cory" (Corydoras aeneus) while preserving all tank_stock rows.
+                val canonicalId = db.query(
+                    "SELECT `id` FROM `species` WHERE `commonName` = ? AND `scientificName` = ? LIMIT 1",
+                    arrayOf("Albino Cory", "Corydoras aeneus")
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0) else null
+                }
+
+                val duplicateId = db.query(
+                    "SELECT `id` FROM `species` WHERE `commonName` = ? AND `scientificName` = ? LIMIT 1",
+                    arrayOf("Albino Bronze Cory", "Osteogaster aenea")
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0) else null
+                }
+
+                if (duplicateId != null) {
+                    if (canonicalId != null && canonicalId != duplicateId) {
+                        // Sum quantities where the same tank & sizeStage already reference both rows
+                        db.execSQL(
+                            """
+                            UPDATE `tank_stock`
+                            SET `quantity` = `quantity` + COALESCE((
+                                SELECT dup.`quantity` FROM `tank_stock` dup
+                                WHERE dup.`tankId` = `tank_stock`.`tankId`
+                                  AND dup.`speciesId` = ?
+                                  AND dup.`sizeStage` = `tank_stock`.`sizeStage`
+                            ), 0)
+                            WHERE `speciesId` = ?
+                              AND EXISTS (
+                                SELECT 1 FROM `tank_stock` dup
+                                WHERE dup.`tankId` = `tank_stock`.`tankId`
+                                  AND dup.`speciesId` = ?
+                                  AND dup.`sizeStage` = `tank_stock`.`sizeStage`
+                              )
+                            """.trimIndent(),
+                            arrayOf(duplicateId, canonicalId, duplicateId)
+                        )
+                        // Remove collided duplicate stock rows now merged into canonical row
+                        db.execSQL(
+                            """
+                            DELETE FROM `tank_stock`
+                            WHERE `speciesId` = ?
+                              AND EXISTS (
+                                SELECT 1 FROM `tank_stock` canon
+                                WHERE canon.`tankId` = `tank_stock`.`tankId`
+                                  AND canon.`speciesId` = ?
+                                  AND canon.`sizeStage` = `tank_stock`.`sizeStage`
+                              )
+                            """.trimIndent(),
+                            arrayOf(duplicateId, canonicalId)
+                        )
+                        // Repoint any remaining stock rows to canonical species ID
+                        db.execSQL(
+                            "UPDATE `tank_stock` SET `speciesId` = ? WHERE `speciesId` = ?",
+                            arrayOf(canonicalId, duplicateId)
+                        )
+                        // Delete duplicate species row
+                        db.execSQL(
+                            "DELETE FROM `species` WHERE `id` = ?",
+                            arrayOf(duplicateId)
+                        )
+                    } else if (canonicalId == null) {
+                        // Preserve ID and foreign keys by renaming in place
+                        db.execSQL(
+                            """
+                            UPDATE `species`
+                            SET `commonName` = 'Albino Cory',
+                                `scientificName` = 'Corydoras aeneus'
+                            WHERE `id` = ?
+                            """.trimIndent(),
+                            arrayOf(duplicateId)
+                        )
+                    }
+                }
+            }
+        }
+
+        val MIGRATION_17_18: Migration = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `water_logs` ADD COLUMN `syncId` TEXT NOT NULL DEFAULT ''"
+                )
+
+                val idsToBackfill = mutableListOf<Long>()
+                db.query(
+                    "SELECT `id` FROM `water_logs` WHERE `syncId` IS NULL OR `syncId` = ''"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        idsToBackfill.add(cursor.getLong(0))
+                    }
+                }
+
+                for (rowId in idsToBackfill) {
+                    db.execSQL(
+                        "UPDATE `water_logs` SET `syncId` = ? WHERE `id` = ?",
+                        arrayOf<Any>(UUID.randomUUID().toString(), rowId)
+                    )
+                }
+
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_water_logs_syncId` ON `water_logs` (`syncId`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AquaTrackDatabase? = null
 
@@ -429,7 +538,9 @@ abstract class AquaTrackDatabase : RoomDatabase() {
                         MIGRATION_12_13,
                         MIGRATION_13_14,
                         MIGRATION_14_15,
-                        MIGRATION_15_16
+                        MIGRATION_15_16,
+                        MIGRATION_16_17,
+                        MIGRATION_17_18
                     )
                     .build()
                     .also { instance = it }

@@ -1453,7 +1453,10 @@ class SpeciesCatalogViewModel(
                 val categoryMatch = category == null || species.category == category
                 val queryMatch = trimmed.isEmpty() ||
                     species.commonName.contains(trimmed, ignoreCase = true) ||
-                    species.scientificName.contains(trimmed, ignoreCase = true)
+                    species.scientificName.contains(trimmed, ignoreCase = true) ||
+                    SpeciesNameNormalizer
+                        .searchAliasesFor(species.commonName, species.scientificName)
+                        .any { it.contains(trimmed, ignoreCase = true) }
                 categoryMatch && queryMatch
             }
         }

@@ -123,6 +123,7 @@ import coil.request.ImageRequest
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.remote.ImportedSpeciesDraft
+import com.chrittershomelab.aquarium.domain.BioloadCalculator
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.SpeciesCompatibility
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
@@ -1368,7 +1369,12 @@ private fun SpeciesCatalogCard(
                             species.feedingType?.let { append(" • ${it.shortLabel}") }
                         }
                     } else {
-                        "Adult: ${species.adultSizeIn}\" • Bioload: ${species.baseBioloadScore} pts"
+                        val effectiveBioload = BioloadCalculator.animalBioloadPoints(
+                            species = species,
+                            quantity = 1,
+                            sizeStage = SizeStage.ADULT
+                        )
+                        "Adult: ${species.adultSizeIn}\" • Bioload: ${"%.1f".format(java.util.Locale.US, effectiveBioload)} pts"
                     }
                     Text(
                         text = scoreText,
@@ -1408,26 +1414,36 @@ private fun SpeciesCatalogCard(
                 OutlinedButton(
                     onClick = onVerifyPhotoClick,
                     enabled = !isSelectionMode,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.ImageSearch, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (species.category == SpeciesCategory.PLANT && !species.cachedImageUri.isNullOrBlank()) {
-                            "Pick another photo"
+                        text = if (species.category == SpeciesCategory.PLANT && !species.cachedImageUri.isNullOrBlank()) {
+                            "Change photo"
                         } else {
-                            "Verify / Photo"
-                        }
+                            "Verify"
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 FilledTonalButton(
                     onClick = onAddToTankClick,
                     enabled = hasTank && !isSelectionMode,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Add to Tank")
+                    Text(
+                        text = "Add to Tank",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

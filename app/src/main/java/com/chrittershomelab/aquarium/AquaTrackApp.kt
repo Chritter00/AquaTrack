@@ -17,6 +17,7 @@ import com.chrittershomelab.aquarium.data.repository.HobbyVariantRepository
 import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
 import com.chrittershomelab.aquarium.data.repository.PlantRepository
 import com.chrittershomelab.aquarium.data.sync.DevSyncManager
+import com.chrittershomelab.aquarium.data.sync.NetworkResolver
 import com.chrittershomelab.aquarium.data.sync.SyncApiClient
 import com.chrittershomelab.aquarium.data.sync.SyncPreferences
 import com.chrittershomelab.aquarium.domain.HardnessUnit
@@ -86,11 +87,13 @@ class AppContainer(context: Context) {
         baseOkHttpClient = okHttpClient,
         preferences = updatePreferences
     )
+    val networkResolver: NetworkResolver = NetworkResolver(appContext)
     val devSyncManager: DevSyncManager = DevSyncManager(
         context = appContext,
         database = database,
         preferences = SyncPreferences(appContext),
-        apiClient = SyncApiClient(context = appContext)
+        apiClient = SyncApiClient(context = appContext),
+        networkResolver = networkResolver
     )
     val selectedTankId: MutableStateFlow<Long?> = MutableStateFlow(preferences.getSelectedTankId())
     val hasCompletedOnboarding: MutableStateFlow<Boolean> = MutableStateFlow(preferences.hasCompletedOnboarding())
@@ -118,6 +121,7 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
         ReminderNotificationHelper.ensureChannel(this)
         AppUpdateNotificationHelper.ensureChannel(this)
         container.appUpdateScheduler.cancelPeriodicCheck()
+        container.devSyncManager.startNetworkMonitoring()
         appScope.launch {
             container.repository.ensureSeededAndScheduled()
             runCatching { container.fishBaseRepository.preloadAndLogSummary() }

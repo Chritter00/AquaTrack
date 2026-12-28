@@ -210,10 +210,38 @@ data class SweetSpotRange(
     val hasConflict: Boolean
         get() = conflict != null
 
-    fun formatTarget(hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String = if (hasConflict) {
-        "Conflict"
-    } else {
-        parameter.formatRange(min, max, hardnessUnit)
+    fun formatTarget(hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D): String {
+        if (hasConflict) return "Conflict"
+        val isSinglePoint = when (parameter) {
+            WaterParameterKey.PH -> abs(max - min) < 0.05
+            WaterParameterKey.GH, WaterParameterKey.KH -> {
+                if (hardnessUnit == HardnessUnit.PPM) {
+                    val minPpm = hardnessUnit.toDisplayValue(min).roundToInt()
+                    val maxPpm = hardnessUnit.toDisplayValue(max).roundToInt()
+                    minPpm == maxPpm
+                } else {
+                    abs(max - min) < 0.05
+                }
+            }
+            else -> false
+        }
+        return if (isSinglePoint) {
+            when (parameter) {
+                WaterParameterKey.PH -> parameter.formatRange(
+                    (min - 0.2).coerceAtLeast(0.0),
+                    (max + 0.2).coerceAtMost(14.0),
+                    hardnessUnit
+                )
+                WaterParameterKey.GH, WaterParameterKey.KH -> parameter.formatRange(
+                    (min - 1.0).coerceAtLeast(0.0),
+                    max + 1.0,
+                    hardnessUnit
+                )
+                else -> parameter.formatRange(min, max, hardnessUnit)
+            }
+        } else {
+            parameter.formatRange(min, max, hardnessUnit)
+        }
     }
 }
 

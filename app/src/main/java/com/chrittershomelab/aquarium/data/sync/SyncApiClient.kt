@@ -20,6 +20,8 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -45,17 +47,258 @@ class SyncApiClient(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     /**
+     * Pings `GET {baseUrl}/api/health` with a short timeout and returns a structured
+     * [EndpointPingResult] without throwing.
+     */
+    suspend fun pingHealth(
+        baseUrl: String,
+        timeoutMs: Long = REMOTE_PING_TIMEOUT_MS
+    ): EndpointPingResult = withContext(Dispatchers.IO) {
+        val normalized = SyncPreferences.normalizeBaseUrl(baseUrl)
+        if (normalized.isBlank()) {
+            return@withContext EndpointPingResult(
+                url = "",
+                status = EndpointPingStatus.UNCONFIGURED
+            )
+        }
+        if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) {
+            return@withContext EndpointPingResult(
+                url = normalized,
+                status = EndpointPingStatus.FAILED,
+                errorMessage = "URL must start with http:// or https://"
+            )
+        }
+
+        if (SyncPreferences.isLikelyLocalUrl(normalized)) {
+            val permissionResult = runCatching { ensureLocalNetworkPermission() }
+            if (permissionResult.isFailure) {
+                return@withContext EndpointPingResult(
+                    url = normalized,
+                    status = EndpointPingStatus.FAILED,
+                    errorMessage = permissionResult.exceptionOrNull()?.message
+                        ?: "Local network permission required."
+                )
+            }
+        }
+
+        val pingClient = client.newBuilder()
+            .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs + 500L, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+
+        val request = Request.Builder()
+            .url("$normalized/api/health")
+            .get()
+            .build()
+
+        val startMs = System.currentTimeMillis()
+        try {
+            pingClient.newCall(request).execute().use { response ->
+                val elapsedMs = System.currentTimeMillis() - startMs
+                // Drain body to allow connection reuse
+                response.body?.string()
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG, "Ping <- ${response.code} $normalized/api/health (${elapsedMs}ms)")
+                }
+                if (response.code == 200) {
+                    EndpointPingResult(
+                        url = normalized,
+                        status = EndpointPingStatus.OK,
+                        httpCode = 200,
+                        latencyMs = elapsedMs
+                    )
+                } else {
+                    EndpointPingResult(
+                        url = normalized,
+                        status = EndpointPingStatus.FAILED,
+                        httpCode = response.code,
+                        latencyMs = elapsedMs,
+                        errorMessage = "HTTP ${response.code}"
+                    )
+                }
+            }
+        } catch (e: SocketTimeoutException) {
+            val elapsedMs = System.currentTimeMillis() - startMs
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Ping TIMEOUT $normalized/api/health (${elapsedMs}ms): ${e.message}")
+            }
+            EndpointPingResult(
+                url = normalized,
+                status = EndpointPingStatus.TIMEOUT,
+                latencyMs = elapsedMs,
+                errorMessage = "Timeout"
+            )
+        } catch (e: InterruptedIOException) {
+            val elapsedMs = System.currentTimeMillis() - startMs
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Ping TIMEOUT $normalized/api/health (${elapsedMs}ms): ${e.message}")
+            }
+            EndpointPingResult(
+                url = normalized,
+                status = EndpointPingStatus.TIMEOUT,
+                latencyMs = elapsedMs,
+                errorMessage = "Timeout"
+            )
+        } catch (e: Exception) {
+            val elapsedMs = System.currentTimeMillis() - startMs
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Ping FAILED $normalized/api/health (${elapsedMs}ms): ${e.message}")
+            }
+            EndpointPingResult(
+                url = normalized,
+                status = EndpointPingStatus.FAILED,
+                latencyMs = elapsedMs,
+                errorMessage = formatExceptionMessage(e)
+            )
+        }
+    }
+
+    /**
+     * Validates [apiKey] against the lightweight authenticated endpoint `GET {baseUrl}/api/media/list`
+     * using the `x-api-key` header expected by push/pull/media endpoints.
+     *
+     * Does **not** fall back to [SyncPreferences.DEFAULT_API_KEY] when [apiKey] is blank so
+     * connection tests strictly reflect the key currently entered in the UI.
+     */
+    suspend fun verifyApiKey(
+        baseUrl: String,
+        apiKey: String,
+        timeoutMs: Long = REMOTE_PING_TIMEOUT_MS
+    ): EndpointAuthResult = withContext(Dispatchers.IO) {
+        val normalized = SyncPreferences.normalizeBaseUrl(baseUrl)
+        if (normalized.isBlank()) {
+            return@withContext EndpointAuthResult(
+                url = "",
+                status = AuthCheckStatus.UNREACHABLE,
+                errorMessage = "Server URL cannot be empty."
+            )
+        }
+        val trimmedKey = apiKey.trim()
+        if (trimmedKey.isEmpty()) {
+            return@withContext EndpointAuthResult(
+                url = normalized,
+                status = AuthCheckStatus.MISSING_KEY,
+                errorMessage = "API key is empty."
+            )
+        }
+        if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) {
+            return@withContext EndpointAuthResult(
+                url = normalized,
+                status = AuthCheckStatus.ERROR,
+                errorMessage = "URL must start with http:// or https://"
+            )
+        }
+        if (SyncPreferences.isLikelyLocalUrl(normalized)) {
+            val permissionResult = runCatching { ensureLocalNetworkPermission() }
+            if (permissionResult.isFailure) {
+                return@withContext EndpointAuthResult(
+                    url = normalized,
+                    status = AuthCheckStatus.ERROR,
+                    errorMessage = permissionResult.exceptionOrNull()?.message
+                        ?: "Local network permission required."
+                )
+            }
+        }
+
+        val authClient = client.newBuilder()
+            .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs + 500L, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+
+        val request = Request.Builder()
+            .url("$normalized/api/media/list")
+            .header(HEADER_API_KEY, trimmedKey)
+            .get()
+            .build()
+
+        val startMs = System.currentTimeMillis()
+        try {
+            authClient.newCall(request).execute().use { response ->
+                val elapsedMs = System.currentTimeMillis() - startMs
+                // Drain body to allow connection reuse
+                response.body?.string()
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG, "Auth check <- ${response.code} $normalized/api/media/list (${elapsedMs}ms)")
+                }
+                when {
+                    response.isSuccessful -> EndpointAuthResult(
+                        url = normalized,
+                        status = AuthCheckStatus.VALID,
+                        httpCode = response.code,
+                        latencyMs = elapsedMs
+                    )
+                    response.code == 401 || response.code == 403 -> EndpointAuthResult(
+                        url = normalized,
+                        status = AuthCheckStatus.INVALID_KEY,
+                        httpCode = response.code,
+                        latencyMs = elapsedMs,
+                        errorMessage = "HTTP ${response.code} ${response.message}".trim()
+                    )
+                    else -> EndpointAuthResult(
+                        url = normalized,
+                        status = AuthCheckStatus.ERROR,
+                        httpCode = response.code,
+                        latencyMs = elapsedMs,
+                        errorMessage = "HTTP ${response.code} ${response.message}".trim()
+                    )
+                }
+            }
+        } catch (e: SocketTimeoutException) {
+            val elapsedMs = System.currentTimeMillis() - startMs
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Auth check TIMEOUT $normalized/api/media/list (${elapsedMs}ms): ${e.message}")
+            }
+            EndpointAuthResult(
+                url = normalized,
+                status = AuthCheckStatus.UNREACHABLE,
+                latencyMs = elapsedMs,
+                errorMessage = "Timeout"
+            )
+        } catch (e: InterruptedIOException) {
+            val elapsedMs = System.currentTimeMillis() - startMs
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Auth check TIMEOUT $normalized/api/media/list (${elapsedMs}ms): ${e.message}")
+            }
+            EndpointAuthResult(
+                url = normalized,
+                status = AuthCheckStatus.UNREACHABLE,
+                latencyMs = elapsedMs,
+                errorMessage = "Timeout"
+            )
+        } catch (e: Exception) {
+            val elapsedMs = System.currentTimeMillis() - startMs
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Auth check FAILED $normalized/api/media/list (${elapsedMs}ms): ${e.message}")
+            }
+            EndpointAuthResult(
+                url = normalized,
+                status = AuthCheckStatus.UNREACHABLE,
+                latencyMs = elapsedMs,
+                errorMessage = formatExceptionMessage(e)
+            )
+        }
+    }
+
+    /**
      * `GET {baseUrl}/api/health` (no authentication required).
      */
     suspend fun checkHealth(baseUrl: String): Result<SyncHealthResponse> =
         withContext(Dispatchers.IO) {
             runCatching {
-                ensureLocalNetworkPermission()
+                val normalized = validateBaseUrl(baseUrl)
+                if (SyncPreferences.isLikelyLocalUrl(normalized)) {
+                    ensureLocalNetworkPermission()
+                }
                 if (BuildConfig.DEBUG) {
                     logAllNetworksAndCapabilities()
                 }
 
-                val normalized = validateBaseUrl(baseUrl)
                 val request = Request.Builder()
                     .url("$normalized/api/health")
                     .get()
@@ -132,6 +375,15 @@ class SyncApiClient(
             }
         }
     }
+
+    /**
+     * Alias for [pullLogs]: `GET {baseUrl}/api/sync/pull?since={since}` with `x-api-key`.
+     */
+    suspend fun pullChanges(
+        baseUrl: String,
+        apiKey: String,
+        since: Long = 0L
+    ): Result<SyncPullResponse> = pullLogs(baseUrl = baseUrl, apiKey = apiKey, since = since)
 
     /**
      * `GET {baseUrl}/api/export` with header `x-api-key: <API_SECRET>`.
@@ -317,8 +569,10 @@ class SyncApiClient(
         request: Request,
         parser: (code: Int, message: String, body: String) -> T
     ): T {
-        ensureLocalNetworkPermission()
         val fullUrl = request.url.toString()
+        if (SyncPreferences.isLikelyLocalUrl(fullUrl)) {
+            ensureLocalNetworkPermission()
+        }
         val hasApiKey = request.header(HEADER_API_KEY) != null
         val connectivityManager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val activeNetwork = connectivityManager?.activeNetwork
@@ -411,5 +665,7 @@ class SyncApiClient(
     companion object {
         const val TAG = "AquaTrackSync"
         const val HEADER_API_KEY = "x-api-key"
+        const val LOCAL_PING_TIMEOUT_MS = 3_000L
+        const val REMOTE_PING_TIMEOUT_MS = 5_000L
     }
 }

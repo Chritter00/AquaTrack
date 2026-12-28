@@ -254,6 +254,9 @@ interface WaterLogDao {
     @Query("SELECT * FROM water_logs ORDER BY tankId ASC, timestampMillis DESC")
     suspend fun getAllLogs(): List<WaterLogEntity>
 
+    @Query("SELECT * FROM water_logs WHERE syncId = :syncId LIMIT 1")
+    suspend fun getBySyncId(syncId: String): WaterLogEntity?
+
     @Query("SELECT * FROM water_logs WHERE tankId = :tankId ORDER BY timestampMillis DESC LIMIT 1")
     fun observeLatestLogForTank(tankId: Long): Flow<WaterLogEntity?>
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.9-alpha (2026-12-28)
+
+### New Features & Improvements
+- **Smart Local & Remote Sync Routing**: Added automatic Home Wi-Fi vs. remote server URL switching with `NetworkResolver`, optional Wi-Fi SSID detection (`ACCESS_WIFI_STATE` and optional location permission for Android 10+), and a "Use current Wi-Fi" helper in Backup & Sync settings.
+- **Self-Hosted Multi-User Server & Web UI**: Upgraded the AquaTrack Docker server (`server.js` and `public/index.html`) with user accounts, login/logout/registration, admin user management, profile avatars, API key regeneration/customization, server connection info (`LOCAL_URL` / `REMOTE_URL`), and a direct tank parameter logging endpoint.
+- **Clearer Bioload & Water Parameter Explanations**: Added a step-by-step multiplicative offset breakdown (`Net = Gross × (1 − Plant%) × (1 − Filter%)`) in the Bioload screen, improved `FlowRow` wrapping on the filtration simulator card, and widened single-point pH/GH/KH target ranges for readability.
+- **Species Search Aliases & Catalog Cleanup**: Added alias-based species search (e.g., searching "Albino Bronze Cory" / "Osteogaster aenea" finds "Albino Cory") and updated starter catalog seed data and unit tests.
+- **UI & Inset Polish**: Refined window inset handling, scrollbars, and layout spacing across Reminders, Water Logs, Species Catalog, Dashboard, and Settings screens.
+
+### Database & Reliability
+- **Room Database v18**:
+  - `MIGRATION_16_17`: Deduplicates "Albino Bronze Cory" (`Osteogaster aenea`) into canonical "Albino Cory" (`Corydoras aeneus`) while preserving and merging `tank_stock` rows.
+  - `MIGRATION_17_18`: Adds a unique `syncId` (UUID) column and index to `water_logs` for reliable cross-device sync.
+  - Exported Room schema snapshots `17.json` and `18.json`.
+- **Update Checker State Fix**: Ensured `isChecking` is properly reset on completion, cancellation, or background check failure in `AppUpdateManager`.
+
 ## v0.8-alpha (2026-12-26)
 
 ### New Features & Improvements

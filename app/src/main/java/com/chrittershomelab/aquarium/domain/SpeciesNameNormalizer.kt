@@ -22,6 +22,15 @@ object SpeciesNameNormalizer {
         "cacatouides" to "cacatuoides"
     )
 
+    private val SEARCH_ALIASES: Map<Pair<String, String>, List<String>> = mapOf(
+        ("albino cory" to "corydoras aeneus") to listOf("Albino Bronze Cory", "Osteogaster aenea")
+    )
+
+    fun searchAliasesFor(commonName: String, scientificName: String): List<String> {
+        val key = commonName.trim().lowercase(Locale.ROOT) to scientificName.trim().lowercase(Locale.ROOT)
+        return SEARCH_ALIASES[key].orEmpty()
+    }
+
     private val HYBRID_MARKERS = setOf("x", "×")
 
     fun normalizeCommonName(raw: String): String {

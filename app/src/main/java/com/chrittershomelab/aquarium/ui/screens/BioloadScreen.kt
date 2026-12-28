@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
@@ -710,6 +711,14 @@ private fun BioloadBreakdownCard(
                 }
             }
 
+            if (breakdown.plantOffsetPercent > 0.01f && breakdown.filtrationOffsetPercent > 0.01f) {
+                Text(
+                    text = "Combined multiplicative offset: -${formatSpecNumber(breakdown.effectiveReductionPct)}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Surface(
                 onClick = { howCalculatedExpanded = !howCalculatedExpanded },
                 shape = RoundedCornerShape(10.dp),
@@ -755,8 +764,30 @@ private fun BioloadBreakdownCard(
                         )
                     }
                     if (howCalculatedExpanded) {
+                        val gross = breakdown.fishLoadPercent.toDouble()
+                        val plantPct = breakdown.plantOffsetPercent.toDouble()
+                        val filterPct = breakdown.filtrationOffsetPercent.toDouble()
+                        val afterPlants = gross * (1.0 - plantPct / 100.0)
+                        val plantRemoved = gross - afterPlants
+                        val afterFilter = afterPlants * (1.0 - filterPct / 100.0)
+                        val filterRemoved = afterPlants - afterFilter
                         Text(
-                            text = "Offsets compound multiplicatively (filter ≤35%, plants ≤25% / 40% CO₂, combined ≤50% / 60% CO₂) and never reduce Gross Stocking.",
+                            text = "Formula: Net = Gross × (1 − Plant%) × (1 − Filter%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (gross > 0.01) {
+                            Text(
+                                text = "Step by step: ${formatSpecNumber(gross)}% gross" +
+                                    " → after plants (−${formatSpecNumber(plantPct)}%): ${formatSpecNumber(afterPlants)}% (−${formatSpecNumber(plantRemoved)} pts)" +
+                                    " → after filtration (−${formatSpecNumber(filterPct)}%): ${formatSpecNumber(afterFilter)}% (−${formatSpecNumber(filterRemoved)} pts).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "Offsets compound multiplicatively—they are NOT subtracted directly from Gross (filter ≤35%, plants ≤25% / 40% CO₂, combined ≤50% / 60% CO₂) and never reduce Gross Stocking.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -848,10 +879,11 @@ private fun TankFiltrationSimulatorCard(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -882,6 +914,7 @@ private fun TankFiltrationSimulatorCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = adequacyColor,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }

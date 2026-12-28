@@ -568,14 +568,14 @@ private fun HomeEnvironmentParameterRow(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = item.parameter.label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(44.dp),
+                modifier = Modifier.width(36.dp),
                 maxLines = 1
             )
             Text(
@@ -587,21 +587,21 @@ private fun HomeEnvironmentParameterRow(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 },
-                modifier = Modifier.width(68.dp),
+                modifier = Modifier.widthIn(min = 50.dp),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false
             )
             Text(
                 text = targetText,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
                 color = if (range?.hasConflict == true) {
                     statuses.danger.accent
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                softWrap = true
             )
 
             when {
@@ -615,7 +615,7 @@ private fun HomeEnvironmentParameterRow(
                     CompactStatusPill(text = "Logged", palette = statuses.neutral)
                 }
                 else -> {
-                    val direction = resolveShortRangeLabel(item.loggedValue, range)
+                    val direction = resolveWaterLogStatusLabel(item)
                     val palette = parameterReadingPalette(item.status)
                     CompactStatusPill(text = direction, palette = palette)
                 }
@@ -735,9 +735,24 @@ fun WaterChemistryTargetsCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    StatusBadge(text = healthStatus.label, palette = healthPalette)
+                    val readingBadgeLabel = if (conflicts.isNotEmpty() && healthStatus == WaterHealthStatus.SAFE) {
+                        "Readings Safe"
+                    } else {
+                        healthStatus.label
+                    }
+                    StatusBadge(text = readingBadgeLabel, palette = healthPalette)
                     if (conflicts.isNotEmpty()) {
-                        val conflictLabel = if (conflicts.size == 1) "1 Conflict" else "${conflicts.size} Conflicts"
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
+                        val conflictLabel = if (conflicts.size == 1) {
+                            "1 Species Conflict"
+                        } else {
+                            "${conflicts.size} Species Conflicts"
+                        }
                         StatusBadge(text = conflictLabel, palette = statuses.danger)
                     }
                 }
@@ -1355,12 +1370,6 @@ private fun evaluateParam(
         nitritePpm = latestLog?.nitritePpm
     )
     return EvaluatedParameter(parameter = parameter, range = range, loggedValue = value, status = status)
-}
-
-private fun resolveShortRangeLabel(value: Double, range: SweetSpotRange): String = when {
-    value < range.min -> "Low"
-    value > range.max -> "High"
-    else -> "OK"
 }
 
 private fun resolveWaterLogStatusLabel(item: EvaluatedParameter): String = when {

@@ -10,7 +10,9 @@ import com.chrittershomelab.aquarium.data.repository.PlantCareCatalogRepository
 import com.chrittershomelab.aquarium.domain.CardSummarySeverity
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.ParameterReadingStatus
+import com.chrittershomelab.aquarium.domain.SpeciesBoundDriver
 import com.chrittershomelab.aquarium.domain.SpeciesCompatibilityStatus
+import com.chrittershomelab.aquarium.domain.SweetSpotRange
 import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.model.Co2Requirement
@@ -561,5 +563,44 @@ class TankParameterCalculatorTest {
         assertEquals("9–30 °dGH", HardnessUnit.DEGREE_D.formatHardnessRangeText("9–30", isGh = true))
         assertEquals("161–535 ppm", HardnessUnit.PPM.formatHardnessRangeText("9–30", isGh = true))
         assertEquals("71 ppm", HardnessUnit.PPM.formatHardnessRangeText("4", isGh = false))
+    }
+
+    @Test
+    fun singlePointOverlapTargetsFormatAsRanges() {
+        val dummyDriver = SpeciesBoundDriver("Test Species", 7.0, 7.0)
+        val phPoint = SweetSpotRange(
+            parameter = WaterParameterKey.PH,
+            min = 7.0,
+            max = 7.0,
+            contributingSpeciesCount = 2,
+            highMinDriver = dummyDriver,
+            lowMaxDriver = dummyDriver
+        )
+        assertEquals("6.8–7.2", phPoint.formatTarget(HardnessUnit.DEGREE_D))
+        assertEquals("6.8–7.2", phPoint.formatTarget(HardnessUnit.PPM))
+
+        val ghDriver = SpeciesBoundDriver("Test Species", 8.0, 8.0)
+        val ghPoint = SweetSpotRange(
+            parameter = WaterParameterKey.GH,
+            min = 8.0,
+            max = 8.0,
+            contributingSpeciesCount = 2,
+            highMinDriver = ghDriver,
+            lowMaxDriver = ghDriver
+        )
+        assertEquals("7–9°dGH", ghPoint.formatTarget(HardnessUnit.DEGREE_D))
+        assertEquals("125–161 ppm", ghPoint.formatTarget(HardnessUnit.PPM))
+
+        val khDriver = SpeciesBoundDriver("Test Species", 4.0, 4.0)
+        val khPoint = SweetSpotRange(
+            parameter = WaterParameterKey.KH,
+            min = 4.0,
+            max = 4.0,
+            contributingSpeciesCount = 2,
+            highMinDriver = khDriver,
+            lowMaxDriver = khDriver
+        )
+        assertEquals("3–5°dKH", khPoint.formatTarget(HardnessUnit.DEGREE_D))
+        assertEquals("54–89 ppm", khPoint.formatTarget(HardnessUnit.PPM))
     }
 }

@@ -389,7 +389,7 @@ fun BoxScope.AquaScrollDownIndicator(
         exit = fadeOut(animationSpec = tween(180)),
         modifier = modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = bottomPadding + 10.dp)
+            .padding(bottom = bottomPadding + 2.dp)
     ) {
         Surface(
             onClick = {
@@ -415,14 +415,14 @@ fun BoxScope.AquaScrollDownIndicator(
             }
         ) {
             Box(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

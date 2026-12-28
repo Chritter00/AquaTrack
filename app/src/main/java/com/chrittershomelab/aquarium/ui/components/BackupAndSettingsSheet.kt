@@ -9,13 +9,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,7 +119,10 @@ fun BackupAndSettingsSheet(
     onClearMessages: () -> Unit,
     onDismiss: () -> Unit,
     devSyncState: DevSyncUiState? = null,
-    onDevSyncServerUrlChange: (String) -> Unit = {},
+    onDevSyncLocalServerUrlChange: (String) -> Unit = {},
+    onDevSyncRemoteServerUrlChange: (String) -> Unit = {},
+    onDevSyncHomeWifiSsidChange: (String) -> Unit = {},
+    onDevSyncUseCurrentWifiSsid: () -> String? = { null },
     onDevSyncApiKeyChange: (String) -> Unit = {},
     onDevSyncTestConnection: () -> Unit = {},
     onDevSyncPushLocalData: () -> Unit = {},
@@ -130,6 +138,8 @@ fun BackupAndSettingsSheet(
     var showExperiencedKeeperDialog by remember { mutableStateOf(false) }
     var pastedJsonText by remember { mutableStateOf("") }
     var localActionFeedback by remember { mutableStateOf<String?>(null) }
+    var showDeveloperAudit by remember { mutableStateOf(false) }
+    var titleTapCount by remember { mutableStateOf(0) }
 
     val createDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -163,7 +173,26 @@ fun BackupAndSettingsSheet(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Settings, Photos & Backup") },
+                title = {
+                    Text(
+                        text = "Settings, Photos & Backup",
+                        modifier = Modifier.clickable(
+                            interactionSource = null,
+                            indication = null
+                        ) {
+                            titleTapCount += 1
+                            if (titleTapCount >= 7) {
+                                titleTapCount = 0
+                                showDeveloperAudit = !showDeveloperAudit
+                                localActionFeedback = if (showDeveloperAudit) {
+                                    "Developer audit enabled."
+                                } else {
+                                    "Developer audit hidden."
+                                }
+                            }
+                        }
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = handleBack) {
                         Icon(
@@ -184,6 +213,8 @@ fun BackupAndSettingsSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
                 .aquaVerticalScrollbar(
                     scrollState = scrollState,
                     topInset = 8.dp,
@@ -195,7 +226,7 @@ fun BackupAndSettingsSheet(
                     .fillMaxWidth()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 28.dp),
+                    .padding(top = 8.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
 
@@ -616,6 +647,7 @@ fun BackupAndSettingsSheet(
                         FilledTonalButton(
                             onClick = onCheckForUpdates,
                             enabled = !updateState.isChecking && !updateState.isDownloadingOrVerifying,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             if (updateState.isChecking) {
@@ -625,9 +657,14 @@ fun BackupAndSettingsSheet(
                                 )
                             } else {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Check for Updates",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (updateState.isChecking) "Checking…" else "Check for Updates")
                         }
                         OutlinedButton(
                             onClick = onOpenReleasesPage
@@ -784,7 +821,10 @@ fun BackupAndSettingsSheet(
             if (devSyncState != null) {
                 DevBackupSyncCard(
                     state = devSyncState,
-                    onServerUrlChange = onDevSyncServerUrlChange,
+                    onLocalServerUrlChange = onDevSyncLocalServerUrlChange,
+                    onRemoteServerUrlChange = onDevSyncRemoteServerUrlChange,
+                    onHomeWifiSsidChange = onDevSyncHomeWifiSsidChange,
+                    onUseCurrentWifiSsid = onDevSyncUseCurrentWifiSsid,
                     onApiKeyChange = onDevSyncApiKeyChange,
                     onTestConnection = onDevSyncTestConnection,
                     onPushLocalData = onDevSyncPushLocalData,
@@ -793,49 +833,51 @@ fun BackupAndSettingsSheet(
                 )
             }
 
-            // 4. BackupAgent & BackupRules Health Check
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            // 4. BackupAgent & BackupRules Health Check (hidden behind 7-tap developer toggle)
+            if (showDeveloperAudit) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Text("Backup & Persistence Audit", style = MaterialTheme.typography.titleMedium)
-                    if (state.isLoadingReport || state.healthReport == null) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    } else {
-                        val report = state.healthReport
-                        Text(
-                            text = "DB v${report.databaseVersion} • ${report.tankCount} tank(s) • ${report.speciesCount} species • ${report.cachedPhotoCount} cached photo(s)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        report.checks.forEach { check ->
-                            Row(
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (check.passed) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    tint = if (check.passed) statuses.optimal.accent else statuses.caution.accent,
-                                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = check.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Backup & Persistence Audit", style = MaterialTheme.typography.titleMedium)
+                        if (state.isLoadingReport || state.healthReport == null) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        } else {
+                            val report = state.healthReport
+                            Text(
+                                text = "DB v${report.databaseVersion} • ${report.tankCount} tank(s) • ${report.speciesCount} species • ${report.cachedPhotoCount} cached photo(s)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            report.checks.forEach { check ->
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (check.passed) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = if (check.passed) statuses.optimal.accent else statuses.caution.accent,
+                                        modifier = Modifier.size(18.dp).padding(top = 2.dp)
                                     )
-                                    Text(
-                                        text = check.detail,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Column {
+                                        Text(
+                                            text = check.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = check.detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }

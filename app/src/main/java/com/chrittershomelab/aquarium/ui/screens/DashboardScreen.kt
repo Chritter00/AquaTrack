@@ -362,7 +362,7 @@ fun DashboardScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(36.dp)
                             .background(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(

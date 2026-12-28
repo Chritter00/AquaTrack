@@ -2,6 +2,7 @@ package com.chrittershomelab.aquarium.data.local
 
 import androidx.room.withTransaction
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesDao
+import com.chrittershomelab.aquarium.data.local.dao.TankStockDao
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.domain.SpeciesNameNormalizer
 import com.chrittershomelab.aquarium.domain.model.GrowthRate
@@ -156,6 +157,102 @@ object StarterCatalogSeed {
     private fun normalizeKey(commonName: String, scientificName: String): Pair<String, String> =
         commonName.trim().lowercase() to scientificName.trim().lowercase()
 
+    internal data class DuplicateSpeciesRule(
+        val duplicateCommonName: String,
+        val duplicateScientificName: String,
+        val canonicalCommonName: String,
+        val canonicalScientificName: String
+    )
+
+    internal val duplicateSpeciesRules: List<DuplicateSpeciesRule> = listOf(
+        DuplicateSpeciesRule(
+            duplicateCommonName = "Albino Bronze Cory",
+            duplicateScientificName = "Osteogaster aenea",
+            canonicalCommonName = "Albino Cory",
+            canonicalScientificName = "Corydoras aeneus"
+        ),
+        DuplicateSpeciesRule(
+            duplicateCommonName = "Albino Bronze Cory",
+            duplicateScientificName = "Corydoras aeneus",
+            canonicalCommonName = "Albino Cory",
+            canonicalScientificName = "Corydoras aeneus"
+        )
+    )
+
+    /**
+     * Idempotent deduplication pass for persisted databases (including existing installs on
+     * v17/v18 or databases restored from older backups). Merges or renames duplicate rows
+     * into their canonical entry while remapping tank_stock foreign keys and preserving photos.
+     */
+    internal suspend fun deduplicateSpecies(
+        speciesDao: SpeciesDao,
+        stockDao: TankStockDao
+    ): Int {
+        val allSpecies = speciesDao.getAllSpecies()
+        if (allSpecies.isEmpty()) return 0
+
+        val speciesByKey = allSpecies.associateByTo(mutableMapOf()) {
+            normalizeKey(it.commonName, it.scientificName)
+        }
+        var deduplicatedCount = 0
+
+        for (rule in duplicateSpeciesRules) {
+            val dupKey = normalizeKey(rule.duplicateCommonName, rule.duplicateScientificName)
+            val canonKey = normalizeKey(rule.canonicalCommonName, rule.canonicalScientificName)
+            val duplicate = speciesByKey[dupKey] ?: continue
+            val canonical = speciesByKey[canonKey]
+
+            if (canonical != null && canonical.id != duplicate.id) {
+                val dupStockRows = stockDao.getAllStock().filter { it.speciesId == duplicate.id }
+                for (stock in dupStockRows) {
+                    val existingCanonicalStock = stockDao.findMatchingStock(
+                        tankId = stock.tankId,
+                        speciesId = canonical.id,
+                        sizeStage = stock.sizeStage
+                    )
+                    if (existingCanonicalStock != null) {
+                        stockDao.update(
+                            existingCanonicalStock.copy(
+                                quantity = existingCanonicalStock.quantity + stock.quantity
+                            )
+                        )
+                        stockDao.deleteById(stock.id)
+                    } else {
+                        stockDao.update(stock.copy(speciesId = canonical.id))
+                    }
+                }
+
+                if (canonical.cachedImageUri.isNullOrBlank() && !duplicate.cachedImageUri.isNullOrBlank()) {
+                    speciesDao.updatePhotoMetadata(
+                        speciesId = canonical.id,
+                        cachedImageUri = duplicate.cachedImageUri,
+                        photoSource = duplicate.photoSource,
+                        photoVerified = duplicate.photoVerified
+                    )
+                    speciesByKey[canonKey] = canonical.copy(
+                        cachedImageUri = duplicate.cachedImageUri,
+                        photoSource = duplicate.photoSource,
+                        photoVerified = duplicate.photoVerified
+                    )
+                }
+
+                speciesDao.deleteByIds(listOf(duplicate.id))
+                speciesByKey.remove(dupKey)
+                deduplicatedCount++
+            } else if (canonical == null) {
+                val renamed = duplicate.copy(
+                    commonName = rule.canonicalCommonName,
+                    scientificName = rule.canonicalScientificName
+                )
+                speciesDao.update(renamed)
+                speciesByKey.remove(dupKey)
+                speciesByKey[canonKey] = renamed
+                deduplicatedCount++
+            }
+        }
+        return deduplicatedCount
+    }
+
     /**
      * Normalizes casing and known spelling typos in existing species rows in place while
      * preserving row IDs, tank_stock foreign keys, and cached/verified photo metadata.
@@ -256,8 +353,10 @@ object StarterCatalogSeed {
         plantProfilesBySci: Map<String, PlantCareProfile> = emptyMap()
     ) {
         val speciesDao = database.speciesDao()
+        val stockDao = database.tankStockDao()
 
         database.withTransaction {
+            deduplicateSpecies(speciesDao, stockDao)
             normalizeExistingSpecies(speciesDao)
             seedMissingSpecies(speciesDao, plantProfilesBySci)
             backfillCareProfiles(speciesDao, plantProfilesBySci)

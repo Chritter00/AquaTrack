@@ -3,9 +3,13 @@ package com.chrittershomelab.aquarium
 import com.chrittershomelab.aquarium.data.local.StarterCatalogSeed
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesDao
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesNameKey
+import com.chrittershomelab.aquarium.data.local.dao.TankStockDao
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
 import com.chrittershomelab.aquarium.domain.SpeciesNameNormalizer
 import com.chrittershomelab.aquarium.domain.model.GrowthRate
+import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.ui.viewmodel.SpeciesCatalogViewModel
 import kotlinx.coroutines.flow.Flow
@@ -328,6 +332,15 @@ class StarterCatalogSeedTest {
         assertTrue(aeneus.any { it.commonName == "Albino Cory" })
         assertTrue(aeneus.any { it.commonName == "Bronze Cory" })
 
+        // Synonym/alias search keeps "Albino Bronze Cory" and "Osteogaster aenea" discoverable
+        val byAliasCommon = SpeciesCatalogViewModel.filterSpecies(catalog, "Albino Bronze Cory", SpeciesCategory.FISH)
+        assertEquals(1, byAliasCommon.size)
+        assertEquals("Albino Cory", byAliasCommon.first().commonName)
+
+        val byAliasSci = SpeciesCatalogViewModel.filterSpecies(catalog, "Osteogaster aenea", SpeciesCategory.FISH)
+        assertEquals(1, byAliasSci.size)
+        assertEquals("Albino Cory", byAliasSci.first().commonName)
+
         // Category filter restricts matches
         val plantSearchWithFishFilter = SpeciesCatalogViewModel.filterSpecies(catalog, "microsorum", SpeciesCategory.FISH)
         assertTrue(plantSearchWithFishFilter.isEmpty())
@@ -461,6 +474,139 @@ class StarterCatalogSeedTest {
                 }
             }
             return updated
+        }
+    }
+
+    @Test
+    fun deduplicateSpeciesMergesAlbinoBronzeCoryAndRemapsStock() = runTest {
+        val canonical = SpeciesEntity(
+            id = 1L,
+            commonName = "Albino Cory",
+            scientificName = "Corydoras aeneus",
+            category = SpeciesCategory.FISH,
+            adultSizeIn = 2.5,
+            baseBioloadScore = 4.6,
+            filtrationOffsetScore = 0.0,
+            growthRate = GrowthRate.MEDIUM,
+            cachedImageUri = null
+        )
+        val duplicate = SpeciesEntity(
+            id = 2L,
+            commonName = "Albino Bronze Cory",
+            scientificName = "Osteogaster aenea",
+            category = SpeciesCategory.FISH,
+            adultSizeIn = 2.0,
+            baseBioloadScore = 3.0,
+            filtrationOffsetScore = 0.0,
+            growthRate = GrowthRate.MEDIUM,
+            cachedImageUri = "file:///cache/albino_cory.jpg",
+            photoSource = "Wikimedia",
+            photoVerified = true
+        )
+        val speciesDao = FakeSpeciesDao(listOf(canonical, duplicate))
+        val stockDao = FakeTankStockDao(
+            listOf(
+                TankStockEntity(id = 10L, tankId = 100L, speciesId = 1L, quantity = 3, sizeStage = SizeStage.ADULT),
+                TankStockEntity(id = 11L, tankId = 100L, speciesId = 2L, quantity = 2, sizeStage = SizeStage.ADULT),
+                TankStockEntity(id = 12L, tankId = 200L, speciesId = 2L, quantity = 4, sizeStage = SizeStage.JUVENILE)
+            )
+        )
+
+        val changed = StarterCatalogSeed.deduplicateSpecies(speciesDao, stockDao)
+        assertEquals(1, changed)
+        assertEquals(1, speciesDao.count())
+
+        val remaining = speciesDao.getById(1L)
+        assertNotNull(remaining)
+        assertEquals("Albino Cory", remaining!!.commonName)
+        assertEquals("Corydoras aeneus", remaining.scientificName)
+        assertEquals("file:///cache/albino_cory.jpg", remaining.cachedImageUri)
+        assertEquals("Wikimedia", remaining.photoSource)
+        assertTrue(remaining.photoVerified)
+
+        val stock = stockDao.getAllStock()
+        assertEquals(2, stock.size)
+        val tank100 = stock.first { it.tankId == 100L }
+        assertEquals(1L, tank100.speciesId)
+        assertEquals(5, tank100.quantity)
+        val tank200 = stock.first { it.tankId == 200L }
+        assertEquals(1L, tank200.speciesId)
+        assertEquals(4, tank200.quantity)
+        assertEquals(SizeStage.JUVENILE, tank200.sizeStage)
+
+        // Second pass is idempotent
+        assertEquals(0, StarterCatalogSeed.deduplicateSpecies(speciesDao, stockDao))
+    }
+
+    @Test
+    fun deduplicateSpeciesRenamesAlbinoBronzeCoryInPlaceWhenCanonicalMissing() = runTest {
+        val duplicate = SpeciesEntity(
+            id = 42L,
+            commonName = "Albino Bronze Cory",
+            scientificName = "Osteogaster aenea",
+            category = SpeciesCategory.FISH,
+            adultSizeIn = 2.0,
+            baseBioloadScore = 3.0,
+            filtrationOffsetScore = 0.0,
+            growthRate = GrowthRate.MEDIUM
+        )
+        val speciesDao = FakeSpeciesDao(listOf(duplicate))
+        val stockDao = FakeTankStockDao(
+            listOf(TankStockEntity(id = 7L, tankId = 100L, speciesId = 42L, quantity = 6, sizeStage = SizeStage.ADULT))
+        )
+
+        val changed = StarterCatalogSeed.deduplicateSpecies(speciesDao, stockDao)
+        assertEquals(1, changed)
+        val updated = speciesDao.getById(42L)
+        assertNotNull(updated)
+        assertEquals("Albino Cory", updated!!.commonName)
+        assertEquals("Corydoras aeneus", updated.scientificName)
+        assertEquals(42L, stockDao.getAllStock().single().speciesId)
+    }
+
+    private class FakeTankStockDao(initial: List<TankStockEntity> = emptyList()) : TankStockDao {
+        private val items = MutableStateFlow(initial)
+        private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1L
+
+        override fun observeStockForTank(tankId: Long): Flow<List<TankStockWithSpecies>> =
+            MutableStateFlow(emptyList())
+
+        override fun observeAllStock(): Flow<List<TankStockEntity>> = items
+
+        override suspend fun getAllStock(): List<TankStockEntity> =
+            items.value.sortedWith(compareBy({ it.tankId }, { it.id }))
+
+        override suspend fun findMatchingStock(
+            tankId: Long,
+            speciesId: Long,
+            sizeStage: SizeStage
+        ): TankStockEntity? = items.value.firstOrNull {
+            it.tankId == tankId && it.speciesId == speciesId && it.sizeStage == sizeStage
+        }
+
+        override suspend fun insert(stock: TankStockEntity): Long {
+            val id = if (stock.id == 0L) nextId++ else stock.id
+            items.value = items.value + stock.copy(id = id)
+            return id
+        }
+
+        override suspend fun insertAll(stockList: List<TankStockEntity>): List<Long> =
+            stockList.map { insert(it) }
+
+        override suspend fun update(stock: TankStockEntity) {
+            items.value = items.value.map { if (it.id == stock.id) stock else it }
+        }
+
+        override suspend fun delete(stock: TankStockEntity) {
+            items.value = items.value.filterNot { it.id == stock.id }
+        }
+
+        override suspend fun deleteById(stockId: Long) {
+            items.value = items.value.filterNot { it.id == stockId }
+        }
+
+        override suspend fun deleteAll() {
+            items.value = emptyList()
         }
     }
 }

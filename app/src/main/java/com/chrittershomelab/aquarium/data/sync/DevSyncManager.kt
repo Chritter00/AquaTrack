@@ -1,6 +1,7 @@
 package com.chrittershomelab.aquarium.data.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.util.Log
 import java.io.File
@@ -28,11 +29,18 @@ import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.domain.model.WaterType
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -54,30 +62,135 @@ class DevSyncManager(
     context: Context,
     private val database: AquaTrackDatabase,
     private val preferences: SyncPreferences,
-    private val apiClient: SyncApiClient
+    private val apiClient: SyncApiClient,
+    private val networkResolver: NetworkResolver = NetworkResolver(context)
 ) {
     private val appContext: Context = context.applicationContext
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+    private val monitorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var pendingRecheckJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         DevSyncUiState(
-            serverUrl = preferences.getServerUrl(),
+            localServerUrl = preferences.getLocalServerUrl(),
+            remoteServerUrl = preferences.getRemoteServerUrl(),
+            homeWifiSsid = preferences.getHomeWifiSsid(),
             apiKey = preferences.getApiKey(),
-            lastSyncTimestamp = preferences.getLastSyncTimestamp()
+            connectionType = networkResolver.getConnectionType(),
+            currentWifiSsid = networkResolver.getCurrentWifiSsid(),
+            isOnHomeWifi = networkResolver.isOnHomeWifi(preferences.getHomeWifiSsid()),
+            lastSyncTimestamp = preferences.getLastSyncTimestamp(),
+            lastPullTimestamp = preferences.getLastPullTimestamp()
         )
     )
     val uiState: StateFlow<DevSyncUiState> = _uiState.asStateFlow()
 
+    /**
+     * Registers a [ConnectivityManager.NetworkCallback] scoped to the application context
+     * so switching between home Wi-Fi and mobile data automatically re-evaluates endpoints.
+     */
+    fun startNetworkMonitoring() {
+        if (networkCallback != null) return
+        networkCallback = networkResolver.registerNetworkCallback {
+            scheduleBackgroundResolve()
+        }
+        scheduleBackgroundResolve(delayMs = 200L)
+    }
+
+    fun stopNetworkMonitoring() {
+        pendingRecheckJob?.cancel()
+        pendingRecheckJob = null
+        networkResolver.unregisterNetworkCallback(networkCallback)
+        networkCallback = null
+    }
+
+    private fun scheduleBackgroundResolve(delayMs: Long = 800L) {
+        pendingRecheckJob?.cancel()
+        pendingRecheckJob = monitorScope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            val state = _uiState.value
+            if (state.localServerUrl.isNotBlank() || state.remoteServerUrl.isNotBlank()) {
+                resolveActiveBaseUrl(persistInputs = false)
+            } else {
+                val connectionType = networkResolver.getConnectionType()
+                val currentSsid = networkResolver.getCurrentWifiSsid()
+                _uiState.update {
+                    it.copy(
+                        connectionType = connectionType,
+                        currentWifiSsid = currentSsid,
+                        isOnHomeWifi = false,
+                        activeServerUrl = null,
+                        activeEndpointSource = ActiveEndpointSource.OFFLINE
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateLocalServerUrl(url: String) {
+        _uiState.update { it.copy(localServerUrl = url, errorMessage = null) }
+        preferences.setLocalServerUrl(url)
+    }
+
+    fun updateRemoteServerUrl(url: String) {
+        _uiState.update { it.copy(remoteServerUrl = url, errorMessage = null) }
+        preferences.setRemoteServerUrl(url)
+    }
+
+    fun updateHomeWifiSsid(ssid: String) {
+        val cleaned = SyncPreferences.normalizeSsid(ssid)
+        val onHomeWifi = networkResolver.isOnHomeWifi(cleaned)
+        _uiState.update {
+            it.copy(
+                homeWifiSsid = ssid,
+                isOnHomeWifi = onHomeWifi,
+                errorMessage = null
+            )
+        }
+        preferences.setHomeWifiSsid(cleaned)
+    }
+
+    /**
+     * Captures the currently connected Wi-Fi SSID as the saved Home Wi-Fi network.
+     * Returns the detected SSID, or `null` if unavailable (not on Wi-Fi, permission missing,
+     * or location services disabled).
+     */
+    fun useCurrentWifiSsid(): String? {
+        val ssid = networkResolver.getCurrentWifiSsid() ?: return null
+        updateHomeWifiSsid(ssid)
+        scheduleBackgroundResolve(delayMs = 150L)
+        return ssid
+    }
+
+    fun hasLocationPermission(): Boolean = networkResolver.hasLocationPermission()
+
+    fun isLocationEnabled(): Boolean = networkResolver.isLocationEnabled()
+
+    fun getConnectionType(): ConnectionType = networkResolver.getConnectionType()
+
+    @Deprecated("Use updateLocalServerUrl or updateRemoteServerUrl instead.")
     fun updateServerUrl(url: String) {
-        _uiState.update { it.copy(serverUrl = url, errorMessage = null) }
-        preferences.setServerUrl(url)
+        val normalized = SyncPreferences.normalizeBaseUrl(url)
+        if (SyncPreferences.isLikelyLocalUrl(normalized)) {
+            updateLocalServerUrl(url)
+        } else {
+            updateRemoteServerUrl(url)
+        }
     }
 
     fun updateApiKey(apiKey: String) {
-        _uiState.update { it.copy(apiKey = apiKey, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                apiKey = apiKey,
+                authCheck = EndpointAuthResult(),
+                statusMessage = null,
+                errorMessage = null
+            )
+        }
         preferences.setApiKey(apiKey)
     }
 
@@ -85,59 +198,357 @@ class DevSyncManager(
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
+    /**
+     * Concurrently pings `/api/health` on both configured endpoints (skipping blank URLs)
+     * off the main thread and applies the home Wi-Fi binding selection rules:
+     * 1. Both HTTP 200: local if on saved homeWifiSsid, remote otherwise.
+     * 2. Only local HTTP 200: local.
+     * 3. Only remote HTTP 200: remote.
+     * 4. Neither HTTP 200: offline (keeps preferred fallback URL).
+     */
+    suspend fun resolveActiveBaseUrl(persistInputs: Boolean = true): EndpointResolutionResult =
+        withContext(Dispatchers.IO) {
+            val currentState = _uiState.value
+            val localUrl = SyncPreferences.normalizeBaseUrl(currentState.localServerUrl)
+            val remoteUrl = SyncPreferences.normalizeBaseUrl(currentState.remoteServerUrl)
+            val homeSsid = SyncPreferences.normalizeSsid(currentState.homeWifiSsid)
+
+            if (persistInputs) {
+                preferences.setLocalServerUrl(localUrl)
+                preferences.setRemoteServerUrl(remoteUrl)
+                preferences.setHomeWifiSsid(homeSsid)
+            }
+
+            val connectionType = networkResolver.getConnectionType()
+            val currentSsid = networkResolver.getCurrentWifiSsid()
+            val onHomeWifi = networkResolver.isOnHomeWifi(homeSsid)
+
+            _uiState.update {
+                it.copy(
+                    localServerUrl = if (persistInputs) localUrl else it.localServerUrl,
+                    remoteServerUrl = if (persistInputs) remoteUrl else it.remoteServerUrl,
+                    homeWifiSsid = if (persistInputs) homeSsid else it.homeWifiSsid,
+                    connectionType = connectionType,
+                    currentWifiSsid = currentSsid,
+                    isOnHomeWifi = onHomeWifi,
+                    isCheckingEndpoints = true,
+                    localPing = EndpointPingResult(
+                        url = localUrl,
+                        status = if (localUrl.isBlank()) EndpointPingStatus.UNCONFIGURED else EndpointPingStatus.CHECKING
+                    ),
+                    remotePing = EndpointPingResult(
+                        url = remoteUrl,
+                        status = if (remoteUrl.isBlank()) EndpointPingStatus.UNCONFIGURED else EndpointPingStatus.CHECKING
+                    )
+                )
+            }
+
+            val (localPing, remotePing) = coroutineScope {
+                val localDeferred = async {
+                    if (localUrl.isBlank()) {
+                        EndpointPingResult(url = "", status = EndpointPingStatus.UNCONFIGURED)
+                    } else {
+                        apiClient.pingHealth(localUrl, SyncApiClient.LOCAL_PING_TIMEOUT_MS)
+                    }
+                }
+                val remoteDeferred = async {
+                    if (remoteUrl.isBlank()) {
+                        EndpointPingResult(url = "", status = EndpointPingStatus.UNCONFIGURED)
+                    } else {
+                        apiClient.pingHealth(remoteUrl, SyncApiClient.REMOTE_PING_TIMEOUT_MS)
+                    }
+                }
+                localDeferred.await() to remoteDeferred.await()
+            }
+
+            val localOk = localPing.status == EndpointPingStatus.OK
+            val remoteOk = remotePing.status == EndpointPingStatus.OK
+
+            val fallbackUrl = when {
+                onHomeWifi && localUrl.isNotBlank() -> localUrl
+                remoteUrl.isNotBlank() -> remoteUrl
+                localUrl.isNotBlank() -> localUrl
+                else -> null
+            }
+
+            val remoteSource = when {
+                localUrl.isBlank() -> ActiveEndpointSource.REMOTE_ONLY
+                connectionType == ConnectionType.CELLULAR -> ActiveEndpointSource.REMOTE_CELLULAR
+                connectionType == ConnectionType.WIFI && !onHomeWifi -> ActiveEndpointSource.REMOTE_AWAY_WIFI
+                else -> ActiveEndpointSource.REMOTE_OTHER
+            }
+
+            val (activeUrl, source) = when {
+                localOk && remoteOk -> {
+                    if (onHomeWifi) {
+                        localUrl to ActiveEndpointSource.LOCAL_HOME_WIFI
+                    } else {
+                        remoteUrl to remoteSource
+                    }
+                }
+                localOk -> {
+                    val localSource = if (onHomeWifi) {
+                        ActiveEndpointSource.LOCAL_HOME_WIFI
+                    } else {
+                        ActiveEndpointSource.LOCAL_ONLY
+                    }
+                    localUrl to localSource
+                }
+                remoteOk -> remoteUrl to remoteSource
+                else -> null to ActiveEndpointSource.OFFLINE
+            }
+
+            val result = EndpointResolutionResult(
+                activeUrl = activeUrl,
+                fallbackUrl = fallbackUrl,
+                source = source,
+                connectionType = connectionType,
+                currentSsid = currentSsid,
+                isOnHomeWifi = onHomeWifi,
+                localPing = localPing,
+                remotePing = remotePing
+            )
+
+            _uiState.update {
+                it.copy(
+                    activeServerUrl = activeUrl,
+                    activeEndpointSource = source,
+                    connectionType = connectionType,
+                    currentWifiSsid = currentSsid,
+                    isOnHomeWifi = onHomeWifi,
+                    localPing = localPing,
+                    remotePing = remotePing,
+                    isCheckingEndpoints = false
+                )
+            }
+
+            if (BuildConfig.DEBUG) {
+                Log.d(
+                    SyncApiClient.TAG,
+                    "Resolved endpoint: active=${activeUrl ?: "OFFLINE"} source=$source " +
+                        "conn=$connectionType ssid=${currentSsid ?: "<unreadable>"} onHome=$onHomeWifi " +
+                        "local=${localPing.status}(${localPing.httpCode ?: "-"}) " +
+                        "remote=${remotePing.status}(${remotePing.httpCode ?: "-"})"
+                )
+            }
+            result
+        }
+
     suspend fun testConnection() {
-        val currentUrl = SyncPreferences.normalizeBaseUrl(_uiState.value.serverUrl)
-        preferences.setServerUrl(currentUrl)
+        val currentApiKey = _uiState.value.apiKey.trim()
         _uiState.update {
             it.copy(
-                serverUrl = currentUrl,
                 isBusy = true,
-                activeActionLabel = "Testing connection...",
+                activeActionLabel = "Testing both connections...",
+                authCheck = EndpointAuthResult(),
                 statusMessage = null,
                 errorMessage = null
             )
         }
 
-        val result = apiClient.checkHealth(currentUrl)
-        result.fold(
-            onSuccess = { health ->
+        val resolution = resolveActiveBaseUrl(persistInputs = true)
+        val hasAnyUrl = resolution.localPing.status != EndpointPingStatus.UNCONFIGURED ||
+            resolution.remotePing.status != EndpointPingStatus.UNCONFIGURED
+
+        if (!hasAnyUrl) {
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    errorMessage = "Configure a Local or Remote Server Address first."
+                )
+            }
+            return
+        }
+
+        val activeUrl = resolution.activeUrl
+        if (activeUrl == null) {
+            val fallbackHint = resolution.fallbackUrl?.let { " Fallback: $it." }.orEmpty()
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    authCheck = EndpointAuthResult(
+                        status = AuthCheckStatus.UNREACHABLE,
+                        errorMessage = "Neither server returned HTTP 200."
+                    ),
+                    errorMessage = "Unreachable — neither server returned HTTP 200.$fallbackHint"
+                )
+            }
+            return
+        }
+
+        val activeLabel = formatActiveSourceLabel(resolution.source)
+        if (currentApiKey.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    authCheck = EndpointAuthResult(
+                        url = activeUrl,
+                        status = AuthCheckStatus.MISSING_KEY,
+                        errorMessage = "API key is empty."
+                    ),
+                    errorMessage = "Server reachable ($activeLabel: $activeUrl), but API key is empty."
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                activeActionLabel = "Validating API key on $activeLabel...",
+                authCheck = EndpointAuthResult(
+                    url = activeUrl,
+                    status = AuthCheckStatus.CHECKING
+                )
+            )
+        }
+
+        val timeoutMs = if (SyncPreferences.isLikelyLocalUrl(activeUrl)) {
+            SyncApiClient.LOCAL_PING_TIMEOUT_MS
+        } else {
+            SyncApiClient.REMOTE_PING_TIMEOUT_MS
+        }
+        val authResult = apiClient.verifyApiKey(
+            baseUrl = activeUrl,
+            apiKey = currentApiKey,
+            timeoutMs = timeoutMs
+        )
+
+        when (authResult.status) {
+            AuthCheckStatus.VALID -> {
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         activeActionLabel = null,
-                        statusMessage = "Connected (${health.status})."
-                    )
-                }
-            },
-            onFailure = { error ->
-                _uiState.update {
-                    it.copy(
-                        isBusy = false,
-                        activeActionLabel = null,
-                        errorMessage = error.localizedMessage ?: "Failed to reach server."
+                        authCheck = authResult,
+                        statusMessage = "Connected / Active: $activeLabel ($activeUrl) — API key verified.",
+                        errorMessage = null
                     )
                 }
             }
-        )
+            AuthCheckStatus.INVALID_KEY -> {
+                val codeSuffix = authResult.httpCode?.let { " (HTTP $it)" }.orEmpty()
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        authCheck = authResult,
+                        statusMessage = null,
+                        errorMessage = "Server reachable ($activeLabel: $activeUrl), but API key is invalid$codeSuffix."
+                    )
+                }
+            }
+            AuthCheckStatus.MISSING_KEY -> {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        authCheck = authResult,
+                        statusMessage = null,
+                        errorMessage = "Server reachable ($activeLabel: $activeUrl), but API key is empty."
+                    )
+                }
+            }
+            AuthCheckStatus.UNREACHABLE -> {
+                val detail = authResult.errorMessage?.let { " ($it)" }.orEmpty()
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        authCheck = authResult,
+                        statusMessage = null,
+                        errorMessage = "Unreachable — connection error verifying API key on $activeUrl$detail."
+                    )
+                }
+            }
+            AuthCheckStatus.ERROR, AuthCheckStatus.IDLE, AuthCheckStatus.CHECKING -> {
+                val detail = authResult.errorMessage?.let { " ($it)" }.orEmpty()
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeActionLabel = null,
+                        authCheck = authResult,
+                        statusMessage = null,
+                        errorMessage = "Server reachable ($activeLabel: $activeUrl), but API key check failed$detail."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resolveRequiredApiKey(): String {
+        val currentKey = _uiState.value.apiKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
+        preferences.setApiKey(currentKey)
+        return currentKey
     }
 
     suspend fun pushLocalData() {
-        val currentUrl = SyncPreferences.normalizeBaseUrl(_uiState.value.serverUrl)
-        val currentKey = _uiState.value.apiKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
-        preferences.setServerUrl(currentUrl)
-        preferences.setApiKey(currentKey)
+        val currentKey = resolveRequiredApiKey()
 
         _uiState.update {
             it.copy(
-                serverUrl = currentUrl,
                 apiKey = currentKey,
                 isBusy = true,
-                activeActionLabel = "Pushing local data...",
+                activeActionLabel = "Resolving server endpoint...",
                 statusMessage = null,
                 errorMessage = null
             )
         }
 
+        val resolution = resolveActiveBaseUrl(persistInputs = true)
+        val currentUrl = resolution.activeUrl
+        if (currentUrl == null) {
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    errorMessage = "Offline — no configured sync server is reachable."
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(activeActionLabel = "Pulling latest changes...") }
+
+        // Step 1: Pull remote changes since last pull timestamp
+        val lastPullSince = preferences.getLastPullTimestamp()
+        val pullResult = apiClient.pullChanges(currentUrl, currentKey, lastPullSince)
+        val pullResponse = pullResult.getOrElse { error ->
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    errorMessage = error.localizedMessage ?: "Pull before push failed."
+                )
+            }
+            return
+        }
+
+        // Step 2: Upsert pulled records into Room (matching by syncId, preserving newer local edits)
+        val pulledMergedCount = runCatching { mergeIncomingRecords(pullResponse.logs) }.getOrElse { error ->
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    errorMessage = error.localizedMessage ?: "Failed to merge pulled records."
+                )
+            }
+            return
+        }
+
+        val pullServerTime = if (pullResponse.resolvedServerTime > 0L) {
+            pullResponse.resolvedServerTime
+        } else {
+            System.currentTimeMillis()
+        }
+
+        _uiState.update {
+            it.copy(activeActionLabel = "Pushing local data...")
+        }
+
+        // Step 3: Push local records to server
         val recordsResult = runCatching { collectLocalSyncRecords() }
         val records = recordsResult.getOrElse { error ->
             _uiState.update {
@@ -154,7 +565,8 @@ class DevSyncManager(
         pushResult.fold(
             onSuccess = { response ->
                 val count = response.synced ?: response.pushed ?: response.count ?: records.size
-                val serverTime = response.serverTime ?: System.currentTimeMillis()
+                val serverTime = response.serverTime ?: pullServerTime
+                preferences.setLastPullTimestamp(pullServerTime)
                 preferences.setLastSyncTimestamp(serverTime)
 
                 val photoSummary = runCatching {
@@ -165,7 +577,7 @@ class DevSyncManager(
                 }
 
                 val statusMsg = buildString {
-                    append("Pushed $count record(s) to server.")
+                    append("Pulled ${pullResponse.logs.size} (merged $pulledMergedCount); pushed $count record(s).")
                     if (photoSummary.uploaded > 0) {
                         append(" Uploaded ${photoSummary.uploaded} photo(s).")
                     }
@@ -185,15 +597,19 @@ class DevSyncManager(
                         isBusy = false,
                         activeActionLabel = null,
                         lastSyncTimestamp = serverTime,
+                        lastPullTimestamp = pullServerTime,
                         statusMessage = statusMsg
                     )
                 }
             },
             onFailure = { error ->
+                // Still advance lastPullTimestamp if the pull & merge succeeded
+                preferences.setLastPullTimestamp(pullServerTime)
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         activeActionLabel = null,
+                        lastPullTimestamp = pullServerTime,
                         errorMessage = error.localizedMessage ?: "Push failed."
                     )
                 }
@@ -446,39 +862,52 @@ class DevSyncManager(
         }
 
     suspend fun pullFromServer(since: Long = 0L) {
-        val currentUrl = SyncPreferences.normalizeBaseUrl(_uiState.value.serverUrl)
-        val currentKey = _uiState.value.apiKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
-        preferences.setServerUrl(currentUrl)
-        preferences.setApiKey(currentKey)
+        val currentKey = resolveRequiredApiKey()
 
         _uiState.update {
             it.copy(
-                serverUrl = currentUrl,
                 apiKey = currentKey,
                 isBusy = true,
-                activeActionLabel = "Pulling from server...",
+                activeActionLabel = "Resolving server endpoint...",
                 statusMessage = null,
                 errorMessage = null
             )
         }
 
-        val pullResult = apiClient.pullLogs(currentUrl, currentKey, since)
+        val resolution = resolveActiveBaseUrl(persistInputs = true)
+        val currentUrl = resolution.activeUrl
+        if (currentUrl == null) {
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    errorMessage = "Offline — no configured sync server is reachable."
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(activeActionLabel = "Pulling from server...") }
+
+        val pullResult = apiClient.pullChanges(currentUrl, currentKey, since)
         pullResult.fold(
             onSuccess = { response ->
                 val mergeResult = runCatching { mergeIncomingRecords(response.logs) }
                 mergeResult.fold(
                     onSuccess = { mergedCount ->
-                        val newTimestamp = if (response.serverTime > 0L) {
-                            response.serverTime
+                        val newTimestamp = if (response.resolvedServerTime > 0L) {
+                            response.resolvedServerTime
                         } else {
                             System.currentTimeMillis()
                         }
+                        preferences.setLastPullTimestamp(newTimestamp)
                         preferences.setLastSyncTimestamp(newTimestamp)
                         _uiState.update {
                             it.copy(
                                 isBusy = false,
                                 activeActionLabel = null,
                                 lastSyncTimestamp = newTimestamp,
+                                lastPullTimestamp = newTimestamp,
                                 statusMessage = "Pulled ${response.logs.size} record(s); merged $mergedCount newer."
                             )
                         }
@@ -507,27 +936,40 @@ class DevSyncManager(
     }
 
     suspend fun exportServerSnapshot(): Result<SyncExportResponse> {
-        val currentUrl = SyncPreferences.normalizeBaseUrl(_uiState.value.serverUrl)
-        val currentKey = _uiState.value.apiKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
+        val currentKey = resolveRequiredApiKey()
+        val resolution = resolveActiveBaseUrl(persistInputs = true)
+        val currentUrl = resolution.activeUrl
+            ?: return Result.failure(IllegalStateException("Offline — no configured sync server is reachable."))
         return apiClient.exportSnapshot(currentUrl, currentKey)
     }
 
     suspend fun restoreFromExport() {
-        val currentUrl = SyncPreferences.normalizeBaseUrl(_uiState.value.serverUrl)
-        val currentKey = _uiState.value.apiKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
-        preferences.setServerUrl(currentUrl)
-        preferences.setApiKey(currentKey)
+        val currentKey = resolveRequiredApiKey()
 
         _uiState.update {
             it.copy(
-                serverUrl = currentUrl,
                 apiKey = currentKey,
                 isBusy = true,
-                activeActionLabel = "Restoring snapshot from /api/export...",
+                activeActionLabel = "Resolving server endpoint...",
                 statusMessage = null,
                 errorMessage = null
             )
         }
+
+        val resolution = resolveActiveBaseUrl(persistInputs = true)
+        val currentUrl = resolution.activeUrl
+        if (currentUrl == null) {
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeActionLabel = null,
+                    errorMessage = "Offline — no configured sync server is reachable."
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(activeActionLabel = "Restoring snapshot from /api/export...") }
 
         val exportResult = apiClient.exportSnapshot(currentUrl, currentKey)
         exportResult.fold(
@@ -619,6 +1061,7 @@ class DevSyncManager(
                 val dataObj = buildJsonObject {
                     put("type", TYPE_WATER_LOG)
                     put("id", log.id)
+                    put("syncId", log.syncId)
                     put("tankId", log.tankId)
                     put("timestampMillis", log.timestampMillis)
                     put("ph", log.ph)
@@ -638,7 +1081,8 @@ class DevSyncManager(
                         id = "water_log_${log.id}",
                         tankId = log.tankId.toString(),
                         dataJson = JsonPrimitive(dataObj.toString()),
-                        updatedAt = updatedAt
+                        updatedAt = updatedAt,
+                        syncId = log.syncId
                     )
                 )
             }
@@ -879,7 +1323,9 @@ class DevSyncManager(
                     Triple(it.tankId, it.speciesId, it.sizeStage)
                 }.toMutableMap()
                 val existingCareCacheBySlug = careCacheDao.getAll().associateBy { it.slug }.toMutableMap()
-                val existingWaterLogsById = waterLogDao.getAllLogs().associateBy { it.id }
+                val existingWaterLogs = waterLogDao.getAllLogs()
+                val existingWaterLogsById = existingWaterLogs.associateBy { it.id }.toMutableMap()
+                val existingWaterLogsBySyncId = existingWaterLogs.associateBy { it.syncId }.toMutableMap()
                 val existingRemindersById = reminderDao.getAllReminders().associateBy { it.id }.toMutableMap()
                 val existingMaintenanceLogsById = reminderDao.getAllCompletionLogs().associateBy { it.id }
 
@@ -925,16 +1371,34 @@ class DevSyncManager(
                         }
 
                         TYPE_WATER_LOG -> {
-                            val logId = obj.longOrNull("id") ?: continue
+                            val incomingSyncId = obj.stringOrNull("syncId")?.takeIf { it.isNotBlank() }
+                                ?: obj.stringOrNull("sync_id")?.takeIf { it.isNotBlank() }
+                                ?: record.syncId?.takeIf { it.isNotBlank() }
+                            val logId = obj.longOrNull("id")
                             val tankId = obj.longOrNull("tankId") ?: record.tankId.toLongOrNull() ?: continue
                             if (!existingTanksById.containsKey(tankId)) continue
 
-                            val existing = existingWaterLogsById[logId]
+                            // Match by syncId first to prevent duplicates across web & mobile;
+                            // fall back to numeric Room ID for legacy records.
+                            val existing = (incomingSyncId?.let {
+                                existingWaterLogsBySyncId[it] ?: waterLogDao.getBySyncId(it)
+                            }) ?: logId?.let { existingWaterLogsById[it] }
+
+                            val incomingUpdatedAt = obj.longOrNull("updatedAtMillis") ?: record.updatedAt
                             val localUpdatedAt = existing?.let { it.updatedAtMillis ?: it.timestampMillis } ?: -1L
-                            if (existing != null && record.updatedAt <= localUpdatedAt) continue
+                            if (existing != null && incomingUpdatedAt <= localUpdatedAt) continue
+
+                            val resolvedSyncId = existing?.syncId
+                                ?: incomingSyncId
+                                ?: java.util.UUID.randomUUID().toString()
+                            val targetId = when {
+                                existing != null -> existing.id
+                                logId != null && !existingWaterLogsById.containsKey(logId) -> logId
+                                else -> 0L
+                            }
 
                             val entity = WaterLogEntity(
-                                id = logId,
+                                id = targetId,
                                 tankId = tankId,
                                 timestampMillis = obj.longOrNull("timestampMillis") ?: existing?.timestampMillis ?: record.updatedAt,
                                 ph = obj.doubleOrNull("ph") ?: existing?.ph ?: 7.0,
@@ -947,13 +1411,18 @@ class DevSyncManager(
                                 khDkh = obj.doubleOrNull("khDkh") ?: existing?.khDkh,
                                 tdsPpm = obj.doubleOrNull("tdsPpm") ?: existing?.tdsPpm,
                                 phosphatePpm = obj.doubleOrNull("phosphatePpm") ?: existing?.phosphatePpm,
-                                updatedAtMillis = obj.longOrNull("updatedAtMillis") ?: record.updatedAt
+                                updatedAtMillis = incomingUpdatedAt,
+                                syncId = resolvedSyncId
                             )
-                            if (existing == null) {
-                                waterLogDao.insert(entity)
+                            val savedEntity = if (existing == null) {
+                                val insertedId = waterLogDao.insert(entity)
+                                entity.copy(id = insertedId)
                             } else {
                                 waterLogDao.update(entity)
+                                entity
                             }
+                            existingWaterLogsById[savedEntity.id] = savedEntity
+                            existingWaterLogsBySyncId[savedEntity.syncId] = savedEntity
                             mergedCount++
                         }
 
@@ -1268,5 +1737,15 @@ class DevSyncManager(
         const val TYPE_MAINTENANCE_LOG = "maintenance_log"
         const val CATEGORY_TANK = "tank"
         const val CATEGORY_SPECIES = "species"
+
+        fun formatActiveSourceLabel(source: ActiveEndpointSource): String = when (source) {
+            ActiveEndpointSource.LOCAL_HOME_WIFI -> "Local (Home Wi-Fi)"
+            ActiveEndpointSource.LOCAL_ONLY -> "Local"
+            ActiveEndpointSource.REMOTE_CELLULAR -> "Remote (Mobile Data)"
+            ActiveEndpointSource.REMOTE_AWAY_WIFI -> "Remote (Away Wi-Fi)"
+            ActiveEndpointSource.REMOTE_OTHER -> "Remote"
+            ActiveEndpointSource.REMOTE_ONLY -> "Remote"
+            ActiveEndpointSource.OFFLINE -> "Offline"
+        }
     }
 }

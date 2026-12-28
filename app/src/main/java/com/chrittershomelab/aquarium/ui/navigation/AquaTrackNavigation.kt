@@ -302,9 +302,7 @@ fun AquaTrackRoot(
         }
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .consumeWindowInsets(rawInnerPadding)
+            modifier = Modifier.fillMaxSize()
         ) {
             AppUpdateBanner(
                 state = updateState,
@@ -323,6 +321,7 @@ fun AquaTrackRoot(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .consumeWindowInsets(rawInnerPadding)
                     .then(
                         if (bannerVisible) Modifier.consumeWindowInsets(WindowInsets.statusBars)
                         else Modifier
@@ -605,8 +604,17 @@ fun AquaTrackRoot(
             },
             onDismiss = { activeFullScreenRoute = null },
             devSyncState = devSyncState,
-            onDevSyncServerUrlChange = { url ->
-                devSyncManager.updateServerUrl(url)
+            onDevSyncLocalServerUrlChange = { url ->
+                devSyncManager.updateLocalServerUrl(url)
+            },
+            onDevSyncRemoteServerUrlChange = { url ->
+                devSyncManager.updateRemoteServerUrl(url)
+            },
+            onDevSyncHomeWifiSsidChange = { ssid ->
+                devSyncManager.updateHomeWifiSsid(ssid)
+            },
+            onDevSyncUseCurrentWifiSsid = {
+                devSyncManager.useCurrentWifiSsid()
             },
             onDevSyncApiKeyChange = { key ->
                 devSyncManager.updateApiKey(key)

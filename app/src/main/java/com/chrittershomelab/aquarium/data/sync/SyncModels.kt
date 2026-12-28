@@ -20,7 +20,8 @@ data class SyncLogRecord(
     val id: String,
     @SerialName("tank_id") val tankId: String,
     @SerialName("data_json") val dataJson: JsonElement,
-    @SerialName("updated_at") val updatedAt: Long
+    @SerialName("updated_at") val updatedAt: Long,
+    @SerialName("sync_id") val syncId: String? = null
 ) {
     /**
      * Extracts [dataJson] as a [JsonObject] regardless of whether the server sent
@@ -54,8 +55,12 @@ data class SyncPushResponse(
 @Serializable
 data class SyncPullResponse(
     val logs: List<SyncLogRecord> = emptyList(),
-    val serverTime: Long = 0L
-)
+    val serverTime: Long = 0L,
+    @SerialName("server_time") val serverTimeSnake: Long? = null
+) {
+    val resolvedServerTime: Long
+        get() = serverTimeSnake?.takeIf { it > 0L } ?: serverTime
+}
 
 @Serializable
 data class SyncExportResponse(
@@ -80,12 +85,95 @@ data class SyncMediaUploadResponse(
     val bytes: Long? = null
 )
 
+enum class EndpointPingStatus {
+    IDLE,
+    CHECKING,
+    OK,
+    FAILED,
+    TIMEOUT,
+    UNCONFIGURED
+}
+
+enum class AuthCheckStatus {
+    IDLE,
+    CHECKING,
+    VALID,
+    INVALID_KEY,
+    MISSING_KEY,
+    UNREACHABLE,
+    ERROR
+}
+
+data class EndpointAuthResult(
+    val url: String = "",
+    val status: AuthCheckStatus = AuthCheckStatus.IDLE,
+    val httpCode: Int? = null,
+    val latencyMs: Long? = null,
+    val errorMessage: String? = null
+)
+
+enum class ActiveEndpointSource {
+    LOCAL_HOME_WIFI,
+    LOCAL_ONLY,
+    REMOTE_CELLULAR,
+    REMOTE_AWAY_WIFI,
+    REMOTE_OTHER,
+    REMOTE_ONLY,
+    OFFLINE
+}
+
+data class EndpointPingResult(
+    val url: String = "",
+    val status: EndpointPingStatus = EndpointPingStatus.IDLE,
+    val httpCode: Int? = null,
+    val latencyMs: Long? = null,
+    val errorMessage: String? = null
+)
+
+data class EndpointResolutionResult(
+    val activeUrl: String?,
+    val fallbackUrl: String?,
+    val source: ActiveEndpointSource,
+    val connectionType: ConnectionType,
+    val currentSsid: String?,
+    val isOnHomeWifi: Boolean,
+    val localPing: EndpointPingResult,
+    val remotePing: EndpointPingResult
+) {
+    val effectiveUrl: String?
+        get() = activeUrl ?: fallbackUrl
+
+    val isOnline: Boolean
+        get() = activeUrl != null
+}
+
 data class DevSyncUiState(
-    val serverUrl: String = SyncPreferences.DEFAULT_SERVER_URL,
+    val localServerUrl: String = SyncPreferences.DEFAULT_LOCAL_SERVER_URL,
+    val remoteServerUrl: String = SyncPreferences.DEFAULT_REMOTE_SERVER_URL,
+    val homeWifiSsid: String = "",
     val apiKey: String = SyncPreferences.DEFAULT_API_KEY,
+    val activeServerUrl: String? = null,
+    val activeEndpointSource: ActiveEndpointSource = ActiveEndpointSource.OFFLINE,
+    val connectionType: ConnectionType = ConnectionType.OFFLINE,
+    val currentWifiSsid: String? = null,
+    val isOnHomeWifi: Boolean = false,
+    val localPing: EndpointPingResult = EndpointPingResult(),
+    val remotePing: EndpointPingResult = EndpointPingResult(),
+    val authCheck: EndpointAuthResult = EndpointAuthResult(),
+    val isCheckingEndpoints: Boolean = false,
     val lastSyncTimestamp: Long = 0L,
+    val lastPullTimestamp: Long = 0L,
     val isBusy: Boolean = false,
     val activeActionLabel: String? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null
-)
+) {
+    /**
+     * Convenience display accessor returning the currently active endpoint URL,
+     * or the preferred configured URL when offline.
+     */
+    val serverUrl: String
+        get() = activeServerUrl
+            ?: if (isOnHomeWifi && localServerUrl.isNotBlank()) localServerUrl
+            else remoteServerUrl.ifBlank { localServerUrl }
+}

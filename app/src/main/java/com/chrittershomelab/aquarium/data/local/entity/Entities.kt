@@ -18,6 +18,7 @@ import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.domain.model.WaterType
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
+import java.util.UUID
 
 @Entity(tableName = "tanks")
 data class TankEntity(
@@ -167,7 +168,8 @@ data class TankStockEntity(
     ],
     indices = [
         Index(value = ["tankId"]),
-        Index(value = ["timestampMillis"])
+        Index(value = ["timestampMillis"]),
+        Index(value = ["syncId"], unique = true)
     ]
 )
 data class WaterLogEntity(
@@ -184,7 +186,8 @@ data class WaterLogEntity(
     val khDkh: Double? = null,
     val tdsPpm: Double? = null,
     val phosphatePpm: Double? = null,
-    val updatedAtMillis: Long? = null
+    val updatedAtMillis: Long? = null,
+    val syncId: String = UUID.randomUUID().toString()
 )
 
 @Entity(

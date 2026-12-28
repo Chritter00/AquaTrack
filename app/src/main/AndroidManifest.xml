@@ -5,6 +5,10 @@
     <!-- Optional network access solely for user-initiated Wikimedia Commons / iNaturalist species photo lookups -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Optional location access solely to read the connected Wi-Fi SSID for Home Wi-Fi sync routing (Android 10+) -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Required on Android 13+ (API 33+) to post local maintenance reminder notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Required to launch the system package installer for user-initiated GitHub Release APK updates -->

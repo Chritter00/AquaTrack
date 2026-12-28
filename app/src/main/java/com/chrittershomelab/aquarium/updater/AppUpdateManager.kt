@@ -180,7 +180,7 @@ class AppUpdateManager(
 
                 _uiState.update {
                     it.copy(
-                        isChecking = if (userInitiated) false else it.isChecking,
+                        isChecking = false,
                         lastCheckedMillis = now,
                         latestRelease = release,
                         isUpdateAvailable = updateAvailable,
@@ -192,9 +192,7 @@ class AppUpdateManager(
 
                 Result.success(if (updateAvailable) release else null)
             } catch (ce: CancellationException) {
-                if (userInitiated) {
-                    _uiState.update { it.copy(isChecking = false) }
-                }
+                _uiState.update { it.copy(isChecking = false) }
                 throw ce
             } catch (e: Exception) {
                 if (userInitiated) {
@@ -206,6 +204,8 @@ class AppUpdateManager(
                             errorMessage = err
                         )
                     }
+                } else {
+                    _uiState.update { it.copy(isChecking = false) }
                 }
                 Result.failure(e)
             } finally {

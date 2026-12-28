@@ -10,16 +10,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,31 +40,52 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.chrittershomelab.aquarium.data.sync.ActiveEndpointSource
+import com.chrittershomelab.aquarium.data.sync.AuthCheckStatus
+import com.chrittershomelab.aquarium.data.sync.DevSyncManager
 import com.chrittershomelab.aquarium.data.sync.DevSyncUiState
+import com.chrittershomelab.aquarium.data.sync.EndpointPingResult
+import com.chrittershomelab.aquarium.data.sync.EndpointPingStatus
+import com.chrittershomelab.aquarium.data.sync.SyncPreferences
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Settings card for syncing with an optional self-hosted Docker backend.
+ * Settings card for syncing with an optional self-hosted Docker backend using
+ * dual local/remote addresses and automatic home Wi-Fi routing.
  */
 @Composable
 fun DevBackupSyncCard(
     state: DevSyncUiState,
-    onServerUrlChange: (String) -> Unit,
+    onLocalServerUrlChange: (String) -> Unit,
+    onRemoteServerUrlChange: (String) -> Unit,
+    onHomeWifiSsidChange: (String) -> Unit,
+    onUseCurrentWifiSsid: () -> String?,
     onApiKeyChange: (String) -> Unit,
     onTestConnection: () -> Unit,
     onPushLocalData: () -> Unit,
@@ -67,6 +98,9 @@ fun DevBackupSyncCard(
     var showApiKey by remember { mutableStateOf(false) }
     var pendingSyncAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var localNetworkPermissionError by remember { mutableStateOf<String?>(null) }
+    var wifiSsidFeedback by remember { mutableStateOf<String?>(null) }
+    var wifiSsidIsError by remember { mutableStateOf(false) }
+    var showLocationRationaleDialog by remember { mutableStateOf(false) }
 
     val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -78,12 +112,58 @@ fun DevBackupSyncCard(
             action?.invoke()
         } else {
             localNetworkPermissionError =
-                "Local network permission is required to connect to the sync server on Android 17+."
+                "Local network permission is required to connect to a LAN sync server on Android 17+."
+            // Still allow proceeding if a remote server URL is configured.
+            if (state.remoteServerUrl.isNotBlank()) {
+                action?.invoke()
+            }
+        }
+    }
+
+    fun captureCurrentWifiSsid() {
+        val detected = onUseCurrentWifiSsid()
+        if (detected != null) {
+            wifiSsidFeedback = "Bound home Wi-Fi to \"$detected\"."
+            wifiSsidIsError = false
+        } else {
+            wifiSsidFeedback =
+                "Couldn't read the current Wi-Fi name. Make sure you're connected to Wi-Fi and Location Services are turned on."
+            wifiSsidIsError = true
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        if (fineGranted) {
+            captureCurrentWifiSsid()
+        } else {
+            wifiSsidFeedback =
+                "Precise Location permission is required by Android to read the connected Wi-Fi network name (SSID)."
+            wifiSsidIsError = true
+        }
+    }
+
+    fun requestCurrentWifiSsid() {
+        val hasFineLocation = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasFineLocation) {
+            captureCurrentWifiSsid()
+        } else {
+            showLocationRationaleDialog = true
         }
     }
 
     fun runWithLocalNetworkPermission(action: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+        val needsLocalNetworkPermission =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                state.localServerUrl.isNotBlank() &&
+                SyncPreferences.isLikelyLocalUrl(state.localServerUrl)
+
+        if (needsLocalNetworkPermission) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.ACCESS_LOCAL_NETWORK
@@ -98,6 +178,40 @@ fun DevBackupSyncCard(
         action()
     }
 
+    if (showLocationRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocationRationaleDialog = false },
+            title = { Text("Location Permission Needed") },
+            text = {
+                Text(
+                    "Android requires Precise Location permission solely to read your connected " +
+                        "Wi-Fi network name (SSID) so AquaTrack knows when you are on your home " +
+                        "network and should use the Local Server Address."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLocationRationaleDialog = false
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                ) {
+                    Text("Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationRationaleDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     val lastSyncLabel = remember(state.lastSyncTimestamp) {
         if (state.lastSyncTimestamp <= 0L) {
             "Never synced"
@@ -105,6 +219,41 @@ fun DevBackupSyncCard(
             val fmt = SimpleDateFormat("MMM d, h:mm:ss a", Locale.getDefault())
             "Last sync: ${fmt.format(Date(state.lastSyncTimestamp))}"
         }
+    }
+
+    val activeSourceLabel = remember(state.activeEndpointSource) {
+        DevSyncManager.formatActiveSourceLabel(state.activeEndpointSource)
+    }
+    val hasAuthError = state.activeEndpointSource != ActiveEndpointSource.OFFLINE &&
+        (state.authCheck.status == AuthCheckStatus.INVALID_KEY ||
+            state.authCheck.status == AuthCheckStatus.MISSING_KEY ||
+            state.authCheck.status == AuthCheckStatus.ERROR)
+    val isAuthValid = state.activeEndpointSource != ActiveEndpointSource.OFFLINE &&
+        state.authCheck.status == AuthCheckStatus.VALID
+
+    val activeStatusColor = when {
+        state.activeEndpointSource == ActiveEndpointSource.OFFLINE -> MaterialTheme.colorScheme.error
+        hasAuthError -> MaterialTheme.colorScheme.error
+        state.activeEndpointSource == ActiveEndpointSource.LOCAL_HOME_WIFI ||
+            state.activeEndpointSource == ActiveEndpointSource.LOCAL_ONLY -> statuses.optimal.accent
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val activeStatusIcon = when {
+        state.activeEndpointSource == ActiveEndpointSource.OFFLINE -> Icons.Rounded.CloudOff
+        hasAuthError -> Icons.Rounded.CloudOff
+        state.activeEndpointSource == ActiveEndpointSource.LOCAL_HOME_WIFI ||
+            state.activeEndpointSource == ActiveEndpointSource.LOCAL_ONLY -> Icons.Rounded.Lan
+        else -> Icons.Rounded.Public
+    }
+    val activeStatusText = when {
+        state.isCheckingEndpoints -> "Checking endpoints..."
+        state.authCheck.status == AuthCheckStatus.CHECKING -> "Validating API key..."
+        state.activeEndpointSource == ActiveEndpointSource.OFFLINE -> "Unreachable: $activeSourceLabel"
+        state.authCheck.status == AuthCheckStatus.INVALID_KEY -> "Server reachable ($activeSourceLabel), API key invalid"
+        state.authCheck.status == AuthCheckStatus.MISSING_KEY -> "Server reachable ($activeSourceLabel), API key empty"
+        state.authCheck.status == AuthCheckStatus.ERROR -> "Server reachable ($activeSourceLabel), auth check failed"
+        isAuthValid -> "Connected: $activeSourceLabel"
+        else -> "Reachable: $activeSourceLabel"
     }
 
     Card(
@@ -121,19 +270,141 @@ fun DevBackupSyncCard(
             Text("Backup & Sync", style = MaterialTheme.typography.titleMedium)
 
             Text(
-                text = "Optional self-hosted Docker sync client for backing up and syncing your tanks.",
+                text = "Configure a local LAN address, a remote address, or both. AquaTrack automatically routes traffic based on your home Wi-Fi and health checks.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            // Live routing status line + individual endpoint ping badges
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = activeStatusIcon,
+                            contentDescription = null,
+                            tint = activeStatusColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = activeStatusText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.isCheckingEndpoints || state.authCheck.status == AuthCheckStatus.CHECKING) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                activeStatusColor
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EndpointPingBadge(
+                            label = "Local",
+                            result = state.localPing,
+                            modifier = Modifier.weight(1f)
+                        )
+                        EndpointPingBadge(
+                            label = "Remote",
+                            result = state.remotePing,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(
-                value = state.serverUrl,
-                onValueChange = onServerUrlChange,
-                label = { Text("Server URL") },
+                value = state.localServerUrl,
+                onValueChange = onLocalServerUrlChange,
+                label = { Text("Local Server Address") },
                 placeholder = { Text("http://192.168.1.50:8112") },
                 singleLine = true,
                 enabled = !state.isBusy,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = state.homeWifiSsid,
+                    onValueChange = {
+                        wifiSsidFeedback = null
+                        onHomeWifiSsidChange(it)
+                    },
+                    label = { Text("Home Wi-Fi Network (SSID)") },
+                    placeholder = { Text("e.g. HomeWiFi") },
+                    singleLine = true,
+                    enabled = !state.isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Used to select Local when both endpoints respond.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    FilledTonalButton(
+                        onClick = ::requestCurrentWifiSsid,
+                        enabled = !state.isBusy
+                    ) {
+                        Icon(
+                            Icons.Rounded.Wifi,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Use Current Wi-Fi")
+                    }
+                }
+                wifiSsidFeedback?.let { feedback ->
+                    Text(
+                        text = feedback,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (wifiSsidIsError) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            statuses.optimal.accent
+                        }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = state.remoteServerUrl,
+                onValueChange = onRemoteServerUrlChange,
+                label = { Text("Remote Server Address") },
+                placeholder = { Text("https://aquatrack.example.com") },
+                supportingText = {
+                    Text("Used on mobile data or any Wi-Fi other than the saved home network.")
+                },
+                singleLine = true,
+                enabled = !state.isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
             )
 
             OutlinedTextField(
@@ -160,7 +431,9 @@ fun DevBackupSyncCard(
                         )
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
             )
 
             if (state.isBusy) {
@@ -181,7 +454,7 @@ fun DevBackupSyncCard(
             ) {
                 Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Test Connection")
+                Text("Test Both Connections")
             }
 
             Row(
@@ -261,4 +534,89 @@ fun DevBackupSyncCard(
             }
         }
     }
+}
+
+@Composable
+private fun EndpointPingBadge(
+    label: String,
+    result: EndpointPingResult,
+    modifier: Modifier = Modifier
+) {
+    val statuses = AquaTrackThemeTokens.statusColors
+    val badgeText = when (result.status) {
+        EndpointPingStatus.IDLE -> "Idle"
+        EndpointPingStatus.CHECKING -> "Checking..."
+        EndpointPingStatus.OK -> {
+            val latency = result.latencyMs?.let { " ${it}ms" }.orEmpty()
+            "HTTP 200$latency"
+        }
+        EndpointPingStatus.TIMEOUT -> "Timeout"
+        EndpointPingStatus.FAILED -> result.httpCode?.let { "HTTP $it" } ?: "Failed"
+        EndpointPingStatus.UNCONFIGURED -> "Not set"
+    }
+
+    val badgeColor: Color = when (result.status) {
+        EndpointPingStatus.OK -> statuses.optimal.accent
+        EndpointPingStatus.FAILED, EndpointPingStatus.TIMEOUT -> MaterialTheme.colorScheme.error
+        EndpointPingStatus.CHECKING -> MaterialTheme.colorScheme.primary
+        EndpointPingStatus.IDLE, EndpointPingStatus.UNCONFIGURED -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val containerColor = badgeColor.copy(alpha = 0.12f)
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = badgeText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = badgeColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun Modifier.bringIntoViewOnFocus(): Modifier {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    var isFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isFocused, imeBottomPx) {
+        if (isFocused && imeBottomPx > 0) {
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
+
+    return this
+        .bringIntoViewRequester(bringIntoViewRequester)
+        .onFocusEvent { focusState ->
+            isFocused = focusState.isFocused
+            if (focusState.isFocused) {
+                coroutineScope.launch {
+                    bringIntoViewRequester.bringIntoView()
+                }
+            }
+        }
 }

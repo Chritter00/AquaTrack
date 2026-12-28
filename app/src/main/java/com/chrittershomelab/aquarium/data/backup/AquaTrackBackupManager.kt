@@ -209,6 +209,8 @@ class AquaTrackBackupManager(
                     stockImported++
                 }
 
+                StarterCatalogSeed.deduplicateSpecies(speciesDao, stockDao)
+
                 var waterLogsImported = 0
                 for (log in parsed.waterLogs) {
                     val mappedTankId = tankIdMap[log.tankId] ?: continue
@@ -456,6 +458,7 @@ class AquaTrackBackupManager(
                                     w.tdsPpm?.let { put("tdsPpm", it) }
                                     w.phosphatePpm?.let { put("phosphatePpm", it) }
                                     w.updatedAtMillis?.let { put("updatedAtMillis", it) }
+                                    put("syncId", w.syncId)
                                 }
                             )
                         }
@@ -655,7 +658,9 @@ class AquaTrackBackupManager(
                     khDkh = obj.doubleOrNull("khDkh")?.coerceAtLeast(0.0),
                     tdsPpm = obj.doubleOrNull("tdsPpm")?.coerceAtLeast(0.0),
                     phosphatePpm = obj.doubleOrNull("phosphatePpm")?.coerceAtLeast(0.0),
-                    updatedAtMillis = obj.longOrNull("updatedAtMillis")
+                    updatedAtMillis = obj.longOrNull("updatedAtMillis"),
+                    syncId = obj.stringOrNull("syncId")?.takeIf { it.isNotBlank() }
+                        ?: java.util.UUID.randomUUID().toString()
                 )
             }
 
