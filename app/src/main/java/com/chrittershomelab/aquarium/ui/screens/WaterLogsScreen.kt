@@ -95,6 +95,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
@@ -168,6 +169,7 @@ fun WaterLogsScreen(
     onConsumeSnackbar: () -> Unit = {},
     contentPadding: PaddingValues,
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+    waterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS,
     pendingLogRequest: WaterLogLaunchRequest? = null,
     onConsumePendingLogRequest: () -> Unit = {}
 ) {
@@ -315,6 +317,7 @@ fun WaterLogsScreen(
                     latestLog = uiState.latestLog,
                     recommendations = uiState.recommendations,
                     hardnessUnit = hardnessUnit,
+                    tankStage = uiState.tank.tankStage,
                     onLogParameterClick = { param ->
                         addSheetFocusParam = param
                         showAddSheet = true
@@ -388,6 +391,7 @@ fun WaterLogsScreen(
                             WaterLogCard(
                                 log = entry.log,
                                 hardnessUnit = hardnessUnit,
+                                tankStage = uiState.tank?.tankStage ?: com.chrittershomelab.aquarium.domain.model.TankStage.ESTABLISHED,
                                 onEdit = { editingLog = entry.log },
                                 onDelete = { logPendingDelete = entry.log }
                             )
@@ -494,7 +498,8 @@ fun WaterLogsScreen(
             editingChange = null,
             suggestedPercent = uiState.suggestedWaterChangePercent,
             suggestedNitratePpm = uiState.latestLog?.nitratePpm,
-            initialAdditives = uiState.lastWaterChangeAdditives,
+            initialAdditives = "",
+            waterChangeMethod = waterChangeMethod,
             resetReminderLabel = activeWcReminder?.let { "Resets \"${it.title}\" next due date" },
             onDismiss = { showAddWaterChangeSheet = false },
             onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, resetReminder ->
@@ -515,6 +520,7 @@ fun WaterLogsScreen(
         WaterChangeFormBottomSheet(
             tankGallons = uiState.tank?.gallons ?: 0.0,
             editingChange = targetChange,
+            waterChangeMethod = waterChangeMethod,
             onDismiss = { editingWaterChange = null },
             onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, _ ->
                 onUpdateWaterChange(targetChange, timestamp, percentChanged, gallonsChanged, additives, notes)
@@ -1009,11 +1015,13 @@ private fun WaterTrendSparklineCard(
 private fun WaterLogCard(
     log: WaterLogEntity,
     hardnessUnit: HardnessUnit,
+    tankStage: com.chrittershomelab.aquarium.domain.model.TankStage = com.chrittershomelab.aquarium.domain.model.TankStage.ESTABLISHED,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
-    val hasSpike = log.ammoniaPpm > 0.05 || log.nitritePpm > 0.05
+    val isEstablished = tankStage == com.chrittershomelab.aquarium.domain.model.TankStage.ESTABLISHED
+    val hasSpike = isEstablished && (log.ammoniaPpm > 0.05 || log.nitritePpm > 0.05)
     val advancedReadings = buildList {
         log.ghDgh?.let {
             val formatted = if (hardnessUnit == HardnessUnit.PPM) {
@@ -1126,12 +1134,20 @@ private fun WaterLogCard(
                 Text(
                     text = "${WaterChemistryLabels.AMMONIA} %.2f".format(log.ammoniaPpm),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (log.ammoniaPpm > 0.05) statuses.danger.accent else MaterialTheme.colorScheme.onSurface
+                    color = when {
+                        log.ammoniaPpm > 0.05 && isEstablished -> statuses.danger.accent
+                        log.ammoniaPpm > 0.0 && tankStage == com.chrittershomelab.aquarium.domain.model.TankStage.CYCLING -> statuses.caution.accent
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                 )
                 Text(
                     text = "${WaterChemistryLabels.NITRITE} %.2f".format(log.nitritePpm),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (log.nitritePpm > 0.05) statuses.danger.accent else MaterialTheme.colorScheme.onSurface
+                    color = when {
+                        log.nitritePpm > 0.05 && isEstablished -> statuses.danger.accent
+                        log.nitritePpm > 0.0 && tankStage == com.chrittershomelab.aquarium.domain.model.TankStage.CYCLING -> statuses.caution.accent
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                 )
                 Text(
                     text = "${WaterChemistryLabels.NITRATE} %.0f".format(log.nitratePpm),

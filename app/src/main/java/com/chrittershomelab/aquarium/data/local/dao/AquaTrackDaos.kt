@@ -149,6 +149,9 @@ interface SpeciesDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(species: List<SpeciesEntity>): List<Long>
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(species: SpeciesEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(species: SpeciesEntity): Long
 
@@ -211,6 +214,9 @@ interface TankStockDao {
         speciesId: Long,
         sizeStage: SizeStage
     ): TankStockEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(stock: TankStockEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(stock: TankStockEntity): Long
@@ -405,26 +411,44 @@ interface MaintenanceReminderDao {
         val previousNextDueMillis = reminder.nextDueMillis
         val previousEnabled = reminder.enabled
         val isOneTime = !reminder.isRepeating || reminder.intervalDays <= 0
-        val updatedReminder = if (isOneTime) {
-            reminder.copy(
+        if (isOneTime) {
+            val logId = insertCompletionLog(
+                MaintenanceLogEntity(
+                    reminderId = reminder.id,
+                    tankId = reminder.tankId,
+                    title = reminder.title,
+                    type = reminder.type,
+                    completedAtMillis = completedAtMillis,
+                    notes = notes
+                )
+            )
+            delete(reminder)
+            val completedSnapshot = reminder.copy(
                 enabled = false,
                 updatedAtMillis = maxOf(completedAtMillis, System.currentTimeMillis())
             )
-        } else {
-            val nextDueMillis = ReminderScheduleCalculator.computeCompletedRolloverMillis(
-                repeatInterval = reminder.repeatInterval,
-                repeatUnit = reminder.repeatUnit,
-                repeatDayOfWeek = reminder.repeatDayOfWeek,
-                fallbackIntervalDays = reminder.intervalDays,
-                reminderHour = reminder.reminderHour,
-                reminderMinute = reminder.reminderMinute,
-                completedAtMillis = completedAtMillis
-            )
-            reminder.copy(
-                nextDueMillis = nextDueMillis,
-                updatedAtMillis = maxOf(completedAtMillis, System.currentTimeMillis())
+            return ReminderCompletionResult(
+                updatedReminder = completedSnapshot,
+                previousNextDueMillis = previousNextDueMillis,
+                completionLogId = logId,
+                previousEnabled = previousEnabled,
+                deletedReminder = reminder
             )
         }
+
+        val nextDueMillis = ReminderScheduleCalculator.computeCompletedRolloverMillis(
+            repeatInterval = reminder.repeatInterval,
+            repeatUnit = reminder.repeatUnit,
+            repeatDayOfWeek = reminder.repeatDayOfWeek,
+            fallbackIntervalDays = reminder.intervalDays,
+            reminderHour = reminder.reminderHour,
+            reminderMinute = reminder.reminderMinute,
+            completedAtMillis = completedAtMillis
+        )
+        val updatedReminder = reminder.copy(
+            nextDueMillis = nextDueMillis,
+            updatedAtMillis = maxOf(completedAtMillis, System.currentTimeMillis())
+        )
         update(updatedReminder)
         val logId = insertCompletionLog(
             MaintenanceLogEntity(
@@ -440,7 +464,8 @@ interface MaintenanceReminderDao {
             updatedReminder = updatedReminder,
             previousNextDueMillis = previousNextDueMillis,
             completionLogId = logId,
-            previousEnabled = previousEnabled
+            previousEnabled = previousEnabled,
+            deletedReminder = null
         )
     }
 
@@ -463,17 +488,30 @@ interface MaintenanceReminderDao {
         reminderId: Long,
         previousNextDueMillis: Long,
         completionLogId: Long,
-        previousEnabled: Boolean = true
+        previousEnabled: Boolean = true,
+        deletedReminder: MaintenanceReminderEntity? = null
     ): MaintenanceReminderEntity? {
         deleteCompletionLogById(completionLogId)
-        val reminder = getById(reminderId) ?: return null
-        val reverted = reminder.copy(
-            nextDueMillis = previousNextDueMillis,
-            enabled = previousEnabled,
-            updatedAtMillis = System.currentTimeMillis()
-        )
-        update(reverted)
-        return reverted
+        val existing = getById(reminderId)
+        if (existing != null) {
+            val reverted = existing.copy(
+                nextDueMillis = previousNextDueMillis,
+                enabled = previousEnabled,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            update(reverted)
+            return reverted
+        }
+        if (deletedReminder != null) {
+            val restored = deletedReminder.copy(
+                nextDueMillis = previousNextDueMillis,
+                enabled = previousEnabled,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            insert(restored)
+            return restored
+        }
+        return null
     }
 }
 
@@ -481,7 +519,8 @@ data class ReminderCompletionResult(
     val updatedReminder: MaintenanceReminderEntity,
     val previousNextDueMillis: Long,
     val completionLogId: Long,
-    val previousEnabled: Boolean = true
+    val previousEnabled: Boolean = true,
+    val deletedReminder: MaintenanceReminderEntity? = null
 )
 
 @Dao

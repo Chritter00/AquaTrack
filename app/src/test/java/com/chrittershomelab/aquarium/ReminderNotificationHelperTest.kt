@@ -1,6 +1,13 @@
 package com.chrittershomelab.aquarium
 
+import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.domain.model.FilterType
+import com.chrittershomelab.aquarium.domain.model.GrowthRate
 import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.reminders.ConfigurableNotificationStyle
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import org.junit.Assert.assertEquals
@@ -198,5 +205,123 @@ class ReminderNotificationHelperTest {
         assertEquals(listOf(active, active, inactive, inactive), ReminderNotificationHelper.progressSegmentColors(2))
         assertEquals(listOf(active, active, active, inactive), ReminderNotificationHelper.progressSegmentColors(3))
         assertEquals(listOf(active, active, active, active), ReminderNotificationHelper.progressSegmentColors(4))
+    }
+
+    @Test
+    fun formatPpmPreservesDecimalsWithoutTruncating() {
+        assertEquals("0", ReminderNotificationHelper.formatPpm(0.0))
+        assertEquals("0.25", ReminderNotificationHelper.formatPpm(0.25))
+        assertEquals("0.5", ReminderNotificationHelper.formatPpm(0.5))
+        assertEquals("20", ReminderNotificationHelper.formatPpm(20.0))
+        assertEquals("12.75", ReminderNotificationHelper.formatPpm(12.75))
+    }
+
+    @Test
+    fun feedingBigTextOnlyMentionsBottomDwellersWhenPresent() {
+        val midwaterOnly = listOf(
+            fakeStock("Neon Tetra", "Paracheirodon innesi", SpeciesCategory.FISH),
+            fakeStock("Harlequin Rasbora", "Trigonostigma heteromorpha", SpeciesCategory.FISH)
+        )
+        val midwaterText = ReminderNotificationHelper.buildFeedingBigText("Community 20g", midwaterOnly)
+        assertFalse(midwaterText.contains("bottom", ignoreCase = true))
+        assertTrue(midwaterText.contains("Neon Tetra"))
+
+        val withBottomDwellers = midwaterOnly + fakeStock("Sterbai Cory", "Corydoras sterbai", SpeciesCategory.FISH)
+        val bottomText = ReminderNotificationHelper.buildFeedingBigText("Community 20g", withBottomDwellers)
+        assertTrue(bottomText.contains("bottom dwellers", ignoreCase = true))
+
+        val emptyText = ReminderNotificationHelper.buildFeedingBigText("Display Tank", emptyList())
+        assertFalse(emptyText.contains("bottom", ignoreCase = true))
+        assertTrue(emptyText.contains("all fish in Display Tank"))
+    }
+
+    @Test
+    fun plantTrimBigTextPrioritizesFastGrowersFromActualTank() {
+        val plants = listOf(
+            fakeStock("Anubias Nana", "Anubias barteri", SpeciesCategory.PLANT, GrowthRate.SLOW),
+            fakeStock("Water Wisteria", "Hygrophila difformis", SpeciesCategory.PLANT, GrowthRate.FAST),
+            fakeStock("Water Lettuce", "Pistia stratiotes", SpeciesCategory.PLANT, GrowthRate.FAST, isFloater = true)
+        )
+        val trimText = ReminderNotificationHelper.buildPlantTrimBigText("Trim Plants", "Planted 40B", plants)
+        assertTrue(trimText.contains("Water Lettuce"))
+        assertTrue(trimText.contains("Water Wisteria"))
+        assertFalse(trimText.contains("Anubias"))
+        assertFalse(trimText.contains("Rotala"))
+        assertFalse(trimText.contains("Ludwigia"))
+
+        val emptyText = ReminderNotificationHelper.buildPlantTrimBigText("Weekly Trim", "Bare Tank", emptyList())
+        assertEquals("Weekly Trim is due for Bare Tank.", emptyText)
+    }
+
+    @Test
+    fun filterCleanBigTextOnlyMentionsMediaWhenSpecified() {
+        val genericFilter = listOf(
+            TankFiltrationEntity(
+                id = 1L,
+                tankId = 1L,
+                filterType = FilterType.HOB,
+                label = "AquaClear 50"
+            )
+        )
+        val genericText = ReminderNotificationHelper.buildFilterCleanBigText(
+            title = "Monthly Filter Check",
+            tankName = "Living Room 40B",
+            filtrations = genericFilter
+        )
+        assertTrue(genericText.contains("Monthly Filter Check"))
+        assertTrue(genericText.contains("Living Room 40B"))
+        assertTrue(genericText.contains("AquaClear 50"))
+        assertFalse(genericText.contains("floss", ignoreCase = true))
+        assertFalse(genericText.contains("biological rings", ignoreCase = true))
+
+        val padText = ReminderNotificationHelper.buildFilterCleanBigText(
+            title = "Replace Polishing Pad",
+            tankName = "Living Room 40B",
+            filtrations = genericFilter
+        )
+        assertTrue(padText.contains("floss/polishing pad", ignoreCase = true))
+        assertFalse(padText.contains("biological rings", ignoreCase = true))
+    }
+
+    @Test
+    fun dosingMetricsDoNotInventHardcodedValues() {
+        val emptyMetrics = ReminderNotificationHelper.buildDosingMetrics("Dose All-in-One", null)
+        assertTrue(emptyMetrics.isEmpty())
+
+        val parsed = ReminderNotificationHelper.buildDosingMetrics("Dose Potassium 4 mL (12 ppm)", 6.5f)
+        assertEquals(3, parsed.size)
+        assertEquals("4", parsed[0].value)
+        assertEquals("mL", parsed[0].unit)
+        assertEquals("12", parsed[1].value)
+        assertEquals("ppm", parsed[1].unit)
+        assertEquals("6.5", parsed[2].value)
+        assertEquals("h", parsed[2].unit)
+    }
+
+    private fun fakeStock(
+        commonName: String,
+        scientificName: String,
+        category: SpeciesCategory,
+        growthRate: GrowthRate = GrowthRate.MEDIUM,
+        isFloater: Boolean = false
+    ): TankStockWithSpecies {
+        val species = SpeciesEntity(
+            id = commonName.hashCode().toLong(),
+            commonName = commonName,
+            scientificName = scientificName,
+            category = category,
+            adultSizeIn = 2.0,
+            baseBioloadScore = 1.0,
+            filtrationOffsetScore = 0.0,
+            growthRate = growthRate,
+            isFloater = isFloater
+        )
+        val stock = TankStockEntity(
+            id = commonName.hashCode().toLong(),
+            tankId = 1L,
+            speciesId = species.id,
+            quantity = 1
+        )
+        return TankStockWithSpecies(stock = stock, species = species)
     }
 }

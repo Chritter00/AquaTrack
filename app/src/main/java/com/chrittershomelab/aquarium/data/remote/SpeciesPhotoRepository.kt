@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import com.chrittershomelab.aquarium.data.local.AppPreferences
+import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
+import com.chrittershomelab.aquarium.data.local.TankPhotoTransform
 import com.chrittershomelab.aquarium.data.local.dao.SpeciesDao
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.domain.model.HobbyVariant
@@ -524,8 +526,8 @@ class SpeciesPhotoRepository(
                     else -> "jpg"
                 }
 
-                deletePreviousPhotosForSpecies(species.id)
-                val outFile = File(photoDir, "species_${species.id}_${System.currentTimeMillis()}.$extension")
+                val now = System.currentTimeMillis()
+                val outFile = File(photoDir, "species_${species.id}_$now.$extension")
                 body.byteStream().use { input ->
                     outFile.outputStream().use { output ->
                         input.copyTo(output)
@@ -536,7 +538,9 @@ class SpeciesPhotoRepository(
                     throw IOException("Downloaded image file was empty")
                 }
 
+                deletePreviousPhotosForSpecies(species.id, keepFile = outFile)
                 val localUri = Uri.fromFile(outFile).toString()
+                appPreferences?.setSpeciesPhotoUpdatedAt(species.id, now)
                 speciesDao.updatePhotoMetadata(
                     speciesId = species.id,
                     cachedImageUri = localUri,
@@ -579,8 +583,8 @@ class SpeciesPhotoRepository(
                 else -> "jpg"
             }
 
-            deletePreviousPhotosForSpecies(species.id)
-            val outFile = File(photoDir, "species_${species.id}_${System.currentTimeMillis()}.$extension")
+            val now = System.currentTimeMillis()
+            val outFile = File(photoDir, "species_${species.id}_$now.$extension")
             val openedStream = context.contentResolver.openInputStream(sourceUri)
                 ?: throw IOException("Could not open selected image.")
             openedStream.use { input ->
@@ -588,9 +592,75 @@ class SpeciesPhotoRepository(
                     input.copyTo(output)
                 }
             }
+            if (!outFile.exists() || outFile.length() == 0L) {
+                outFile.delete()
+                throw IOException("Selected image could not be copied.")
+            }
 
+            deletePreviousPhotosForSpecies(species.id, keepFile = outFile)
             val localUri = Uri.fromFile(outFile).toString()
             appPreferences?.setSelectedPhotoUrlOverride(species.id, null)
+            appPreferences?.setSpeciesPhotoUpdatedAt(species.id, now)
+            speciesDao.updatePhotoMetadata(
+                speciesId = species.id,
+                cachedImageUri = localUri,
+                photoSource = "Local Photo",
+                photoVerified = true
+            )
+            species.copy(
+                cachedImageUri = localUri,
+                photoSource = "Local Photo",
+                photoVerified = true
+            )
+        }
+    }
+
+    /**
+     * Copies and EXIF-normalizes a picked image URI into a temporary staging file
+     * so the user can crop, zoom, and rotate before committing it to internal storage.
+     */
+    suspend fun stageLocalPhotoForCrop(sourceUri: Uri): Result<File> = withContext(ioDispatcher) {
+        runCatching {
+            val stagingDir = File(context.cacheDir, "species_photo_crop_staging").apply {
+                if (!exists()) mkdirs()
+            }
+            val stagedFile = File(stagingDir, "crop_source_${System.currentTimeMillis()}.jpg")
+            TankPhotoStorage.importNormalizedSourceToFile(context, sourceUri, stagedFile)
+                ?: throw IOException("Could not decode selected image.")
+        }
+    }
+
+    /**
+     * Renders and saves the cropped, zoomed, straightened, and rotated square bitmap
+     * into app-internal storage as the authoritative offline override for [species].
+     */
+    suspend fun saveCroppedLocalPhoto(
+        species: SpeciesEntity,
+        sourceFile: File,
+        transform: TankPhotoTransform
+    ): Result<SpeciesEntity> = withContext(ioDispatcher) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val outFile = File(photoDir, "species_${species.id}_$now.jpg")
+            val baked = TankPhotoStorage.bakeCroppedPhotoToFile(
+                sourceFile = sourceFile,
+                destination = outFile,
+                transform = transform,
+                aspectRatio = 1f,
+                maxDimension = 1024,
+                minDimension = 512,
+                quality = 90
+            ) ?: throw IOException("Could not render cropped image.")
+
+            if (!baked.exists() || baked.length() == 0L) {
+                baked.delete()
+                throw IOException("Cropped image file was empty.")
+            }
+
+            deletePreviousPhotosForSpecies(species.id, keepFile = baked)
+            val localUri = Uri.fromFile(baked).toString()
+            appPreferences?.setSelectedPhotoUrlOverride(species.id, null)
+            appPreferences?.setSpeciesPhotoUpdatedAt(species.id, now)
             speciesDao.updatePhotoMetadata(
                 speciesId = species.id,
                 cachedImageUri = localUri,
@@ -629,12 +699,14 @@ class SpeciesPhotoRepository(
     }
 
     suspend fun setPhotoVerified(speciesId: Long, verified: Boolean) = withContext(ioDispatcher) {
+        appPreferences?.setSpeciesPhotoUpdatedAt(speciesId, System.currentTimeMillis())
         speciesDao.setPhotoVerified(speciesId, verified)
     }
 
     suspend fun clearPhoto(species: SpeciesEntity) = withContext(ioDispatcher) {
         deletePreviousPhotosForSpecies(species.id)
         appPreferences?.setSelectedPhotoUrlOverride(species.id, null)
+        appPreferences?.setSpeciesPhotoUpdatedAt(species.id, System.currentTimeMillis())
         speciesDao.updatePhotoMetadata(
             speciesId = species.id,
             cachedImageUri = null,
@@ -782,7 +854,7 @@ class SpeciesPhotoRepository(
                                             } else {
                                                 failed.incrementAndGet()
                                             }
-                                        } else if (!latest.photoVerified) {
+                                        } else if (!latest.photoVerified && latest.photoSource != "Local Photo") {
                                             val candidatesResult = fetchCandidates(
                                                 scientificName = latest.scientificName,
                                                 commonName = latest.commonName,
@@ -853,10 +925,11 @@ class SpeciesPhotoRepository(
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private fun deletePreviousPhotosForSpecies(speciesId: Long) {
+    private fun deletePreviousPhotosForSpecies(speciesId: Long, keepFile: File? = null) {
         val prefix = "species_${speciesId}_"
+        val keepPath = keepFile?.absolutePath
         photoDir.listFiles()?.forEach { file ->
-            if (file.name.startsWith(prefix)) {
+            if (file.name.startsWith(prefix) && file.absolutePath != keepPath) {
                 file.delete()
             }
         }

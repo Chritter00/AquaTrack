@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -52,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,11 +65,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.chrittershomelab.aquarium.data.local.TankPhotoTransform
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
+import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import com.chrittershomelab.aquarium.domain.model.SpeciesPhotoCandidate
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.PhotoPickerUiState
+import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,22 +83,53 @@ fun PhotoVerifyPickerSheet(
     onRefreshCandidates: () -> Unit,
     onSelectCandidate: (SpeciesPhotoCandidate) -> Unit,
     onImportLocalPhoto: (Uri) -> Unit,
+    onStageLocalPhoto: (suspend (Uri) -> Result<File>)? = null,
+    onSaveCroppedLocalPhoto: (suspend (File, TankPhotoTransform) -> String?)? = null,
     onImportPhotoFromUrl: (String) -> Unit = {},
     onToggleVerified: (SpeciesEntity, Boolean) -> Unit,
     onClearPhoto: (SpeciesEntity) -> Unit,
     onRenameSpecies: (SpeciesEntity, String) -> Unit,
     onDeleteSpecies: (SpeciesEntity) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val species = state.species
+    var cropSourceFile by remember(species.id) { mutableStateOf<File?>(null) }
+    var cropSourceIsTemp by remember(species.id) { mutableStateOf(false) }
+    var isStagingCrop by remember(species.id) { mutableStateOf(false) }
+    var localStageError by remember(species.id) { mutableStateOf<String?>(null) }
+
     val localPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            onImportLocalPhoto(uri)
+            if (onStageLocalPhoto != null && onSaveCroppedLocalPhoto != null) {
+                isStagingCrop = true
+                localStageError = null
+                scope.launch {
+                    val stagedResult = onStageLocalPhoto(uri)
+                    isStagingCrop = false
+                    stagedResult.fold(
+                        onSuccess = { stagedFile ->
+                            cropSourceFile = stagedFile
+                            cropSourceIsTemp = true
+                        },
+                        onFailure = { error ->
+                            localStageError = error.localizedMessage ?: "Failed to load selected image."
+                        }
+                    )
+                }
+            } else {
+                onImportLocalPhoto(uri)
+            }
         }
     }
 
+    val currentLocalPhotoFile = remember(species.cachedImageUri) {
+        SpeciesPhotoRepository.resolveLocalPhotoFile(context, species.cachedImageUri)
+    }
+
     val statuses = AquaTrackThemeTokens.statusColors
-    val species = state.species
     var showRenameDialog by remember(species.id) { mutableStateOf(false) }
     var showPasteUrlDialog by remember(species.id) { mutableStateOf(false) }
 
@@ -237,7 +274,7 @@ fun PhotoVerifyPickerSheet(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        enabled = !state.isSavingPhoto,
+                        enabled = !state.isSavingPhoto && !isStagingCrop,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -246,7 +283,7 @@ fun PhotoVerifyPickerSheet(
                     }
                     OutlinedButton(
                         onClick = { showPasteUrlDialog = true },
-                        enabled = !state.isSavingPhoto,
+                        enabled = !state.isSavingPhoto && !isStagingCrop,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -254,6 +291,37 @@ fun PhotoVerifyPickerSheet(
                         Text("Paste URL", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                if (currentLocalPhotoFile != null && onSaveCroppedLocalPhoto != null) {
+                    OutlinedButton(
+                        onClick = {
+                            cropSourceFile = currentLocalPhotoFile
+                            cropSourceIsTemp = false
+                        },
+                        enabled = !state.isSavingPhoto && !isStagingCrop,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Adjust", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            if (isStagingCrop) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "Preparing photo for cropping...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            localStageError?.let { error ->
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
 
             if (state.isSavingPhoto) {
@@ -491,6 +559,34 @@ fun PhotoVerifyPickerSheet(
                 TextButton(onClick = { showPasteUrlDialog = false }) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    val activeCropFile = cropSourceFile
+    if (activeCropFile != null && onSaveCroppedLocalPhoto != null) {
+        val isTemp = cropSourceIsTemp
+        PhotoAdjustDialog(
+            sourceFile = activeCropFile,
+            title = "Adjust Species Photo",
+            aspectRatio = 1f,
+            onDismiss = {
+                cropSourceFile = null
+                cropSourceIsTemp = false
+                if (isTemp) {
+                    runCatching { activeCropFile.delete() }
+                }
+            },
+            onSaveTransform = { transform ->
+                val error = onSaveCroppedLocalPhoto(activeCropFile, transform)
+                if (error == null) {
+                    cropSourceFile = null
+                    cropSourceIsTemp = false
+                    if (isTemp) {
+                        runCatching { activeCropFile.delete() }
+                    }
+                }
+                error
             }
         )
     }

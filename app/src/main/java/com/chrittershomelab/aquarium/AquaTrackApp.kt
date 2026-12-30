@@ -27,6 +27,7 @@ import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
 import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.reminders.ReminderScheduler
@@ -97,13 +98,15 @@ class AppContainer(context: Context) {
         database = database,
         preferences = SyncPreferences(appContext),
         apiClient = SyncApiClient(context = appContext),
-        networkResolver = networkResolver
+        networkResolver = networkResolver,
+        appPreferences = preferences
     )
     val selectedTankId: MutableStateFlow<Long?> = MutableStateFlow(preferences.getSelectedTankId())
     val hasCompletedOnboarding: MutableStateFlow<Boolean> = MutableStateFlow(preferences.hasCompletedOnboarding())
     val volumeUnit: MutableStateFlow<VolumeUnit> = MutableStateFlow(preferences.getVolumeUnit())
     val temperatureUnit: MutableStateFlow<TemperatureUnit> = MutableStateFlow(preferences.getTemperatureUnit())
     val hardnessUnit: MutableStateFlow<HardnessUnit> = MutableStateFlow(preferences.getHardnessUnit())
+    val waterChangeMethod: MutableStateFlow<WaterChangeMethod> = MutableStateFlow(preferences.getWaterChangeMethod())
     val isExperiencedKeeper: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isExperiencedKeeper())
     val localAlertsEnabled: MutableStateFlow<Boolean> = MutableStateFlow(preferences.isLocalAlertsEnabled())
     val tankBannerStates: MutableStateFlow<Map<Long, TankBioloadBannerState>> =
@@ -167,11 +170,12 @@ class AquaTrackApp : Application(), ImageLoaderFactory {
             val syncResult = runCatching {
                 container.devSyncManager.syncNow(silent = true)
             }.getOrNull()
-            if (syncResult != null && syncResult.success) {
+            val toastMessage = syncResult?.takeIf { it.success }?.toastMessage
+            if (toastMessage != null) {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         this@AquaTrackApp,
-                        syncResult.toastMessage,
+                        toastMessage,
                         Toast.LENGTH_SHORT
                     ).show()
                 }

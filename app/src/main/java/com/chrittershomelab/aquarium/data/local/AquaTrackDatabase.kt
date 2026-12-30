@@ -26,6 +26,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
 import java.time.ZoneId
 import java.util.UUID
@@ -43,7 +44,7 @@ import java.util.UUID
         SpeciesCareCacheEntity::class,
         SyncTombstoneEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = true
 )
 @TypeConverters(AquaTrackConverters::class)
@@ -60,7 +61,7 @@ abstract class AquaTrackDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "aquatrack.db"
-        const val SCHEMA_VERSION = 24
+        const val SCHEMA_VERSION = 25
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -634,6 +635,35 @@ abstract class AquaTrackDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_24_25: Migration = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `tankStage` TEXT NOT NULL DEFAULT 'ESTABLISHED'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `tanks` ADD COLUMN `cyclingStartedAt` INTEGER DEFAULT NULL"
+                )
+                // Migrate legacy "Stage: ..." lines out of free-text Equipment / Notes
+                val updates = mutableListOf<Triple<Long, String, String>>()
+                db.query("SELECT `id`, `notes` FROM `tanks`").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        val rawNotes = cursor.getString(1) ?: ""
+                        val (parsedStage, cleanedNotes) = TankStage.parseLegacyStageFromNotes(rawNotes)
+                        if (parsedStage != null) {
+                            updates.add(Triple(id, parsedStage.name, cleanedNotes))
+                        }
+                    }
+                }
+                for ((id, stageName, cleanedNotes) in updates) {
+                    db.execSQL(
+                        "UPDATE `tanks` SET `tankStage` = ?, `notes` = ? WHERE `id` = ?",
+                        arrayOf<Any>(stageName, cleanedNotes, id)
+                    )
+                }
+            }
+        }
+
         @Volatile
         private var instance: AquaTrackDatabase? = null
 
@@ -667,7 +697,8 @@ abstract class AquaTrackDatabase : RoomDatabase() {
                         MIGRATION_20_21,
                         MIGRATION_21_22,
                         MIGRATION_22_23,
-                        MIGRATION_23_24
+                        MIGRATION_23_24,
+                        MIGRATION_24_25
                     )
                     .build()
                     .also { instance = it }

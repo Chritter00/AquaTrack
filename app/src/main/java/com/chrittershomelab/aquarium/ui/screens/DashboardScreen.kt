@@ -1,7 +1,6 @@
 package com.chrittershomelab.aquarium.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -107,6 +106,7 @@ import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
 import com.chrittershomelab.aquarium.domain.HardnessUnit
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
 import com.chrittershomelab.aquarium.domain.OverstockingCoverageResult
 import com.chrittershomelab.aquarium.domain.ParameterConflict
 import com.chrittershomelab.aquarium.domain.WalstadBalanceStatus
@@ -121,6 +121,7 @@ import com.chrittershomelab.aquarium.ui.components.OverstockingCoverageBanner
 import com.chrittershomelab.aquarium.ui.components.SpeciesThumbnail
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
 import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
+import com.chrittershomelab.aquarium.ui.components.AquaBottomScrollScrim
 import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
 import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.components.bioloadVisualStatePalette
@@ -147,6 +148,7 @@ fun DashboardScreen(
     onSelectTank: (Long) -> Unit,
     onAddTankClick: () -> Unit,
     onEditTankClick: (TankEntity) -> Unit,
+    onMarkAsCycled: (TankEntity) -> Unit = {},
     onOpenSettingsSheet: () -> Unit,
     onBuildTankSummary: () -> String?,
     onNavigateToTab: (Int) -> Unit = {},
@@ -172,7 +174,8 @@ fun DashboardScreen(
     scrollToResidentsPending: Boolean = false,
     onConsumeScrollToResidents: () -> Unit = {},
     contentPadding: PaddingValues,
-    hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D
+    hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+    waterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -339,6 +342,9 @@ fun DashboardScreen(
                             cornerRadius = DashboardCardRadius,
                             dismissedConflictSignatures = uiState.dismissedConflictSignatures,
                             latestWaterChange = uiState.latestWaterChange,
+                            tankStage = tank.tankStage,
+                            cyclingStartedAt = tank.cyclingStartedAt,
+                            onMarkAsCycled = { onMarkAsCycled(tank) },
                             onLogNewTestClick = { onOpenLogWaterTest(null) },
                             onLogWaterChangeClick = { showLogWaterChangeSheet = true },
                             onLogParameterClick = { param -> onOpenLogWaterTest(param) },
@@ -379,29 +385,11 @@ fun DashboardScreen(
                 }
 
                 // Soft vertical fade gradient scrim at bottom edge while more content exists below
-                androidx.compose.animation.AnimatedVisibility(
+                AquaBottomScrollScrim(
                     visible = canScrollForward,
-                    enter = fadeIn(animationSpec = tween(220)),
-                    exit = fadeOut(animationSpec = tween(220)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(bottom = bottomBarPadding)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(36.dp)
-                            .background(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        backgroundColor.copy(alpha = 0.90f)
-                                    )
-                                )
-                            )
-                    )
-                }
+                    backgroundColor = backgroundColor,
+                    bottomPadding = bottomBarPadding
+                )
 
                 // Subtle floating down-chevron pill shown at top of Home screen to cue scrolling
                 AquaScrollDownIndicator(
@@ -451,7 +439,8 @@ fun DashboardScreen(
                 tankGallons = activeTank.gallons,
                 suggestedPercent = uiState.suggestedWaterChangePercent,
                 suggestedNitratePpm = uiState.latestWaterLog?.nitratePpm,
-                initialAdditives = uiState.lastWaterChangeAdditives,
+                initialAdditives = "",
+                waterChangeMethod = waterChangeMethod,
                 resetReminderLabel = activeWcReminder?.let { "Resets \"${it.title}\" next due date" },
                 onDismiss = { showLogWaterChangeSheet = false },
                 onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, resetReminder ->
@@ -482,7 +471,8 @@ fun DashboardScreen(
                 initialPercent = prefillPercent,
                 suggestedPercent = if (reminder.adjustForNitrates) uiState.suggestedWaterChangePercent else null,
                 suggestedNitratePpm = if (reminder.adjustForNitrates) uiState.latestWaterLog?.nitratePpm else null,
-                initialAdditives = uiState.lastWaterChangeAdditives,
+                initialAdditives = "",
+                waterChangeMethod = waterChangeMethod,
                 title = "Log Water Change",
                 subtitle = "Completes \"${reminder.title}\" • ${activeTank.name}",
                 saveButtonLabel = "Save & Complete",

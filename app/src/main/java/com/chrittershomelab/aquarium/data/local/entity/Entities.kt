@@ -16,6 +16,7 @@ import com.chrittershomelab.aquarium.domain.model.PlantFeedingType
 import com.chrittershomelab.aquarium.domain.model.ReminderType
 import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.domain.model.WaterType
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
 import java.util.UUID
@@ -41,7 +42,9 @@ data class TankEntity(
     val photoUpdatedAt: Long = 0L,
     val lightHoursPerDay: Float = 8f,
     val isPlanted: Boolean = false,
-    val isPublicShowcase: Boolean = false
+    val isPublicShowcase: Boolean = false,
+    val tankStage: TankStage = TankStage.ESTABLISHED,
+    val cyclingStartedAt: Long? = null
 )
 
 @Entity(

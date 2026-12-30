@@ -8,9 +8,13 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import com.chrittershomelab.aquarium.BuildConfig
+import com.chrittershomelab.aquarium.data.local.AppPreferences
 import com.chrittershomelab.aquarium.data.local.AquaTrackDatabase
 import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
+import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesCareCacheEntity
@@ -70,7 +74,8 @@ class DevSyncManager(
     private val database: AquaTrackDatabase,
     private val preferences: SyncPreferences,
     private val apiClient: SyncApiClient,
-    private val networkResolver: NetworkResolver = NetworkResolver(context)
+    private val networkResolver: NetworkResolver = NetworkResolver(context),
+    private val appPreferences: AppPreferences? = null
 ) {
     private val appContext: Context = context.applicationContext
     private val json = Json {
@@ -695,16 +700,22 @@ class DevSyncManager(
             return@withContext SyncResult(success = false, activeUrl = currentUrl, errorMessage = errMsg)
         }
 
-        // Build lookup maps of server timestamps and species sources before merging
+        // Build lookup maps of server timestamps, payloads, and species sources before merging
         val serverTimestampById = HashMap<String, Long>(pullResponse.logs.size)
         val serverTimestampBySyncId = HashMap<String, Long>()
+        val serverJsonById = HashMap<String, JsonObject>(pullResponse.logs.size)
+        val serverJsonBySyncId = HashMap<String, JsonObject>()
         val serverSpeciesSourceById = HashMap<String, String>()
         for (rec in pullResponse.logs) {
             serverTimestampById[rec.id] = rec.updatedAt
             rec.syncId?.takeIf { it.isNotBlank() }?.let { serverTimestampBySyncId[it] = rec.updatedAt }
             val obj = rec.dataJsonObject(json)
-            if (obj?.stringOrNull("type") == TYPE_SPECIES) {
-                serverSpeciesSourceById[rec.id] = obj.stringOrNull("source").orEmpty().lowercase()
+            if (obj != null) {
+                serverJsonById[rec.id] = obj
+                rec.syncId?.takeIf { it.isNotBlank() }?.let { serverJsonBySyncId[it] = obj }
+                if (obj.stringOrNull("type") == TYPE_SPECIES) {
+                    serverSpeciesSourceById[rec.id] = obj.stringOrNull("source").orEmpty().lowercase()
+                }
             }
         }
 
@@ -759,12 +770,33 @@ class DevSyncManager(
             if (serverTs == null) {
                 true
             } else {
-                val obj = local.dataJsonObject(json)
-                val isSpecies = obj?.stringOrNull("type") == TYPE_SPECIES
-                val serverSource = serverSpeciesSourceById[local.id]
-                when {
-                    isSpecies && serverSource != "android" -> true
-                    isSpecies && local.updatedAt >= serverTs -> true
+                val localObj = local.dataJsonObject(json)
+                val serverObj = serverJsonById[local.id]
+                    ?: local.syncId?.let { serverJsonBySyncId[it] }
+                val type = localObj?.stringOrNull("type")
+                when (type) {
+                    TYPE_SPECIES -> {
+                        val serverSource = serverSpeciesSourceById[local.id]
+                        serverSource != "android" ||
+                            localObj == null ||
+                            serverObj == null ||
+                            !jsonObjectsEquivalent(localObj, serverObj)
+                    }
+                    TYPE_TANK_FILTRATION, TYPE_TANK_STOCK -> {
+                        localObj == null ||
+                            serverObj == null ||
+                            !jsonObjectsEquivalent(localObj, serverObj)
+                    }
+                    TYPE_TANK -> {
+                        val hasRealTimestamp = (localObj?.longOrNull("photoUpdatedAt") ?: 0L) > 0L
+                        if (hasRealTimestamp) {
+                            local.updatedAt > serverTs
+                        } else {
+                            localObj == null ||
+                                serverObj == null ||
+                                !jsonObjectsEquivalent(localObj, serverObj, ignoreKeys = setOf("photoUpdatedAt"))
+                        }
+                    }
                     else -> local.updatedAt > serverTs
                 }
             }
@@ -803,7 +835,13 @@ class DevSyncManager(
             )
         }
 
-        // 4. Upload any tank/species photos missing on the server
+        // 4. Download any tank/species photos missing locally, then upload any missing on server
+        val downloadSummary = runCatching {
+            downloadMissingPhotos(currentUrl, currentKey, updateProgress = !silent)
+        }.getOrElse { error ->
+            Log.e(SyncApiClient.TAG, "Photo download sync pass failed unexpectedly", error)
+            PhotoDownloadSummary(downloaded = 0, notFound = 0, failed = 1)
+        }
         if (!silent) {
             _uiState.update { it.copy(activeActionLabel = "Syncing missing photos...") }
         }
@@ -829,11 +867,17 @@ class DevSyncManager(
         )
 
         val statusMsg = buildString {
-            append(result.toastMessage)
-            if (pulledCount > 0 || pushedCount > 0) {
-                append(" ($pulledCount pulled, $pushedCount pushed).")
-            } else {
-                append(" — already up to date.")
+            when {
+                pulledCount > 0 || pushedCount > 0 -> {
+                    append("Synced ($pulledCount pulled, $pushedCount pushed).")
+                }
+                else -> append("Synced — already up to date.")
+            }
+            if (downloadSummary.downloaded > 0) {
+                append(" Downloaded ${downloadSummary.downloaded} photo(s).")
+            }
+            if (downloadSummary.failed > 0) {
+                append(" ${downloadSummary.failed} photo download(s) failed.")
             }
             if (photoSummary.uploaded > 0) {
                 append(" Uploaded ${photoSummary.uploaded} photo(s).")
@@ -1005,6 +1049,237 @@ class DevSyncManager(
         val missingLocal: Int,
         val failed: Int
     )
+
+    private data class PhotoDownloadSummary(
+        val downloaded: Int,
+        val notFound: Int,
+        val failed: Int
+    )
+
+    private sealed class MissingPhotoTask {
+        data class Tank(val entity: TankEntity, val rawPhotoFileName: String) : MissingPhotoTask()
+        data class Species(val entity: SpeciesEntity, val rawCachedImageUri: String) : MissingPhotoTask()
+    }
+
+    /**
+     * Downloads any tank display photos or custom species photos referenced in Room whose local
+     * file is missing on disk. Updates each Room entity's photo path/URI field atomically after
+     * saving, never overwriting a valid local photo on 404 or error.
+     */
+    private suspend fun downloadMissingPhotos(
+        baseUrl: String,
+        apiKey: String,
+        updateProgress: Boolean = true
+    ): PhotoDownloadSummary = withContext(Dispatchers.IO) {
+        val tasks = mutableListOf<MissingPhotoTask>()
+
+        database.tankDao().getAllTanks().forEach { tank ->
+            val rawName = tank.photoFileName?.trim().orEmpty()
+            if (rawName.isBlank()) return@forEach
+            val existingLocal = TankPhotoStorage.resolveDisplayFile(appContext, rawName)
+            if (existingLocal == null) {
+                tasks.add(MissingPhotoTask.Tank(tank, rawName))
+            }
+        }
+
+        database.speciesDao().getAllSpecies().forEach { species ->
+            val rawUri = species.cachedImageUri?.trim().orEmpty()
+            if (rawUri.isBlank()) return@forEach
+            if (rawUri.startsWith("http://", ignoreCase = true) ||
+                rawUri.startsWith("https://", ignoreCase = true)
+            ) {
+                return@forEach
+            }
+            val existingLocal = SpeciesPhotoRepository.resolveLocalPhotoFile(appContext, rawUri)
+            if (existingLocal == null) {
+                tasks.add(MissingPhotoTask.Species(species, rawUri))
+            }
+        }
+
+        if (tasks.isEmpty()) {
+            return@withContext PhotoDownloadSummary(downloaded = 0, notFound = 0, failed = 0)
+        }
+
+        val speciesPhotosDir = File(appContext.filesDir, SpeciesPhotoRepository.SPECIES_PHOTOS_DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+        val tankPhotosDir = TankPhotoStorage.photosDir(appContext)
+
+        var downloaded = 0
+        var notFound = 0
+        var failed = 0
+
+        for ((index, task) in tasks.withIndex()) {
+            if (updateProgress) {
+                _uiState.update {
+                    it.copy(activeActionLabel = "Downloading photos (${index + 1}/${tasks.size})...")
+                }
+            }
+
+            when (task) {
+                is MissingPhotoTask.Tank -> {
+                    val tank = task.entity
+                    when (val result = apiClient.downloadTankPhoto(baseUrl, apiKey, tank.id)) {
+                        is SyncApiClient.MediaDownloadResult.Success -> {
+                            val ext = extFromContentTypeOrName(result.contentType, task.rawPhotoFileName)
+                            val targetName = resolveSafeLocalFileName(
+                                rawName = task.rawPhotoFileName,
+                                fallbackBase = "${tank.id}_display",
+                                ext = ext
+                            )
+                            val targetFile = File(tankPhotosDir, targetName)
+                            if (writeBytesAtomically(targetFile, result.bytes)) {
+                                val updatedTank = tank.copy(
+                                    photoFileName = targetName,
+                                    photoUpdatedAt = if (tank.photoUpdatedAt > 0L) {
+                                        tank.photoUpdatedAt
+                                    } else {
+                                        System.currentTimeMillis()
+                                    }
+                                )
+                                database.tankDao().update(updatedTank)
+                                downloaded++
+                                if (BuildConfig.DEBUG) {
+                                    Log.d(
+                                        SyncApiClient.TAG,
+                                        "Restored tank photo [${index + 1}/${tasks.size}]: tankId=${tank.id} -> ${targetFile.absolutePath} (${result.bytes.size} bytes)"
+                                    )
+                                }
+                            } else {
+                                failed++
+                                Log.w(SyncApiClient.TAG, "Failed to write restored tank photo for tankId=${tank.id} to ${targetFile.absolutePath}")
+                            }
+                        }
+                        is SyncApiClient.MediaDownloadResult.NotFound -> {
+                            notFound++
+                            Log.w(SyncApiClient.TAG, "Tank photo not found on server (404) for tankId=${tank.id}: ${result.url}")
+                        }
+                        is SyncApiClient.MediaDownloadResult.Error -> {
+                            failed++
+                            Log.w(
+                                SyncApiClient.TAG,
+                                "Failed to download tank photo for tankId=${tank.id} (status=${result.httpCode ?: "n/a"}, url=${result.url ?: "n/a"}): ${result.message}"
+                            )
+                        }
+                    }
+                }
+
+                is MissingPhotoTask.Species -> {
+                    val species = task.entity
+                    val remoteFilename = extractStableFilename(task.rawCachedImageUri)
+                    when (val result = apiClient.downloadSpeciesPhoto(baseUrl, apiKey, species.id, remoteFilename)) {
+                        is SyncApiClient.MediaDownloadResult.Success -> {
+                            val ext = extFromContentTypeOrName(result.contentType, remoteFilename)
+                            val targetName = resolveSafeLocalFileName(
+                                rawName = remoteFilename,
+                                fallbackBase = "species_${species.id}",
+                                ext = ext
+                            )
+                            val targetFile = File(speciesPhotosDir, targetName)
+                            if (writeBytesAtomically(targetFile, result.bytes)) {
+                                val localUri = Uri.fromFile(targetFile).toString()
+                                database.speciesDao().update(species.copy(cachedImageUri = localUri))
+                                appPreferences?.setSpeciesPhotoUpdatedAt(species.id, System.currentTimeMillis())
+                                downloaded++
+                                if (BuildConfig.DEBUG) {
+                                    Log.d(
+                                        SyncApiClient.TAG,
+                                        "Restored species photo [${index + 1}/${tasks.size}]: speciesId=${species.id} -> $localUri (${result.bytes.size} bytes)"
+                                    )
+                                }
+                            } else {
+                                failed++
+                                Log.w(SyncApiClient.TAG, "Failed to write restored species photo for speciesId=${species.id} to ${targetFile.absolutePath}")
+                            }
+                        }
+                        is SyncApiClient.MediaDownloadResult.NotFound -> {
+                            notFound++
+                            Log.w(SyncApiClient.TAG, "Species photo not found on server (404) for speciesId=${species.id}: ${result.url}")
+                        }
+                        is SyncApiClient.MediaDownloadResult.Error -> {
+                            failed++
+                            Log.w(
+                                SyncApiClient.TAG,
+                                "Failed to download species photo for speciesId=${species.id} (status=${result.httpCode ?: "n/a"}, url=${result.url ?: "n/a"}): ${result.message}"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (downloaded > 0) {
+            refreshImageCaches()
+        }
+
+        Log.d(
+            SyncApiClient.TAG,
+            "Photo download sync complete: downloaded=$downloaded, notFound=$notFound, failed=$failed (checked=${tasks.size})"
+        )
+        PhotoDownloadSummary(downloaded = downloaded, notFound = notFound, failed = failed)
+    }
+
+    @OptIn(ExperimentalCoilApi::class)
+    private fun refreshImageCaches() {
+        runCatching {
+            val loader = appContext.imageLoader
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+        }.onFailure { err ->
+            Log.w(SyncApiClient.TAG, "Failed to clear Coil image caches after photo restore: ${err.message}")
+        }
+    }
+
+    private fun extFromContentTypeOrName(contentType: String?, rawName: String?): String {
+        val ct = contentType?.lowercase().orEmpty()
+        return when {
+            ct.contains("png") -> "png"
+            ct.contains("webp") -> "webp"
+            ct.contains("jpeg") || ct.contains("jpg") -> "jpg"
+            else -> when (rawName?.substringAfterLast('.', "")?.substringBefore('?')?.lowercase()) {
+                "png" -> "png"
+                "webp" -> "webp"
+                else -> "jpg"
+            }
+        }
+    }
+
+    private fun resolveSafeLocalFileName(
+        rawName: String?,
+        fallbackBase: String,
+        ext: String
+    ): String {
+        val extracted = rawName?.let { extractStableFilename(it) }
+        if (!extracted.isNullOrBlank()) {
+            val currentExt = extracted.substringAfterLast('.', "").lowercase()
+            return if (currentExt in setOf("jpg", "jpeg", "png", "webp")) {
+                extracted
+            } else {
+                "$extracted.$ext"
+            }
+        }
+        return "$fallbackBase.$ext"
+    }
+
+    private fun writeBytesAtomically(destination: File, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        return try {
+            destination.parentFile?.mkdirs()
+            val temp = File(destination.parentFile, "${destination.name}.tmp")
+            temp.writeBytes(bytes)
+            if (destination.exists()) {
+                destination.delete()
+            }
+            if (!temp.renameTo(destination)) {
+                temp.copyTo(destination, overwrite = true)
+                temp.delete()
+            }
+            destination.exists() && destination.length() > 0L
+        } catch (e: Exception) {
+            Log.w(SyncApiClient.TAG, "writeBytesAtomically failed for ${destination.absolutePath}: ${e.message}")
+            false
+        }
+    }
 
     private suspend fun syncMissingPhotos(
         baseUrl: String,
@@ -1221,6 +1496,8 @@ class DevSyncManager(
                         directFile
                     } else if (ref.category == CATEGORY_TANK) {
                         TankPhotoStorage.resolveDisplayFile(appContext, source)
+                    } else if (ref.category == CATEGORY_SPECIES) {
+                        SpeciesPhotoRepository.resolveLocalPhotoFile(appContext, source)
                     } else {
                         null
                     }
@@ -1281,6 +1558,12 @@ class DevSyncManager(
                 val mergeResult = runCatching { mergeIncomingRecords(response.logs) }
                 mergeResult.fold(
                     onSuccess = { mergedCount ->
+                        val downloadSummary = runCatching {
+                            downloadMissingPhotos(currentUrl, currentKey, updateProgress = true)
+                        }.getOrElse { error ->
+                            Log.e(SyncApiClient.TAG, "Photo download after pull failed unexpectedly", error)
+                            PhotoDownloadSummary(downloaded = 0, notFound = 0, failed = 1)
+                        }
                         val newTimestamp = if (response.resolvedServerTime > 0L) {
                             response.resolvedServerTime
                         } else {
@@ -1288,13 +1571,22 @@ class DevSyncManager(
                         }
                         preferences.setLastPullTimestamp(newTimestamp)
                         preferences.setLastSyncTimestamp(newTimestamp)
+                        val statusMsg = buildString {
+                            append("Pulled ${response.logs.size} record(s); merged $mergedCount newer.")
+                            if (downloadSummary.downloaded > 0) {
+                                append(" Downloaded ${downloadSummary.downloaded} photo(s).")
+                            }
+                            if (downloadSummary.failed > 0) {
+                                append(" ${downloadSummary.failed} photo download(s) failed.")
+                            }
+                        }
                         _uiState.update {
                             it.copy(
                                 isBusy = false,
                                 activeActionLabel = null,
                                 lastSyncTimestamp = newTimestamp,
                                 lastPullTimestamp = newTimestamp,
-                                statusMessage = "Pulled ${response.logs.size} record(s); merged $mergedCount newer."
+                                statusMessage = statusMsg
                             )
                         }
                     },
@@ -1329,7 +1621,7 @@ class DevSyncManager(
         return apiClient.exportSnapshot(currentUrl, currentKey)
     }
 
-    suspend fun restoreFromExport() {
+    suspend fun restoreFromExport(): Result<Int> {
         val currentKey = resolveRequiredApiKey()
 
         _uiState.update {
@@ -1345,38 +1637,55 @@ class DevSyncManager(
         val resolution = resolveActiveBaseUrl(persistInputs = true)
         val currentUrl = resolution.activeUrl
         if (currentUrl == null) {
+            val message = "Offline — no configured sync server is reachable."
             _uiState.update {
                 it.copy(
                     isBusy = false,
                     activeActionLabel = null,
-                    errorMessage = "Offline — no configured sync server is reachable."
+                    errorMessage = message
                 )
             }
-            return
+            return Result.failure(IllegalStateException(message))
         }
 
         _uiState.update { it.copy(activeActionLabel = "Restoring snapshot from /api/export...") }
 
         val exportResult = apiClient.exportSnapshot(currentUrl, currentKey)
-        exportResult.fold(
+        return exportResult.fold(
             onSuccess = { export ->
                 val mergeResult = runCatching { mergeIncomingRecords(export.logs) }
                 mergeResult.fold(
                     onSuccess = { mergedCount ->
+                        val downloadSummary = runCatching {
+                            downloadMissingPhotos(currentUrl, currentKey, updateProgress = true)
+                        }.getOrElse { error ->
+                            Log.e(SyncApiClient.TAG, "Photo download after export restore failed unexpectedly", error)
+                            PhotoDownloadSummary(downloaded = 0, notFound = 0, failed = 1)
+                        }
                         val newTimestamp = if (export.exportedAt > 0L) {
                             export.exportedAt
                         } else {
                             System.currentTimeMillis()
                         }
                         preferences.setLastSyncTimestamp(newTimestamp)
+                        val statusMsg = buildString {
+                            append("Restored ${export.logs.size} record(s) from export; merged $mergedCount newer.")
+                            if (downloadSummary.downloaded > 0) {
+                                append(" Downloaded ${downloadSummary.downloaded} photo(s).")
+                            }
+                            if (downloadSummary.failed > 0) {
+                                append(" ${downloadSummary.failed} photo download(s) failed.")
+                            }
+                        }
                         _uiState.update {
                             it.copy(
                                 isBusy = false,
                                 activeActionLabel = null,
                                 lastSyncTimestamp = newTimestamp,
-                                statusMessage = "Restored ${export.logs.size} record(s) from export; merged $mergedCount newer."
+                                statusMessage = statusMsg
                             )
                         }
+                        Result.success(export.logs.size)
                     },
                     onFailure = { error ->
                         Log.e(SyncApiClient.TAG, "Failed to merge export snapshot", error)
@@ -1387,6 +1696,7 @@ class DevSyncManager(
                                 errorMessage = error.localizedMessage ?: "Failed to merge export snapshot."
                             )
                         }
+                        Result.failure(error)
                     }
                 )
             },
@@ -1399,6 +1709,7 @@ class DevSyncManager(
                         errorMessage = error.localizedMessage ?: "Export restore failed."
                     )
                 }
+                Result.failure(error)
             }
         )
     }
@@ -1764,6 +2075,8 @@ class DevSyncManager(
                 val existingSpeciesByNameKey = existingSpeciesList.associateBy {
                     it.commonName.trim().lowercase() to it.scientificName.trim().lowercase()
                 }.toMutableMap()
+                val existingSpeciesBySyncId = mutableMapOf<String, SpeciesEntity>()
+                val speciesIdRemap = mutableMapOf<Long, Long>()
                 val existingStockList = stockDao.getAllStock()
                 val existingStockById = existingStockList.associateBy { it.id }.toMutableMap()
                 val existingStockByCompositeKey = existingStockList.associateBy {
@@ -1817,8 +2130,12 @@ class DevSyncManager(
                                 val speciesId = obj.longOrNull("id") ?: record.id.removePrefix("species_").toLongOrNull()
                                 val existing = speciesId?.let { existingSpeciesById[it] }
                                 if (existing != null && incomingTs >= 0L) {
+                                    val oldNameKey = existing.commonName.trim().lowercase() to existing.scientificName.trim().lowercase()
                                     speciesDao.deleteByIds(listOf(existing.id))
                                     existingSpeciesById.remove(existing.id)
+                                    if (existingSpeciesByNameKey[oldNameKey]?.id == existing.id) {
+                                        existingSpeciesByNameKey.remove(oldNameKey)
+                                    }
                                     deletedLocal = true
                                 }
                             }
@@ -1939,17 +2256,8 @@ class DevSyncManager(
                                 notes = obj.stringOrNull("notes") ?: existing?.notes.orEmpty(),
                                 sizePreset = obj.stringOrNull("sizePreset") ?: existing?.sizePreset,
                                 isWalstadMethod = obj.booleanOrNull("isWalstadMethod") ?: existing?.isWalstadMethod ?: false,
-                                photoFileName = obj.stringOrNull("photoFileName")?.let { remoteName ->
-                                    val remoteFile = TankPhotoStorage.resolveDisplayFile(appContext, remoteName)
-                                    val existingFile = TankPhotoStorage.resolveDisplayFile(appContext, existing?.photoFileName)
-                                    if (remoteFile != null) {
-                                        remoteName
-                                    } else if (existingFile != null) {
-                                        existing?.photoFileName
-                                    } else {
-                                        remoteName
-                                    }
-                                } ?: existing?.photoFileName,
+                                photoFileName = obj.stringOrNull("photoFileName")?.trim()?.takeIf { it.isNotBlank() }
+                                    ?: existing?.photoFileName,
                                 photoPanX = obj.floatOrNull("photoPanX") ?: existing?.photoPanX ?: 0f,
                                 photoPanY = obj.floatOrNull("photoPanY") ?: existing?.photoPanY ?: 0f,
                                 photoZoom = obj.floatOrNull("photoZoom") ?: existing?.photoZoom ?: 1f,
@@ -1964,11 +2272,15 @@ class DevSyncManager(
                             )
                             if (existing == null) {
                                 tankDao.insert(entity)
-                            } else {
+                                existingTanksById[tankId] = entity
+                                mergedCount++
+                            } else if (entity.copy(photoUpdatedAt = existing.photoUpdatedAt) != existing) {
                                 tankDao.update(entity)
+                                existingTanksById[tankId] = entity
+                                mergedCount++
+                            } else {
+                                existingTanksById[tankId] = existing
                             }
-                            existingTanksById[tankId] = entity
-                            mergedCount++
                         }
 
                         TYPE_WATER_LOG -> {
@@ -2017,14 +2329,17 @@ class DevSyncManager(
                             )
                             val savedEntity = if (existing == null) {
                                 val insertedId = waterLogDao.insert(entity)
+                                mergedCount++
                                 entity.copy(id = insertedId)
-                            } else {
+                            } else if (entity.copy(updatedAtMillis = existing.updatedAtMillis) != existing) {
                                 waterLogDao.update(entity)
+                                mergedCount++
                                 entity
+                            } else {
+                                existing
                             }
                             existingWaterLogsById[savedEntity.id] = savedEntity
                             existingWaterLogsBySyncId[savedEntity.syncId] = savedEntity
-                            mergedCount++
                         }
 
                         TYPE_WATER_CHANGE -> {
@@ -2065,14 +2380,17 @@ class DevSyncManager(
                             )
                             val savedEntity = if (existing == null) {
                                 val insertedId = waterChangeDao.insert(entity)
+                                mergedCount++
                                 entity.copy(id = insertedId)
-                            } else {
+                            } else if (entity != existing) {
                                 waterChangeDao.update(entity)
+                                mergedCount++
                                 entity
+                            } else {
+                                existing
                             }
                             existingWaterChangesById[savedEntity.id] = savedEntity
                             existingWaterChangesBySyncId[savedEntity.syncId] = savedEntity
-                            mergedCount++
                         }
 
                         TYPE_MAINTENANCE_REMINDER -> {
@@ -2132,11 +2450,15 @@ class DevSyncManager(
                             )
                             if (existing == null) {
                                 reminderDao.insert(entity)
-                            } else {
+                                existingRemindersById[reminderId] = entity
+                                mergedCount++
+                            } else if (entity.copy(updatedAtMillis = existing.updatedAtMillis) != existing) {
                                 reminderDao.update(entity)
+                                existingRemindersById[reminderId] = entity
+                                mergedCount++
+                            } else {
+                                existingRemindersById[reminderId] = existing
                             }
-                            existingRemindersById[reminderId] = entity
-                            mergedCount++
                         }
 
                         TYPE_MAINTENANCE_LOG -> {
@@ -2208,28 +2530,109 @@ class DevSyncManager(
                             )
                             if (existing == null) {
                                 filtrationDao.insert(entity)
-                            } else {
+                                existingFiltrationsById[filtrationId] = entity
+                                mergedCount++
+                            } else if (entity != existing) {
                                 filtrationDao.update(entity)
+                                existingFiltrationsById[filtrationId] = entity
+                                mergedCount++
+                            } else {
+                                existingFiltrationsById[filtrationId] = existing
                             }
-                            existingFiltrationsById[filtrationId] = entity
-                            mergedCount++
                         }
 
                         TYPE_SPECIES -> {
-                            val speciesId = obj.longOrNull("id") ?: continue
-                            val commonName = obj.stringOrNull("commonName")?.takeIf { it.isNotBlank() }
-                                ?: existingSpeciesById[speciesId]?.commonName
+                            val speciesId = obj.longOrNull("id")
+                                ?: record.id.removePrefix("species_").toLongOrNull()
                                 ?: continue
-                            val scientificName = obj.stringOrNull("scientificName")
-                                ?: existingSpeciesById[speciesId]?.scientificName
-                                ?: ""
-                            val nameKey = commonName.trim().lowercase() to scientificName.trim().lowercase()
+                            val incomingSyncId = obj.stringOrNull("syncId")?.takeIf { it.isNotBlank() }
+                                ?: obj.stringOrNull("sync_id")?.takeIf { it.isNotBlank() }
+                                ?: record.syncId?.takeIf { it.isNotBlank() }
+                            val existingBySyncId = incomingSyncId?.let { existingSpeciesBySyncId[it] }
+                            val existingById = existingSpeciesById[speciesId] ?: speciesDao.getById(speciesId)
+                            val commonName = obj.stringOrNull("commonName")?.trim()?.takeIf { it.isNotBlank() }
+                                ?: existingBySyncId?.commonName?.trim()?.takeIf { it.isNotBlank() }
+                                ?: existingById?.commonName?.trim()?.takeIf { it.isNotBlank() }
+                                ?: continue
+                            val scientificName = (
+                                obj.stringOrNull("scientificName")
+                                    ?: existingBySyncId?.scientificName
+                                    ?: existingById?.scientificName
+                                    ?: ""
+                                ).trim()
+                            val nameKey = commonName.lowercase() to scientificName.lowercase()
 
-                            val existing = existingSpeciesById[speciesId] ?: existingSpeciesByNameKey[nameKey]
-                            val localUpdatedAt = if (existing != null) 0L else -1L
-                            if (existing != null && record.updatedAt <= localUpdatedAt) continue
+                            val existingByName = existingSpeciesByNameKey[nameKey]
+                                ?: speciesDao.getByCommonAndScientificName(commonName, scientificName)
 
+                            // Match order: syncId -> (commonName, scientificName) -> id.
+                            // Always merge into the row owning the unique (commonName, scientificName) key
+                            // to prevent SQLITE_CONSTRAINT_UNIQUE (2067).
+                            val primaryCandidate = existingBySyncId ?: existingById
+                            val existing = when {
+                                primaryCandidate != null && existingByName != null && primaryCandidate.id != existingByName.id -> {
+                                    Log.w(
+                                        SyncApiClient.TAG,
+                                        "Species name collision during sync: remoteId=$speciesId matches local id=${primaryCandidate.id} " +
+                                            "but ('$commonName', '$scientificName') belongs to local id=${existingByName.id}; merging into id=${existingByName.id}"
+                                    )
+                                    existingByName
+                                }
+                                else -> primaryCandidate ?: existingByName
+                            }
                             val targetId = existing?.id ?: speciesId
+                            speciesIdRemap[speciesId] = targetId
+
+                            val localPhotoUpdatedAt = if (existing != null) {
+                                appPreferences?.getSpeciesPhotoUpdatedAt(targetId) ?: 0L
+                            } else {
+                                -1L
+                            }
+                            if (existing != null && record.updatedAt <= localPhotoUpdatedAt) {
+                                if (incomingSyncId != null) existingSpeciesBySyncId[incomingSyncId] = existing
+                                continue
+                            }
+
+                            val incomingUri = obj.stringOrNull("cachedImageUri")
+                            val incomingSource = obj.stringOrNull("photoSource")
+                            val incomingVerified = obj.booleanOrNull("photoVerified")
+                            val incomingIsCustomOrVerified =
+                                incomingSource == "Local Photo" || incomingVerified == true
+                            val existingLocalFile = existing?.cachedImageUri?.let {
+                                SpeciesPhotoRepository.resolveLocalPhotoFile(appContext, it)
+                            }
+                            val incomingIsLocalFile = !incomingUri.isNullOrBlank() &&
+                                !incomingUri.startsWith("http://", ignoreCase = true) &&
+                                !incomingUri.startsWith("https://", ignoreCase = true)
+                            val incomingLocalFile = if (incomingIsLocalFile) {
+                                SpeciesPhotoRepository.resolveLocalPhotoFile(appContext, incomingUri)
+                            } else {
+                                null
+                            }
+                            // Only preserve the existing local photo if it is newer/verified and the server
+                            // isn't sending a custom/verified photo to replace it.
+                            val preserveLocalPhoto = existing != null && existingLocalFile != null && (
+                                (existing.photoSource == "Local Photo" && localPhotoUpdatedAt >= record.updatedAt) ||
+                                    (incomingUri.isNullOrBlank() && existing.photoVerified) ||
+                                    (incomingIsLocalFile && incomingLocalFile == null && !incomingIsCustomOrVerified && existing.photoVerified)
+                                )
+
+                            val resolvedUri = if (preserveLocalPhoto) {
+                                existing.cachedImageUri
+                            } else {
+                                incomingUri ?: existing?.cachedImageUri
+                            }
+                            val resolvedSource = if (preserveLocalPhoto) {
+                                existing.photoSource
+                            } else {
+                                incomingSource ?: existing?.photoSource
+                            }
+                            val resolvedVerified = if (preserveLocalPhoto) {
+                                existing.photoVerified
+                            } else {
+                                incomingVerified ?: existing?.photoVerified ?: false
+                            }
+
                             val entity = SpeciesEntity(
                                 id = targetId,
                                 commonName = commonName,
@@ -2249,9 +2652,9 @@ class DevSyncManager(
                                     ?.let { name -> runCatching { GrowthRate.valueOf(name) }.getOrNull() }
                                     ?: existing?.growthRate
                                     ?: GrowthRate.MEDIUM,
-                                cachedImageUri = obj.stringOrNull("cachedImageUri") ?: existing?.cachedImageUri,
-                                photoSource = obj.stringOrNull("photoSource") ?: existing?.photoSource,
-                                photoVerified = obj.booleanOrNull("photoVerified") ?: existing?.photoVerified ?: false,
+                                cachedImageUri = resolvedUri,
+                                photoSource = resolvedSource,
+                                photoVerified = resolvedVerified,
                                 tempMinF = obj.doubleOrNull("tempMinF") ?: existing?.tempMinF,
                                 tempMaxF = obj.doubleOrNull("tempMaxF") ?: existing?.tempMaxF,
                                 phMin = obj.doubleOrNull("phMin") ?: existing?.phMin,
@@ -2296,20 +2699,51 @@ class DevSyncManager(
                                 isFloater = obj.booleanOrNull("isFloater") ?: existing?.isFloater ?: false,
                                 isEpiphyte = obj.booleanOrNull("isEpiphyte") ?: existing?.isEpiphyte ?: false
                             )
-                            if (existing == null) {
-                                speciesDao.insert(entity)
-                            } else {
+                            val savedSpecies: SpeciesEntity = if (existing == null) {
+                                val insertedId = speciesDao.insertIgnore(entity)
+                                if (insertedId != -1L) {
+                                    mergedCount++
+                                    entity.copy(id = insertedId)
+                                } else {
+                                    // Conflict on (commonName, scientificName) or id; update existing row in place
+                                    val conflict = speciesDao.getByCommonAndScientificName(commonName, scientificName)
+                                        ?: speciesDao.getById(targetId)
+                                    if (conflict != null) {
+                                        val updated = entity.copy(id = conflict.id)
+                                        speciesIdRemap[speciesId] = conflict.id
+                                        if (updated != conflict) {
+                                            speciesDao.update(updated)
+                                            mergedCount++
+                                        }
+                                        updated
+                                    } else {
+                                        entity
+                                    }
+                                }
+                            } else if (entity != existing) {
+                                val oldNameKey = existing.commonName.trim().lowercase() to existing.scientificName.trim().lowercase()
                                 speciesDao.update(entity)
+                                if (oldNameKey != nameKey && existingSpeciesByNameKey[oldNameKey]?.id == existing.id) {
+                                    existingSpeciesByNameKey.remove(oldNameKey)
+                                }
+                                mergedCount++
+                                entity
+                            } else {
+                                existing
                             }
-                            existingSpeciesById[targetId] = entity
-                            existingSpeciesByNameKey[nameKey] = entity
-                            mergedCount++
+                            speciesIdRemap[speciesId] = savedSpecies.id
+                            existingSpeciesById[savedSpecies.id] = savedSpecies
+                            existingSpeciesByNameKey[savedSpecies.commonName.trim().lowercase() to savedSpecies.scientificName.trim().lowercase()] = savedSpecies
+                            if (incomingSyncId != null) {
+                                existingSpeciesBySyncId[incomingSyncId] = savedSpecies
+                            }
                         }
 
                         TYPE_TANK_STOCK -> {
                             val stockId = obj.longOrNull("id") ?: continue
                             val tankId = obj.longOrNull("tankId") ?: record.tankId.toLongOrNull() ?: continue
-                            val speciesId = obj.longOrNull("speciesId") ?: continue
+                            val rawSpeciesId = obj.longOrNull("speciesId") ?: continue
+                            val speciesId = speciesIdRemap[rawSpeciesId] ?: rawSpeciesId
                             if (!existingTanksById.containsKey(tankId)) continue
                             if (!existingSpeciesById.containsKey(speciesId)) continue
 
@@ -2319,7 +2753,15 @@ class DevSyncManager(
                                 ?: SizeStage.ADULT
                             val compositeKey = Triple(tankId, speciesId, sizeStage)
 
-                            val existing = existingStockById[stockId] ?: existingStockByCompositeKey[compositeKey]
+                            val existingStockByIdMatch = existingStockById[stockId]
+                            val existingStockByCompositeMatch = existingStockByCompositeKey[compositeKey]
+                                ?: stockDao.findMatchingStock(tankId, speciesId, sizeStage)
+                            val existing = when {
+                                existingStockByIdMatch != null &&
+                                    existingStockByCompositeMatch != null &&
+                                    existingStockByIdMatch.id != existingStockByCompositeMatch.id -> existingStockByCompositeMatch
+                                else -> existingStockByIdMatch ?: existingStockByCompositeMatch
+                            }
                             val localUpdatedAt = if (existing != null) 0L else -1L
                             if (existing != null && record.updatedAt <= localUpdatedAt) continue
 
@@ -2332,13 +2774,38 @@ class DevSyncManager(
                                 sizeStage = sizeStage
                             )
                             if (existing == null) {
-                                stockDao.insert(entity)
-                            } else {
+                                val insertedId = stockDao.insertIgnore(entity)
+                                if (insertedId != -1L) {
+                                    val inserted = entity.copy(id = insertedId)
+                                    existingStockById[inserted.id] = inserted
+                                    existingStockByCompositeKey[compositeKey] = inserted
+                                    mergedCount++
+                                } else {
+                                    val conflict = stockDao.findMatchingStock(tankId, speciesId, sizeStage)
+                                        ?: stockDao.getById(targetId)
+                                    if (conflict != null) {
+                                        val updated = entity.copy(id = conflict.id)
+                                        if (updated != conflict) {
+                                            stockDao.update(updated)
+                                            mergedCount++
+                                        }
+                                        existingStockById[updated.id] = updated
+                                        existingStockByCompositeKey[compositeKey] = updated
+                                    }
+                                }
+                            } else if (entity != existing) {
+                                val oldCompositeKey = Triple(existing.tankId, existing.speciesId, existing.sizeStage)
                                 stockDao.update(entity)
+                                if (oldCompositeKey != compositeKey && existingStockByCompositeKey[oldCompositeKey]?.id == existing.id) {
+                                    existingStockByCompositeKey.remove(oldCompositeKey)
+                                }
+                                existingStockById[targetId] = entity
+                                existingStockByCompositeKey[compositeKey] = entity
+                                mergedCount++
+                            } else {
+                                existingStockById[targetId] = existing
+                                existingStockByCompositeKey[compositeKey] = existing
                             }
-                            existingStockById[targetId] = entity
-                            existingStockByCompositeKey[compositeKey] = entity
-                            mergedCount++
                         }
 
                         TYPE_SPECIES_CARE_CACHE -> {
@@ -2370,9 +2837,17 @@ class DevSyncManager(
                                 lede = obj.stringOrNull("lede") ?: existing?.lede,
                                 fetchedAtMillis = obj.longOrNull("fetchedAtMillis") ?: record.updatedAt
                             )
-                            careCacheDao.upsert(entity)
-                            existingCareCacheBySlug[slug] = entity
-                            mergedCount++
+                            if (existing == null) {
+                                careCacheDao.upsert(entity)
+                                existingCareCacheBySlug[slug] = entity
+                                mergedCount++
+                            } else if (entity.copy(fetchedAtMillis = existing.fetchedAtMillis) != existing) {
+                                careCacheDao.upsert(entity)
+                                existingCareCacheBySlug[slug] = entity
+                                mergedCount++
+                            } else {
+                                existingCareCacheBySlug[slug] = existing
+                            }
                         }
                     }
                 }
@@ -2384,6 +2859,40 @@ class DevSyncManager(
 
             mergedCount
         }
+
+    private fun jsonObjectsEquivalent(
+        a: JsonObject,
+        b: JsonObject,
+        ignoreKeys: Set<String> = emptySet()
+    ): Boolean {
+        val keys = (a.keys + b.keys) - ignoreKeys
+        for (key in keys) {
+            val va = a[key]
+            val vb = b[key]
+            if (va == null || va is kotlinx.serialization.json.JsonNull) {
+                if (vb == null || vb is kotlinx.serialization.json.JsonNull) continue
+                return false
+            }
+            if (vb == null || vb is kotlinx.serialization.json.JsonNull) return false
+            if (va is JsonPrimitive && vb is JsonPrimitive) {
+                if (va.isString != vb.isString) return false
+                if (va.isString) {
+                    if (va.content != vb.content) return false
+                } else {
+                    val da = va.doubleOrNull
+                    val db = vb.doubleOrNull
+                    if (da != null && db != null) {
+                        if (da != db) return false
+                    } else if (va.content != vb.content) {
+                        return false
+                    }
+                }
+            } else if (va != vb) {
+                return false
+            }
+        }
+        return true
+    }
 
     private fun JsonObject.stringOrNull(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull

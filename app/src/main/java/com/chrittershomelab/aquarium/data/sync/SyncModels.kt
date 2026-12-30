@@ -163,13 +163,19 @@ data class SyncResult(
 ) {
     /**
      * Concise user-facing notification message per sync direction.
+     * Null when neither side had newer changes (already in sync).
      */
-    val toastMessage: String
+    val toastMessage: String?
         get() = when {
-            pulledCount > 0 && pushedCount > 0 -> "Synced (pulled from Web UI & pushed from app)"
-            pulledCount > 0 -> "Synced (pulled from Web UI)"
-            pushedCount > 0 -> "Synced (pushed from app)"
-            else -> "Synced"
+            pulledCount > 0 && pushedCount == 0 -> "Background Sync: Pulled from Web UI"
+            pushedCount > 0 && pulledCount == 0 -> "Background Sync: Pushed from App"
+            pulledCount > 0 && pushedCount > 0 ->
+                if (pulledCount >= pushedCount) {
+                    "Background Sync: Pulled from Web UI"
+                } else {
+                    "Background Sync: Pushed from App"
+                }
+            else -> null
         }
 }
 

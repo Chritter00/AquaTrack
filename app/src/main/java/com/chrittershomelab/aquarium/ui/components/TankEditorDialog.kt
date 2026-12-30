@@ -99,6 +99,7 @@ import com.chrittershomelab.aquarium.domain.model.FilterCatalogItem
 import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
 import com.chrittershomelab.aquarium.domain.model.FilterType
 import com.chrittershomelab.aquarium.domain.model.TankSizePreset
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.domain.model.WaterType
 import com.chrittershomelab.aquarium.domain.model.normalizeTankPlantFlags
 import kotlinx.coroutines.launch
@@ -190,7 +191,13 @@ fun TankEditorDialog(
     var waterType by remember(initialTank) {
         mutableStateOf(initialTank?.waterType ?: WaterType.FRESHWATER)
     }
-    var notes by remember(initialTank) { mutableStateOf(initialTank?.notes ?: "") }
+    val legacyParsed = remember(initialTank) {
+        TankStage.parseLegacyStageFromNotes(initialTank?.notes.orEmpty())
+    }
+    var notes by remember(initialTank) { mutableStateOf(legacyParsed.second) }
+    var tankStage by remember(initialTank) {
+        mutableStateOf(legacyParsed.first ?: initialTank?.tankStage ?: TankStage.ESTABLISHED)
+    }
     var isPublicShowcase by remember(initialTank) {
         mutableStateOf(initialTank?.isPublicShowcase ?: false)
     }
@@ -796,6 +803,11 @@ fun TankEditorDialog(
                     )
                 }
 
+                TankStageSelector(
+                    selectedStage = tankStage,
+                    onStageChange = { tankStage = it }
+                )
+
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -978,6 +990,16 @@ fun TankEditorDialog(
                             isWalstadMethod = isWalstadMethod,
                             lightHoursPerDay = parsedLightHours
                         )
+                        val resolvedCyclingStartedAt = when (tankStage) {
+                            TankStage.CYCLING -> {
+                                if (initialTank?.tankStage == TankStage.CYCLING && initialTank.cyclingStartedAt != null) {
+                                    initialTank.cyclingStartedAt
+                                } else {
+                                    System.currentTimeMillis()
+                                }
+                            }
+                            TankStage.PLANNING, TankStage.ESTABLISHED -> null
+                        }
                         onSave(
                             TankEntity(
                                 id = initialTank?.id ?: 0L,
@@ -999,7 +1021,9 @@ fun TankEditorDialog(
                                 photoUpdatedAt = if (photoDraft.removed) 0L else photoDraft.photoUpdatedAt,
                                 lightHoursPerDay = normalizedFlags.lightHoursPerDay,
                                 isPlanted = normalizedFlags.isPlanted,
-                                isPublicShowcase = isPublicShowcase
+                                isPublicShowcase = isPublicShowcase,
+                                tankStage = tankStage,
+                                cyclingStartedAt = resolvedCyclingStartedAt
                             ),
                             filtrations,
                             draftToCommit

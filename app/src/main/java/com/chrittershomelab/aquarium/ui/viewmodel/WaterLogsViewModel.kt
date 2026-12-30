@@ -12,6 +12,7 @@ import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
 import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
 import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +25,8 @@ import kotlinx.coroutines.launch
 
 enum class WaterHealthStatus(val label: String) {
     NO_DATA("No Logs"),
+    SETUP("Setup"),
+    CYCLING("Cycling"),
     SAFE("Parameters Safe"),
     WATCH("Watch Nitrate / pH"),
     ALERT("Toxic Spike")
@@ -83,7 +86,7 @@ class WaterLogsViewModel(
                         logs = sortedLogs,
                         waterChanges = sortedChanges,
                         latestLog = latest,
-                        healthStatus = evaluateHealth(latest),
+                        healthStatus = evaluateHealth(latest, core.tank?.tankStage ?: TankStage.ESTABLISHED),
                         recommendations = recommendations,
                         activeWaterChangeReminder = activeWcReminder,
                         suggestedWaterChangePercent = suggestedPercent,
@@ -240,12 +243,35 @@ class WaterLogsViewModel(
     }
 
     companion object {
-        fun evaluateHealth(log: WaterLogEntity?): WaterHealthStatus {
-            if (log == null) return WaterHealthStatus.NO_DATA
-            return when {
-                log.ammoniaPpm > 0.05 || log.nitritePpm > 0.05 -> WaterHealthStatus.ALERT
-                log.nitratePpm > 40.0 || log.ph < 6.0 || log.ph > 8.4 -> WaterHealthStatus.WATCH
-                else -> WaterHealthStatus.SAFE
+        fun evaluateHealth(
+            log: WaterLogEntity?,
+            tankStage: TankStage = TankStage.ESTABLISHED
+        ): WaterHealthStatus {
+            if (log == null) {
+                return if (tankStage == TankStage.PLANNING) WaterHealthStatus.SETUP else WaterHealthStatus.NO_DATA
+            }
+            return when (tankStage) {
+                TankStage.PLANNING -> {
+                    if (log.nitratePpm > 40.0 || log.ph < 6.0 || log.ph > 8.4) {
+                        WaterHealthStatus.WATCH
+                    } else {
+                        WaterHealthStatus.SETUP
+                    }
+                }
+                TankStage.CYCLING -> {
+                    when {
+                        log.ammoniaPpm > 0.0 || log.nitritePpm > 0.0 -> WaterHealthStatus.CYCLING
+                        log.nitratePpm > 40.0 || log.ph < 6.0 || log.ph > 8.4 -> WaterHealthStatus.WATCH
+                        else -> WaterHealthStatus.SAFE
+                    }
+                }
+                TankStage.ESTABLISHED -> {
+                    when {
+                        log.ammoniaPpm > 0.05 || log.nitritePpm > 0.05 -> WaterHealthStatus.ALERT
+                        log.nitratePpm > 40.0 || log.ph < 6.0 || log.ph > 8.4 -> WaterHealthStatus.WATCH
+                        else -> WaterHealthStatus.SAFE
+                    }
+                }
             }
         }
     }

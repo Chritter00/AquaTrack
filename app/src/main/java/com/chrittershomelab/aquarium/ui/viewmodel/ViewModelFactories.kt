@@ -21,6 +21,7 @@ object AquaTrackViewModelFactories {
                 volumeUnitFlow = container.volumeUnit,
                 temperatureUnitFlow = container.temperatureUnit,
                 hardnessUnitFlow = container.hardnessUnit,
+                waterChangeMethodFlow = container.waterChangeMethod,
                 isExperiencedKeeperFlow = container.isExperiencedKeeper,
                 localAlertsEnabledFlow = container.localAlertsEnabled,
                 tankBannerStatesFlow = container.tankBannerStates,

@@ -27,7 +27,8 @@ data class ReminderUndoAction(
     val previousNextDueMillis: Long,
     val completionLogId: Long? = null,
     val waterChangeId: Long? = null,
-    val previousEnabled: Boolean = true
+    val previousEnabled: Boolean = true,
+    val deletedReminder: MaintenanceReminderEntity? = null
 )
 
 data class ReminderSaveParams(
@@ -392,7 +393,8 @@ class RemindersViewModel(
                         title = reminder.title,
                         previousNextDueMillis = result.previousNextDueMillis,
                         completionLogId = result.completionLogId,
-                        previousEnabled = result.previousEnabled
+                        previousEnabled = result.previousEnabled,
+                        deletedReminder = result.deletedReminder
                     )
                 )
             }
@@ -433,7 +435,8 @@ class RemindersViewModel(
                         title = reminder.title,
                         previousNextDueMillis = result.previousNextDueMillis,
                         waterChangeId = result.waterChangeId,
-                        previousEnabled = reminder.enabled
+                        previousEnabled = reminder.enabled,
+                        deletedReminder = result.deletedReminder
                     )
                 )
             }
@@ -447,14 +450,16 @@ class RemindersViewModel(
                     waterChangeId = undoAction.waterChangeId,
                     reminderId = undoAction.reminderId,
                     previousNextDueMillis = undoAction.previousNextDueMillis,
-                    previousEnabled = undoAction.previousEnabled
+                    previousEnabled = undoAction.previousEnabled,
+                    deletedReminder = undoAction.deletedReminder
                 )
             } else if (undoAction.completionLogId != null) {
                 repository.undoReminderCompletion(
                     reminderId = undoAction.reminderId,
                     previousNextDueMillis = undoAction.previousNextDueMillis,
                     completionLogId = undoAction.completionLogId,
-                    previousEnabled = undoAction.previousEnabled
+                    previousEnabled = undoAction.previousEnabled,
+                    deletedReminder = undoAction.deletedReminder
                 )
             }
             postSnackbar("Undid completion of \"${undoAction.title}\".")

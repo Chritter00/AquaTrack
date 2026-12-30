@@ -84,32 +84,32 @@ val AquaTrackTourStops: List<SpotlightTourStop> = listOf(
     SpotlightTourStop(
         targetId = SpotlightTargetId.HOME_DASHBOARD,
         title = "Home Dashboard",
-        description = "Your tank at a glance. Tap any summary card—like Bioload or Water Parameters—to jump straight to that tab, or swipe left/right like a book to flip between tabs."
+        description = "Your tank at a glance: Tank Bioload, quick \"+ Log New Test\" / \"+ Log WC\" actions, Maintenance Queue, and Residents & Flora. Use the top bar to edit or add tanks. Tap a card or swipe to switch tabs."
     ),
     SpotlightTourStop(
         targetId = SpotlightTargetId.BIOLOAD_TAB,
         title = "Bioload Tab",
-        description = "See your stocking load, real filter turnover, and any compatibility warnings as you add residents."
+        description = "Check your stocking load with the expandable \"How this is calculated\" breakdown, manage Filtration Equipment & Media (real turnover and 3-stage filter offset), and test additions using the live Stocking Simulator (+/- controls)."
     ),
     SpotlightTourStop(
         targetId = SpotlightTargetId.SPECIES_TAB,
         title = "Species Tab",
-        description = "Browse the offline fish, plant, and invertebrate catalog and add residents to your tank."
+        description = "Browse the offline-cached Species Catalog for fish, plants, and invertebrates, search the Aquarist Atlas for Hobby Variants, and add custom species via \"+ Add\"."
     ),
     SpotlightTourStop(
         targetId = SpotlightTargetId.WATER_TAB,
         title = "Water Tab",
-        description = "Log water tests and track trends over time—plus check your plant nutrient focus."
+        description = "Log water tests (including Planted & Advanced Parameters like GH, KH, TDS, and PO4), review Compatibility Conflict alerts and Plant Nutrient Focus, and use the Water Change calculator with treatment/additive dosing (Conditioners, Fertilizers, Minerals, Bacteria)."
     ),
     SpotlightTourStop(
         targetId = SpotlightTargetId.CARE_TAB,
         title = "Care Tab",
-        description = "Manage water changes, dosing schedules, and reminders here."
+        description = "Manage offline WorkManager maintenance reminders, use quick actions (Complete, +1d snooze, + Note), and schedule or toggle recurring care tasks."
     ),
     SpotlightTourStop(
         targetId = SpotlightTargetId.SETTINGS_ICON,
         title = "Settings",
-        description = "Come back here anytime to adjust units, experience level, Walstad mode, add another tank, or replay this tour.",
+        description = "Customize Units, Water Change Method, Calendar Sync, Notification Styles, and Backup & Sync. Toggle \"I'm an experienced fish keeper\" to soften overstocking alerts, or replay this tour anytime.",
         isCircular = true
     )
 )
@@ -148,17 +148,20 @@ fun SpotlightTourOverlay(
     visible: Boolean,
     registry: SpotlightTargetRegistry,
     stops: List<SpotlightTourStop> = AquaTrackTourStops,
-    onStepChanged: (SpotlightTourStop) -> Unit,
+    onStepChanged: suspend (SpotlightTourStop) -> Unit,
     onFinishOrSkip: () -> Unit
 ) {
     if (!visible || stops.isEmpty()) return
 
-    var currentIndex by remember(visible) { mutableIntStateOf(0) }
-    val currentStop = stops[currentIndex.coerceIn(0, stops.lastIndex)]
+    var requestedIndex by remember(visible) { mutableIntStateOf(0) }
+    var displayedIndex by remember(visible) { mutableIntStateOf(0) }
+    val requestedStop = stops[requestedIndex.coerceIn(0, stops.lastIndex)]
+    val currentStop = stops[displayedIndex.coerceIn(0, stops.lastIndex)]
 
-    LaunchedEffect(currentIndex, visible) {
+    LaunchedEffect(requestedIndex, visible) {
         if (visible) {
-            onStepChanged(currentStop)
+            onStepChanged(requestedStop)
+            displayedIndex = requestedIndex
         }
     }
 
@@ -184,7 +187,7 @@ fun SpotlightTourOverlay(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(currentIndex) {
+            .pointerInput(Unit) {
                 // Consume background taps so users interact only with the tour controls
                 detectTapGestures { }
             }
@@ -330,7 +333,7 @@ fun SpotlightTourOverlay(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${currentIndex + 1} of ${stops.size}",
+                            text = "${displayedIndex + 1} of ${stops.size}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = AquaPrimary
@@ -359,17 +362,19 @@ fun SpotlightTourOverlay(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (currentIndex > 0) {
+                            if (displayedIndex > 0) {
                                 OutlinedButton(
-                                    onClick = { currentIndex -= 1 }
+                                    onClick = {
+                                        requestedIndex = (requestedIndex - 1).coerceAtLeast(0)
+                                    }
                                 ) {
                                     Text("Back")
                                 }
                             }
                             Button(
                                 onClick = {
-                                    if (currentIndex < stops.lastIndex) {
-                                        currentIndex += 1
+                                    if (requestedIndex < stops.lastIndex) {
+                                        requestedIndex += 1
                                     } else {
                                         onFinishOrSkip()
                                     }
@@ -380,7 +385,7 @@ fun SpotlightTourOverlay(
                                 )
                             ) {
                                 Text(
-                                    text = if (currentIndex == stops.lastIndex) "Done" else "Next",
+                                    text = if (displayedIndex == stops.lastIndex) "Done" else "Next",
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }

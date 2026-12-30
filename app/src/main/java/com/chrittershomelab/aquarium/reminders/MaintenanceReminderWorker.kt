@@ -17,6 +17,7 @@ class MaintenanceReminderWorker(
         val tankDao = db.tankDao()
         val waterLogDao = db.waterLogDao()
         val stockDao = db.tankStockDao()
+        val filtrationDao = db.tankFiltrationDao()
         val now = System.currentTimeMillis()
 
         val targetReminderId = inputData.getLong(KEY_REMINDER_ID, -1L)
@@ -27,6 +28,7 @@ class MaintenanceReminderWorker(
                 val tank = tankDao.getTankById(reminder.tankId)
                 val latestWaterLog = waterLogDao.observeLatestLogForTank(reminder.tankId).firstOrNull()
                 val stock = stockDao.observeStockForTank(reminder.tankId).firstOrNull().orEmpty()
+                val filtrations = filtrationDao.getFiltrationsForTank(reminder.tankId)
                 val maxNo3 = com.chrittershomelab.aquarium.domain.TankParameterCalculator.calculate(stock).maxNitratePpm
                 ReminderNotificationHelper.postDueReminderNotification(
                     context = applicationContext,
@@ -35,7 +37,10 @@ class MaintenanceReminderWorker(
                     latestWaterLog = latestWaterLog,
                     bypassDeduplication = isSnoozed,
                     tankGallons = tank?.gallons,
-                    maxNitratePpm = maxNo3
+                    maxNitratePpm = maxNo3,
+                    lightHoursPerDay = tank?.lightHoursPerDay?.takeIf { tank.isPlanted && it > 0f },
+                    stockItems = stock,
+                    filtrations = filtrations
                 )
             }
             return Result.success()
@@ -47,6 +52,7 @@ class MaintenanceReminderWorker(
                 val tank = tankDao.getTankById(reminder.tankId)
                 val latestWaterLog = waterLogDao.observeLatestLogForTank(reminder.tankId).firstOrNull()
                 val stock = stockDao.observeStockForTank(reminder.tankId).firstOrNull().orEmpty()
+                val filtrations = filtrationDao.getFiltrationsForTank(reminder.tankId)
                 val maxNo3 = com.chrittershomelab.aquarium.domain.TankParameterCalculator.calculate(stock).maxNitratePpm
                 ReminderNotificationHelper.postDueReminderNotification(
                     context = applicationContext,
@@ -54,7 +60,10 @@ class MaintenanceReminderWorker(
                     tankName = tank?.name ?: "Aquarium",
                     latestWaterLog = latestWaterLog,
                     tankGallons = tank?.gallons,
-                    maxNitratePpm = maxNo3
+                    maxNitratePpm = maxNo3,
+                    lightHoursPerDay = tank?.lightHoursPerDay?.takeIf { tank.isPlanted && it > 0f },
+                    stockItems = stock,
+                    filtrations = filtrations
                 )
             }
         }

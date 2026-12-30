@@ -270,9 +270,20 @@ object TankPhotoStorage {
         context: Context,
         sourceUri: Uri,
         key: String
+    ): File? = importNormalizedSourceToFile(context, sourceUri, sourceFile(context, key))
+
+    /**
+     * Copies and EXIF-normalizes a picked image URI into [destination].
+     * Returns the saved file on success, or null if decoding fails.
+     */
+    suspend fun importNormalizedSourceToFile(
+        context: Context,
+        sourceUri: Uri,
+        destination: File
     ): File? = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val tempRaw = File(photosDir(appContext), "${key}_raw.tmp")
+        val parent = destination.parentFile?.apply { if (!exists()) mkdirs() } ?: photosDir(appContext)
+        val tempRaw = File(parent, "${destination.nameWithoutExtension}_${System.currentTimeMillis()}_raw.tmp")
         try {
             val input = appContext.contentResolver.openInputStream(sourceUri) ?: return@withContext null
             input.use { stream ->
@@ -296,13 +307,12 @@ object TankPhotoStorage {
                 decoded
             }
 
-            val dest = sourceFile(appContext, key)
-            val savedOk = saveJpeg(upright, dest, SOURCE_JPEG_QUALITY)
+            val savedOk = saveJpeg(upright, destination, SOURCE_JPEG_QUALITY)
             if (upright !== decoded) {
                 upright.recycle()
             }
             decoded.recycle()
-            if (savedOk) dest else null
+            if (savedOk) destination else null
         } catch (_: Throwable) {
             null
         } finally {
@@ -318,15 +328,37 @@ object TankPhotoStorage {
         sourceFile: File,
         outputKey: String,
         transform: TankPhotoTransform
+    ): File? = bakeCroppedPhotoToFile(
+        sourceFile = sourceFile,
+        destination = displayFile(context, outputKey),
+        transform = transform,
+        aspectRatio = TankPhotoTransformMath.CROP_ASPECT_RATIO,
+        maxDimension = MAX_DISPLAY_WIDTH,
+        minDimension = 960,
+        quality = DISPLAY_JPEG_QUALITY
+    )
+
+    /**
+     * Renders and exports a cropped, zoomed, straightened, and rotated JPEG bitmap
+     * matching the live preview geometry to [destination].
+     */
+    suspend fun bakeCroppedPhotoToFile(
+        sourceFile: File,
+        destination: File,
+        transform: TankPhotoTransform,
+        aspectRatio: Float = TankPhotoTransformMath.CROP_ASPECT_RATIO,
+        maxDimension: Int = MAX_DISPLAY_WIDTH,
+        minDimension: Int = 512,
+        quality: Int = DISPLAY_JPEG_QUALITY
     ): File? = withContext(Dispatchers.IO) {
         if (!sourceFile.exists() || sourceFile.length() <= 0L) return@withContext null
         val sourceBitmap = decodeSampledBitmap(sourceFile, MAX_SOURCE_DIMENSION) ?: return@withContext null
         var outputBitmap: Bitmap? = null
         try {
-            val outWidth = min(MAX_DISPLAY_WIDTH, max(960, sourceBitmap.width))
-            val outHeight = (outWidth / TankPhotoTransformMath.CROP_ASPECT_RATIO)
-                .roundToInt()
-                .coerceAtLeast(1)
+            val safeAspect = aspectRatio.coerceAtLeast(0.1f)
+            val baseWidth = min(maxDimension, max(minDimension, max(sourceBitmap.width, sourceBitmap.height)))
+            val outWidth = if (safeAspect >= 1f) baseWidth else (baseWidth * safeAspect).roundToInt().coerceAtLeast(1)
+            val outHeight = (outWidth / safeAspect).roundToInt().coerceAtLeast(1)
             val result = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
             outputBitmap = result
 
@@ -342,8 +374,7 @@ object TankPhotoStorage {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             canvas.drawBitmap(sourceBitmap, matrix, paint)
 
-            val dest = displayFile(context, outputKey)
-            if (saveJpeg(result, dest, DISPLAY_JPEG_QUALITY)) dest else null
+            if (saveJpeg(result, destination, quality)) destination else null
         } catch (_: Throwable) {
             null
         } finally {

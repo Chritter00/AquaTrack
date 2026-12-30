@@ -145,6 +145,7 @@ fun AquaTrackRoot(
     val volumeUnit by mainViewModel.volumeUnit.collectAsStateWithLifecycle()
     val temperatureUnit by mainViewModel.temperatureUnit.collectAsStateWithLifecycle()
     val hardnessUnit by mainViewModel.hardnessUnit.collectAsStateWithLifecycle()
+    val waterChangeMethod by mainViewModel.waterChangeMethod.collectAsStateWithLifecycle()
     val isExperiencedKeeper by mainViewModel.isExperiencedKeeper.collectAsStateWithLifecycle()
     val localAlertsEnabled by mainViewModel.localAlertsEnabled.collectAsStateWithLifecycle()
     val backupSettingsState by mainViewModel.backupSettingsState.collectAsStateWithLifecycle()
@@ -249,10 +250,13 @@ fun AquaTrackRoot(
     }
 
     if (!hasCompletedOnboarding && tanks.isEmpty()) {
+        val devSyncManager = container.devSyncManager
+        val devSyncState = devSyncManager.uiState.collectAsStateWithLifecycle().value
         OnboardingWizard(
             initialVolumeUnit = volumeUnit,
             initialTemperatureUnit = temperatureUnit,
             initialHardnessUnit = hardnessUnit,
+            initialWaterChangeMethod = waterChangeMethod,
             initialExperiencedKeeper = isExperiencedKeeper,
             initialLocalAlertsEnabled = localAlertsEnabled,
             initialCalendarSyncEnabled = mainViewModel.isCalendarSyncEnabled(),
@@ -260,9 +264,32 @@ fun AquaTrackRoot(
             onSelectVolumeUnit = mainViewModel::setVolumeUnit,
             onSelectTemperatureUnit = mainViewModel::setTemperatureUnit,
             onSelectHardnessUnit = mainViewModel::setHardnessUnit,
+            onSelectWaterChangeMethod = mainViewModel::setWaterChangeMethod,
             onToggleExperiencedKeeper = mainViewModel::setExperiencedKeeper,
             onToggleLocalAlerts = mainViewModel::setLocalAlertsEnabled,
             onToggleCalendarSync = mainViewModel::setCalendarSyncEnabled,
+            devSyncState = devSyncState,
+            onDevSyncLocalServerUrlChange = { url -> devSyncManager.updateLocalServerUrl(url) },
+            onDevSyncRemoteServerUrlChange = { url -> devSyncManager.updateRemoteServerUrl(url) },
+            onDevSyncHomeWifiSsidChange = { ssid -> devSyncManager.updateHomeWifiSsid(ssid) },
+            onDevSyncUseCurrentWifiSsid = { devSyncManager.useCurrentWifiSsid() },
+            onDevSyncApiKeyChange = { key -> devSyncManager.updateApiKey(key) },
+            onDevSyncTestConnection = {
+                coroutineScope.launch { devSyncManager.testConnection() }
+            },
+            onDevSyncRestoreFromExport = { devSyncManager.restoreFromExport() },
+            isImportingJson = backupSettingsState.isExportingOrImporting,
+            jsonImportError = backupSettingsState.errorMessage,
+            onClearJsonImportError = mainViewModel::clearBackupMessages,
+            onImportJsonUri = { uri, onResult ->
+                mainViewModel.importBackupFromUriWithResult(uri, replaceExisting = true) { result ->
+                    onResult(result.map { Unit })
+                }
+            },
+            onRestoredAndFinish = {
+                mainViewModel.completeOnboarding(tank = null)
+                navigateToTab(AquaTrackDestination.DASHBOARD)
+            },
             onFinish = { result ->
                 mainViewModel.completeOnboarding(
                     tank = result.tank,
@@ -381,6 +408,7 @@ fun AquaTrackRoot(
                         onSelectTank = mainViewModel::selectTank,
                         onAddTankClick = { showCreateTankDialog = true },
                         onEditTankClick = { tankBeingEdited = it },
+                        onMarkAsCycled = mainViewModel::markTankAsCycled,
                         onOpenSettingsSheet = { activeFullScreenRoute = AquaTrackFullScreenRoute.SETTINGS },
                         onBuildTankSummary = dashboardViewModel::formatCurrentTankSummary,
                         onNavigateToTab = { index -> navigateToTab(index) },
@@ -411,7 +439,8 @@ fun AquaTrackRoot(
                         scrollToResidentsPending = scrollHomeToResidentsPending,
                         onConsumeScrollToResidents = mainViewModel::consumeScrollHomeToResidents,
                         contentPadding = innerPadding,
-                        hardnessUnit = hardnessUnit
+                        hardnessUnit = hardnessUnit,
+                        waterChangeMethod = waterChangeMethod
                     )
                 }
 
@@ -474,6 +503,8 @@ fun AquaTrackRoot(
                     onRefreshPhotoCandidates = speciesViewModel::refreshPhotoCandidates,
                     onSelectPhotoCandidate = speciesViewModel::selectPhotoCandidate,
                     onImportLocalPhoto = speciesViewModel::importLocalPhoto,
+                    onStageLocalPhoto = speciesViewModel::stageLocalPhotoForCrop,
+                    onSaveCroppedLocalPhoto = speciesViewModel::saveCroppedLocalPhoto,
                     onImportPhotoFromUrl = speciesViewModel::importPhotoFromUrl,
                     onTogglePhotoVerified = speciesViewModel::togglePhotoVerified,
                     onClearPhoto = speciesViewModel::clearPhoto,
@@ -535,6 +566,7 @@ fun AquaTrackRoot(
                     onConsumeSnackbar = waterLogsViewModel::consumeSnackbar,
                     contentPadding = innerPadding,
                     hardnessUnit = hardnessUnit,
+                    waterChangeMethod = waterChangeMethod,
                     pendingLogRequest = pendingWaterLogRequest,
                     onConsumePendingLogRequest = mainViewModel::consumePendingWaterLogRequest
                 )
@@ -574,7 +606,8 @@ fun AquaTrackRoot(
                             onOpenSettings = { activeFullScreenRoute = AquaTrackFullScreenRoute.SETTINGS },
                             onDismissCalendarSyncNotice = remindersViewModel::markCalendarSyncNoticeSeen,
                             onConsumeSnackbar = remindersViewModel::consumeSnackbar,
-                            contentPadding = innerPadding
+                            contentPadding = innerPadding,
+                            waterChangeMethod = waterChangeMethod
                         )
                     }
                     composable(
@@ -676,7 +709,15 @@ fun AquaTrackRoot(
                 SpotlightTargetId.WATER_TAB -> AquaTrackDestination.WATER_LOGS
                 SpotlightTargetId.CARE_TAB -> AquaTrackDestination.REMINDERS
             }
-            navigateToTab(targetTab)
+            val targetIndex = targetTab.ordinal.coerceIn(0, destinations.lastIndex)
+            if (targetIndex != AquaTrackDestination.SPECIES.ordinal &&
+                mainViewModel.returnToHomeAfterEdit.value
+            ) {
+                mainViewModel.cancelPendingEditFlow()
+            }
+            if (pagerState.currentPage != targetIndex || pagerState.isScrollInProgress) {
+                pagerState.animateScrollToPage(targetIndex)
+            }
         },
         onFinishOrSkip = { showSpotlightTour = false }
     )
@@ -726,6 +767,7 @@ fun AquaTrackRoot(
             onSelectVolumeUnit = mainViewModel::setVolumeUnit,
             onSelectTemperatureUnit = mainViewModel::setTemperatureUnit,
             onSelectHardnessUnit = mainViewModel::setHardnessUnit,
+            onSelectWaterChangeMethod = mainViewModel::setWaterChangeMethod,
             onToggleExperiencedKeeper = mainViewModel::setExperiencedKeeper,
             onSelectWaterChangeNotificationStyle = mainViewModel::setWaterChangeNotificationStyle,
             onSelectWaterTestNotificationStyle = mainViewModel::setWaterTestNotificationStyle,
@@ -790,8 +832,8 @@ fun AquaTrackRoot(
             tankGallons = tankGallons,
             editingChange = null,
             initialPercent = resolvedPercent,
-            initialAdditives = targetReminder?.let { remindersViewModel.getLastWaterChangeAdditives(it.tankId) }
-                ?: "Prime",
+            initialAdditives = "",
+            waterChangeMethod = waterChangeMethod,
             title = "Log Water Change",
             subtitle = if (targetReminder != null) {
                 "Completes \"${targetReminder.title}\" • ${reminderTank?.name ?: "Aquarium"}"

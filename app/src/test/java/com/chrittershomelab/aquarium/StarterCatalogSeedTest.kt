@@ -409,6 +409,19 @@ class StarterCatalogSeedTest {
             return resultIds
         }
 
+        override suspend fun insertIgnore(species: SpeciesEntity): Long {
+            val current = items.value.toMutableList()
+            val exists = current.any {
+                (species.id > 0L && it.id == species.id) ||
+                    (it.commonName == species.commonName && it.scientificName == species.scientificName)
+            }
+            if (exists) return -1L
+            val assignedId = if (species.id > 0L) species.id else nextId++
+            current += species.copy(id = assignedId)
+            items.value = current
+            return assignedId
+        }
+
         override suspend fun insert(species: SpeciesEntity): Long {
             val current = items.value.toMutableList()
             val existingIndex = current.indexOfFirst {
@@ -585,6 +598,15 @@ class StarterCatalogSeedTest {
             sizeStage: SizeStage
         ): TankStockEntity? = items.value.firstOrNull {
             it.tankId == tankId && it.speciesId == speciesId && it.sizeStage == sizeStage
+        }
+
+        override suspend fun insertIgnore(stock: TankStockEntity): Long {
+            val exists = items.value.any {
+                (stock.id > 0L && it.id == stock.id) ||
+                    (it.tankId == stock.tankId && it.speciesId == stock.speciesId && it.sizeStage == stock.sizeStage)
+            }
+            if (exists) return -1L
+            return insert(stock)
         }
 
         override suspend fun insert(stock: TankStockEntity): Long {

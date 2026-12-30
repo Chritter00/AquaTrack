@@ -119,6 +119,7 @@ import com.chrittershomelab.aquarium.data.sync.DevSyncUiState
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.model.ReminderType
 import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
@@ -151,6 +152,7 @@ fun BackupAndSettingsSheet(
     onSelectVolumeUnit: (VolumeUnit) -> Unit,
     onSelectTemperatureUnit: (TemperatureUnit) -> Unit,
     onSelectHardnessUnit: (HardnessUnit) -> Unit,
+    onSelectWaterChangeMethod: (WaterChangeMethod) -> Unit = {},
     onToggleExperiencedKeeper: (Boolean) -> Unit,
     onSelectWaterChangeNotificationStyle: (ConfigurableNotificationStyle) -> Unit = {},
     onSelectWaterTestNotificationStyle: (ConfigurableNotificationStyle) -> Unit = {},
@@ -566,6 +568,43 @@ fun BackupAndSettingsSheet(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // Water Change Method selector
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Water Change Method",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = state.waterChangeMethod.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WaterChangeMethod.entries.forEach { method ->
+                            FilterChip(
+                                selected = state.waterChangeMethod == method,
+                                onClick = { onSelectWaterChangeMethod(method) },
+                                label = { Text(method.displayLabel) }
+                            )
                         }
                     }
                 }

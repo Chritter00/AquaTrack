@@ -77,6 +77,7 @@ import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.theme.StatusPalette
 import com.chrittershomelab.aquarium.ui.viewmodel.WaterHealthStatus
@@ -94,6 +95,9 @@ fun HomeWaterParametersCard(
     cornerRadius: Dp = 20.dp,
     dismissedConflictSignatures: Set<String> = emptySet(),
     latestWaterChange: WaterChangeEntity? = null,
+    tankStage: TankStage = TankStage.ESTABLISHED,
+    cyclingStartedAt: Long? = null,
+    onMarkAsCycled: (() -> Unit)? = null,
     onLogNewTestClick: () -> Unit,
     onLogWaterChangeClick: (() -> Unit)? = null,
     onLogParameterClick: (WaterParameterKey) -> Unit,
@@ -103,6 +107,7 @@ fun HomeWaterParametersCard(
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
     var showStabilityInfoSheet by remember { mutableStateOf(false) }
+    var showMarkAsCycledDialog by remember { mutableStateOf(false) }
     var selectedTipItem by remember { mutableStateOf<EvaluatedParameter?>(null) }
 
     val activeConflicts = remember(recommendations?.conflicts, dismissedConflictSignatures) {
@@ -141,22 +146,51 @@ fun HomeWaterParametersCard(
         evaluatedEnv = evaluatedEnv,
         maxNo3 = maxNo3,
         activeConflictCount = activeConflicts.size,
+        tankStage = tankStage,
         statuses = statuses
     )
 
-    val subtitleText = buildString {
-        if (latestLog != null) {
-            append("Logged ")
-            append(formatShortDateTime(latestLog.timestampMillis))
+    val cycleDay = remember(tankStage, cyclingStartedAt) {
+        if (tankStage == TankStage.CYCLING && cyclingStartedAt != null) {
+            TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - cyclingStartedAt).coerceAtLeast(0L)) + 1L
         } else {
-            append("No tests recorded yet")
+            null
         }
-        if (recommendations != null && recommendations.totalActiveSpeciesCount > 0) {
-            append(" • ")
-            append(recommendations.speciesWithDataCount)
-            append("/")
-            append(recommendations.totalActiveSpeciesCount)
-            append(" species")
+    }
+    val readyToMarkAsCycled = tankStage == TankStage.CYCLING &&
+        latestLog != null &&
+        latestLog.ammoniaPpm == 0.0 &&
+        latestLog.nitritePpm == 0.0
+
+    val subtitleText = buildString {
+        if (tankStage == TankStage.CYCLING) {
+            if (cycleDay != null) {
+                append("Day ")
+                append(cycleDay)
+                append(" • ")
+            }
+            if (latestLog != null && (latestLog.ammoniaPpm > 0.0 || latestLog.nitritePpm > 0.0)) {
+                append("NH₃/NO₂ expected while cycling")
+            } else if (latestLog != null) {
+                append("Logged ")
+                append(formatShortDateTime(latestLog.timestampMillis))
+            } else {
+                append("Cycling in progress")
+            }
+        } else {
+            if (latestLog != null) {
+                append("Logged ")
+                append(formatShortDateTime(latestLog.timestampMillis))
+            } else {
+                append("No tests recorded yet")
+            }
+            if (recommendations != null && recommendations.totalActiveSpeciesCount > 0) {
+                append(" • ")
+                append(recommendations.speciesWithDataCount)
+                append("/")
+                append(recommendations.totalActiveSpeciesCount)
+                append(" species")
+            }
         }
     }
 
@@ -268,6 +302,60 @@ fun HomeWaterParametersCard(
                         dotColor = no3Color,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                if (tankStage == TankStage.CYCLING && onMarkAsCycled != null) {
+                    val promptBg = if (readyToMarkAsCycled) {
+                        statuses.optimal.accent.copy(alpha = 0.14f)
+                    } else {
+                        Color(0xFF004D56).copy(alpha = 0.30f)
+                    }
+                    val promptBorder = if (readyToMarkAsCycled) {
+                        statuses.optimal.accent.copy(alpha = 0.55f)
+                    } else {
+                        Color(0xFF26C6DA).copy(alpha = 0.35f)
+                    }
+                    val promptText = when {
+                        readyToMarkAsCycled && latestLog.nitratePpm > 0.0 ->
+                            "Readings hit 0/0 with NO₃ present — ready to mark as cycled?"
+                        readyToMarkAsCycled ->
+                            "Readings hit 0/0 — ready to mark as cycled?"
+                        else ->
+                            "Ammonia and nitrite readings are expected while cycling."
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = promptBg,
+                        border = BorderStroke(1.dp, promptBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = promptText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                onClick = { showMarkAsCycledDialog = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Mark as Cycled",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (readyToMarkAsCycled) statuses.optimal.accent else Color(0xFF4DD0E1),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -393,6 +481,33 @@ fun HomeWaterParametersCard(
 
     if (showStabilityInfoSheet) {
         StabilityGuidanceBottomSheet(onDismiss = { showStabilityInfoSheet = false })
+    }
+
+    if (showMarkAsCycledDialog && onMarkAsCycled != null) {
+        AlertDialog(
+            onDismissRequest = { showMarkAsCycledDialog = false },
+            title = { Text("Mark as Cycled?") },
+            text = {
+                Text(
+                    "Mark this tank as established? Future ammonia or nitrite readings will trigger Toxic Spike alerts."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showMarkAsCycledDialog = false
+                        onMarkAsCycled()
+                    }
+                ) {
+                    Text("Mark as Cycled")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMarkAsCycledDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     selectedTipItem?.let { tipItem ->
@@ -671,6 +786,7 @@ fun WaterChemistryTargetsCard(
     latestLog: WaterLogEntity?,
     recommendations: TankParameterRecommendations?,
     hardnessUnit: HardnessUnit,
+    tankStage: TankStage = TankStage.ESTABLISHED,
     onLogParameterClick: (WaterParameterKey) -> Unit
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
@@ -872,6 +988,8 @@ fun WaterChemistryTargetsCard(
                 // Ammonia (NH3)
                 val nh3Status = when {
                     latestLog == null -> null
+                    tankStage == TankStage.PLANNING -> "Setup" to statuses.neutral
+                    tankStage == TankStage.CYCLING && latestLog.ammoniaPpm > 0.0 -> "Cycling" to statuses.caution
                     latestLog.ammoniaPpm > 0.25 -> "Toxic" to statuses.danger
                     latestLog.ammoniaPpm > 0.05 -> "Caution" to statuses.caution
                     else -> "Safe" to statuses.optimal
@@ -887,6 +1005,8 @@ fun WaterChemistryTargetsCard(
                 // Nitrite (NO2)
                 val no2Status = when {
                     latestLog == null -> null
+                    tankStage == TankStage.PLANNING -> "Setup" to statuses.neutral
+                    tankStage == TankStage.CYCLING && latestLog.nitritePpm > 0.0 -> "Cycling" to statuses.caution
                     latestLog.nitritePpm > 0.25 -> "Toxic" to statuses.danger
                     latestLog.nitritePpm > 0.05 -> "Caution" to statuses.caution
                     else -> "Safe" to statuses.optimal
@@ -1426,12 +1546,31 @@ private fun resolveHomeHeaderStatus(
     evaluatedEnv: List<EvaluatedParameter>,
     maxNo3: Double,
     activeConflictCount: Int,
+    tankStage: TankStage,
     statuses: com.chrittershomelab.aquarium.ui.theme.AquaTrackStatusColors
 ): Pair<String, StatusPalette> {
-    if (latestLog == null) {
-        return "No Logs" to statuses.neutral
+    if (tankStage == TankStage.PLANNING) {
+        return "Setup" to statuses.neutral
     }
-    val health = WaterLogsViewModel.evaluateHealth(latestLog)
+    if (latestLog == null) {
+        return if (tankStage == TankStage.CYCLING) "Cycling" to statuses.caution else "No Logs" to statuses.neutral
+    }
+    val health = WaterLogsViewModel.evaluateHealth(latestLog, tankStage)
+    if (tankStage == TankStage.CYCLING) {
+        if (latestLog.ammoniaPpm > 0.0 || latestLog.nitritePpm > 0.0) {
+            return "Cycling" to statuses.caution
+        }
+        val hasOutOfRange = evaluatedEnv.any { it.status == ParameterReadingStatus.OUT_OF_RANGE } ||
+            latestLog.nitratePpm > maxNo3 + 10.0
+        if (hasOutOfRange) {
+            return "Out of Range" to statuses.danger
+        }
+        if (activeConflictCount > 0) {
+            val label = if (activeConflictCount == 1) "1 Conflict" else "$activeConflictCount Conflicts"
+            return label to statuses.danger
+        }
+        return "Cycling" to statuses.caution
+    }
     if (health == WaterHealthStatus.ALERT) {
         return "Toxic Spike" to statuses.danger
     }

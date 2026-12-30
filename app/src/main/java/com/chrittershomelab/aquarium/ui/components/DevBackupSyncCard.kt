@@ -105,13 +105,9 @@ fun DevBackupSyncCard(
 ) {
     val context = LocalContext.current
     val statuses = AquaTrackThemeTokens.statusColors
-    var showApiKey by remember { mutableStateOf(false) }
     var showServerSettings by remember { mutableStateOf(false) }
     var pendingSyncAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var localNetworkPermissionError by remember { mutableStateOf<String?>(null) }
-    var wifiSsidFeedback by remember { mutableStateOf<String?>(null) }
-    var wifiSsidIsError by remember { mutableStateOf(false) }
-    var showLocationRationaleDialog by remember { mutableStateOf(false) }
 
     val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -128,43 +124,6 @@ fun DevBackupSyncCard(
             if (state.remoteServerUrl.isNotBlank()) {
                 action?.invoke()
             }
-        }
-    }
-
-    fun captureCurrentWifiSsid() {
-        val detected = onUseCurrentWifiSsid()
-        if (detected != null) {
-            wifiSsidFeedback = "Bound home Wi-Fi to \"$detected\"."
-            wifiSsidIsError = false
-        } else {
-            wifiSsidFeedback =
-                "Couldn't read the current Wi-Fi name. Make sure you're connected to Wi-Fi and Location Services are turned on."
-            wifiSsidIsError = true
-        }
-    }
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        if (fineGranted) {
-            captureCurrentWifiSsid()
-        } else {
-            wifiSsidFeedback =
-                "Precise Location permission is required by Android to read the connected Wi-Fi network name (SSID)."
-            wifiSsidIsError = true
-        }
-    }
-
-    fun requestCurrentWifiSsid() {
-        val hasFineLocation = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasFineLocation) {
-            captureCurrentWifiSsid()
-        } else {
-            showLocationRationaleDialog = true
         }
     }
 
@@ -187,40 +146,6 @@ fun DevBackupSyncCard(
         }
         localNetworkPermissionError = null
         action()
-    }
-
-    if (showLocationRationaleDialog) {
-        AlertDialog(
-            onDismissRequest = { showLocationRationaleDialog = false },
-            title = { Text("Location Permission Needed") },
-            text = {
-                Text(
-                    "Android requires Precise Location permission solely to read your connected " +
-                        "Wi-Fi network name (SSID) so AquaTrack knows when you are on your home " +
-                        "network and should use the Local Server Address."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLocationRationaleDialog = false
-                        locationPermissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
-                            )
-                        )
-                    }
-                ) {
-                    Text("Continue")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLocationRationaleDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 
     val lastSyncLabel = remember(state.lastSyncTimestamp) {
@@ -430,173 +355,343 @@ fun DevBackupSyncCard(
                 enter = expandVertically(),
                 exit = shrinkVertically()
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                DevSyncServerSettingsFields(
+                    state = state,
+                    onLocalServerUrlChange = onLocalServerUrlChange,
+                    onRemoteServerUrlChange = onRemoteServerUrlChange,
+                    onHomeWifiSsidChange = onHomeWifiSsidChange,
+                    onUseCurrentWifiSsid = onUseCurrentWifiSsid,
+                    onApiKeyChange = onApiKeyChange,
+                    onTestConnection = onTestConnection,
+                    onRestoreFromExport = onRestoreFromExport,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reusable server & connection settings fields shared between Settings > Backup & Sync
+ * and the Onboarding Returning User Restore screen.
+ */
+@Composable
+fun DevSyncServerSettingsFields(
+    state: DevSyncUiState,
+    onLocalServerUrlChange: (String) -> Unit,
+    onRemoteServerUrlChange: (String) -> Unit,
+    onHomeWifiSsidChange: (String) -> Unit,
+    onUseCurrentWifiSsid: () -> String?,
+    onApiKeyChange: (String) -> Unit,
+    onTestConnection: () -> Unit,
+    onRestoreFromExport: () -> Unit,
+    modifier: Modifier = Modifier,
+    restoreButtonIsPrimary: Boolean = false
+) {
+    val context = LocalContext.current
+    val statuses = AquaTrackThemeTokens.statusColors
+    var showApiKey by remember { mutableStateOf(false) }
+    var pendingSyncAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var localNetworkPermissionError by remember { mutableStateOf<String?>(null) }
+    var wifiSsidFeedback by remember { mutableStateOf<String?>(null) }
+    var wifiSsidIsError by remember { mutableStateOf(false) }
+    var showLocationRationaleDialog by remember { mutableStateOf(false) }
+
+    val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingSyncAction
+        pendingSyncAction = null
+        if (granted) {
+            localNetworkPermissionError = null
+            action?.invoke()
+        } else {
+            localNetworkPermissionError =
+                "Local network permission is required to connect to a LAN sync server on Android 17+."
+            if (state.remoteServerUrl.isNotBlank()) {
+                action?.invoke()
+            }
+        }
+    }
+
+    fun captureCurrentWifiSsid() {
+        val detected = onUseCurrentWifiSsid()
+        if (detected != null) {
+            wifiSsidFeedback = "Bound home Wi-Fi to \"$detected\"."
+            wifiSsidIsError = false
+        } else {
+            wifiSsidFeedback =
+                "Couldn't read the current Wi-Fi name. Make sure you're connected to Wi-Fi and Location Services are turned on."
+            wifiSsidIsError = true
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        if (fineGranted) {
+            captureCurrentWifiSsid()
+        } else {
+            wifiSsidFeedback =
+                "Precise Location permission is required by Android to read the connected Wi-Fi network name (SSID)."
+            wifiSsidIsError = true
+        }
+    }
+
+    fun requestCurrentWifiSsid() {
+        val hasFineLocation = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasFineLocation) {
+            captureCurrentWifiSsid()
+        } else {
+            showLocationRationaleDialog = true
+        }
+    }
+
+    fun runWithLocalNetworkPermission(action: () -> Unit) {
+        val needsLocalNetworkPermission =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                state.localServerUrl.isNotBlank() &&
+                SyncPreferences.isLikelyLocalUrl(state.localServerUrl)
+
+        if (needsLocalNetworkPermission) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_LOCAL_NETWORK
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                pendingSyncAction = action
+                localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                return
+            }
+        }
+        localNetworkPermissionError = null
+        action()
+    }
+
+    if (showLocationRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocationRationaleDialog = false },
+            title = { Text("Location Permission Needed") },
+            text = {
+                Text(
+                    "Android requires Precise Location permission solely to read your connected " +
+                        "Wi-Fi network name (SSID) so AquaTrack knows when you are on your home " +
+                        "network and should use the Local Server Address."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLocationRationaleDialog = false
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
                 ) {
-                    // Detailed endpoint telemetry moved inside the expanded settings panel
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        EndpointPingBadge(
-                            label = "Local",
-                            result = state.localPing,
-                            modifier = Modifier.weight(1f)
-                        )
-                        EndpointPingBadge(
-                            label = "Remote",
-                            result = state.remotePing,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = state.localServerUrl,
-                        onValueChange = onLocalServerUrlChange,
-                        label = { Text("Local Server Address") },
-                        placeholder = { Text("http://192.168.1.50:8112") },
-                        singleLine = true,
-                        enabled = !state.isBusy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .bringIntoViewOnFocus()
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedTextField(
-                            value = state.homeWifiSsid,
-                            onValueChange = {
-                                wifiSsidFeedback = null
-                                onHomeWifiSsidChange(it)
-                            },
-                            label = { Text("Home Wi-Fi Network (SSID)") },
-                            placeholder = { Text("e.g. HomeWiFi") },
-                            singleLine = true,
-                            enabled = !state.isBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewOnFocus()
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Used to select Local when both endpoints respond.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp)
-                            )
-                            FilledTonalButton(
-                                onClick = ::requestCurrentWifiSsid,
-                                enabled = !state.isBusy,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Wifi,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Use Current Wi-Fi",
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                        wifiSsidFeedback?.let { feedback ->
-                            Text(
-                                text = feedback,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (wifiSsidIsError) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    statuses.optimal.accent
-                                }
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = state.remoteServerUrl,
-                        onValueChange = onRemoteServerUrlChange,
-                        label = { Text("Remote Server Address") },
-                        placeholder = { Text("https://aquatrack.example.com") },
-                        supportingText = {
-                            Text("Used on mobile data or any Wi-Fi other than the saved home network.")
-                        },
-                        singleLine = true,
-                        enabled = !state.isBusy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .bringIntoViewOnFocus()
-                    )
-
-                    OutlinedTextField(
-                        value = state.apiKey,
-                        onValueChange = onApiKeyChange,
-                        label = { Text("API Key") },
-                        placeholder = { Text("aquatrack") },
-                        singleLine = true,
-                        enabled = !state.isBusy,
-                        visualTransformation = if (showApiKey) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { showApiKey = !showApiKey }) {
-                                Icon(
-                                    imageVector = if (showApiKey) {
-                                        Icons.Rounded.VisibilityOff
-                                    } else {
-                                        Icons.Rounded.Visibility
-                                    },
-                                    contentDescription = if (showApiKey) "Hide API key" else "Show API key"
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .bringIntoViewOnFocus()
-                    )
-
-                    OutlinedButton(
-                        onClick = { runWithLocalNetworkPermission(onTestConnection) },
-                        enabled = !state.isBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Test Both Connections")
-                    }
-
-                    OutlinedButton(
-                        onClick = { runWithLocalNetworkPermission(onRestoreFromExport) },
-                        enabled = !state.isBusy,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            Icons.Rounded.CloudDownload,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Restore from Server")
-                    }
+                    Text("Continue")
                 }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationRationaleDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Detailed endpoint telemetry badges
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EndpointPingBadge(
+                label = "Local",
+                result = state.localPing,
+                modifier = Modifier.weight(1f)
+            )
+            EndpointPingBadge(
+                label = "Remote",
+                result = state.remotePing,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        OutlinedTextField(
+            value = state.localServerUrl,
+            onValueChange = onLocalServerUrlChange,
+            label = { Text("Local Server Address") },
+            placeholder = { Text("http://192.168.1.50:8112") },
+            singleLine = true,
+            enabled = !state.isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewOnFocus()
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(
+                value = state.homeWifiSsid,
+                onValueChange = {
+                    wifiSsidFeedback = null
+                    onHomeWifiSsidChange(it)
+                },
+                label = { Text("Home Wi-Fi Network (SSID)") },
+                placeholder = { Text("e.g. HomeWiFi") },
+                singleLine = true,
+                enabled = !state.isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Used to select Local when both endpoints respond.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
+                FilledTonalButton(
+                    onClick = ::requestCurrentWifiSsid,
+                    enabled = !state.isBusy,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Wifi,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Use Current Wi-Fi",
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            wifiSsidFeedback?.let { feedback ->
+                Text(
+                    text = feedback,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (wifiSsidIsError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        statuses.optimal.accent
+                    }
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = state.remoteServerUrl,
+            onValueChange = onRemoteServerUrlChange,
+            label = { Text("Remote Server Address") },
+            placeholder = { Text("https://aquatrack.example.com") },
+            supportingText = {
+                Text("Used on mobile data or any Wi-Fi other than the saved home network.")
+            },
+            singleLine = true,
+            enabled = !state.isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewOnFocus()
+        )
+
+        OutlinedTextField(
+            value = state.apiKey,
+            onValueChange = onApiKeyChange,
+            label = { Text("API Key") },
+            placeholder = { Text("aquatrack") },
+            singleLine = true,
+            enabled = !state.isBusy,
+            visualTransformation = if (showApiKey) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            trailingIcon = {
+                IconButton(onClick = { showApiKey = !showApiKey }) {
+                    Icon(
+                        imageVector = if (showApiKey) {
+                            Icons.Rounded.VisibilityOff
+                        } else {
+                            Icons.Rounded.Visibility
+                        },
+                        contentDescription = if (showApiKey) "Hide API key" else "Show API key"
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewOnFocus()
+        )
+
+        localNetworkPermissionError?.let { err ->
+            Text(
+                text = err,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+
+        OutlinedButton(
+            onClick = { runWithLocalNetworkPermission(onTestConnection) },
+            enabled = !state.isBusy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Test Both Connections")
+        }
+
+        if (restoreButtonIsPrimary) {
+            Button(
+                onClick = { runWithLocalNetworkPermission(onRestoreFromExport) },
+                enabled = !state.isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    Icons.Rounded.CloudDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Restore from Server", fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            OutlinedButton(
+                onClick = { runWithLocalNetworkPermission(onRestoreFromExport) },
+                enabled = !state.isBusy,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    Icons.Rounded.CloudDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Restore from Server")
             }
         }
     }

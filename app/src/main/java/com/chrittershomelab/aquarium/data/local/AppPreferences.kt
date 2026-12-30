@@ -7,6 +7,7 @@ import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
 import com.chrittershomelab.aquarium.reminders.ConfigurableNotificationStyle
 
 /**
@@ -73,6 +74,13 @@ class AppPreferences(context: Context) {
 
     fun setHardnessUnit(unit: HardnessUnit) {
         prefs.edit { putString(KEY_HARDNESS_UNIT, unit.name) }
+    }
+
+    fun getWaterChangeMethod(): WaterChangeMethod =
+        WaterChangeMethod.fromKey(prefs.getString(KEY_WATER_CHANGE_METHOD, null))
+
+    fun setWaterChangeMethod(method: WaterChangeMethod) {
+        prefs.edit { putString(KEY_WATER_CHANGE_METHOD, method.name) }
     }
 
     fun isExperiencedKeeper(): Boolean =
@@ -224,6 +232,19 @@ class AppPreferences(context: Context) {
         }
     }
 
+    fun getSpeciesPhotoUpdatedAt(speciesId: Long): Long =
+        prefs.getLong("$KEY_SPECIES_PHOTO_UPDATED_AT_PREFIX$speciesId", 0L)
+
+    fun setSpeciesPhotoUpdatedAt(speciesId: Long, updatedAt: Long) {
+        prefs.edit {
+            if (updatedAt <= 0L) {
+                remove("$KEY_SPECIES_PHOTO_UPDATED_AT_PREFIX$speciesId")
+            } else {
+                putLong("$KEY_SPECIES_PHOTO_UPDATED_AT_PREFIX$speciesId", updatedAt)
+            }
+        }
+    }
+
     fun getLastWaterChangeAdditives(tankId: Long): String =
         prefs.getString("$KEY_LAST_WC_ADDITIVES_PREFIX$tankId", null).orEmpty()
 
@@ -268,6 +289,7 @@ class AppPreferences(context: Context) {
         const val KEY_SELECTED_TANK_ID = "selected_tank_id"
         const val KEY_AUTO_PREFETCH_PHOTOS = "auto_prefetch_photos"
         const val KEY_HARDNESS_UNIT = "hardness_unit"
+        const val KEY_WATER_CHANGE_METHOD = "water_change_method"
         const val KEY_EXPERIENCED_KEEPER = "experienced_keeper"
         const val KEY_EXPERIENCED_KEEPER_TANK_PREFIX = "experienced_keeper_tank_"
         const val KEY_WC_BANNER_DISMISSED_PREFIX = "wc_banner_dismissed_tier_tank_"
@@ -280,6 +302,7 @@ class AppPreferences(context: Context) {
         const val KEY_HAS_SEEN_CALENDAR_SYNC_NOTICE = "has_seen_calendar_sync_notice"
         const val KEY_SELECTED_PHOTO_URL_OVERRIDE_PREFIX = "selected_photo_url_override_"
         const val KEY_SELECTED_PHOTO_URL_OVERRIDE_KEY_PREFIX = "selected_photo_url_override_key_"
+        const val KEY_SPECIES_PHOTO_UPDATED_AT_PREFIX = "species_photo_updated_at_"
         const val KEY_LAST_WC_ADDITIVES_PREFIX = "last_wc_additives_tank_"
         const val KEY_BACKFILLED_LEGACY_WATER_CHANGES = "backfilled_legacy_water_changes_v1"
         const val KEY_WATER_CHANGE_NOTIFICATION_STYLE = "water_change_notification_style"

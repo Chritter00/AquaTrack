@@ -191,6 +191,8 @@ fun waterHealthPalette(status: WaterHealthStatus): StatusPalette {
     val statuses = AquaTrackThemeTokens.statusColors
     return when (status) {
         WaterHealthStatus.NO_DATA -> statuses.neutral
+        WaterHealthStatus.SETUP -> statuses.neutral
+        WaterHealthStatus.CYCLING -> statuses.caution
         WaterHealthStatus.SAFE -> statuses.optimal
         WaterHealthStatus.WATCH -> statuses.caution
         WaterHealthStatus.ALERT -> statuses.danger

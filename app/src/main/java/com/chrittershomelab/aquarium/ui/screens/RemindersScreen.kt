@@ -119,6 +119,7 @@ import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
 import com.chrittershomelab.aquarium.ui.components.WaterChangeFormBottomSheet
 import java.util.Locale
 import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
@@ -162,7 +163,8 @@ fun RemindersScreen(
     onOpenSettings: () -> Unit = {},
     onDismissCalendarSyncNotice: () -> Unit = {},
     onConsumeSnackbar: (Long) -> Unit,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    waterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -490,7 +492,8 @@ fun RemindersScreen(
             tankGallons = reminderTank?.gallons ?: 0.0,
             editingChange = null,
             initialPercent = prefillPercent,
-            initialAdditives = getLastWaterChangeAdditives(reminder.tankId),
+            initialAdditives = "",
+            waterChangeMethod = waterChangeMethod,
             title = "Log Water Change",
             subtitle = "Completes \"${reminder.title}\" • ${reminderTank?.name ?: "Aquarium"}",
             saveButtonLabel = "Save & Complete",

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chrittershomelab.aquarium.data.local.StarterCareProfiles
+import com.chrittershomelab.aquarium.data.local.TankPhotoTransform
 import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
@@ -1253,6 +1254,46 @@ class SpeciesCatalogViewModel(
                 }
             )
         }
+    }
+
+    suspend fun stageLocalPhotoForCrop(uri: Uri): Result<File> {
+        return photoRepository.stageLocalPhotoForCrop(uri)
+    }
+
+    suspend fun saveCroppedLocalPhoto(
+        sourceFile: File,
+        transform: TankPhotoTransform
+    ): String? {
+        val current = photoPickerState.value ?: return "No species selected."
+        photoPickerState.update { it?.copy(isSavingPhoto = true, errorMessage = null, infoMessage = null) }
+        val result = photoRepository.saveCroppedLocalPhoto(
+            species = current.species,
+            sourceFile = sourceFile,
+            transform = transform
+        )
+        return result.fold(
+            onSuccess = { updated ->
+                photoPickerState.update { state ->
+                    state?.copy(
+                        species = updated,
+                        isSavingPhoto = false,
+                        infoMessage = "Saved & verified cropped photo offline."
+                    )
+                }
+                _photoPickerSavedEvent.tryEmit(Unit)
+                null
+            },
+            onFailure = { error ->
+                val message = error.localizedMessage ?: "Failed to save cropped photo."
+                photoPickerState.update { state ->
+                    state?.copy(
+                        isSavingPhoto = false,
+                        errorMessage = message
+                    )
+                }
+                message
+            }
+        )
     }
 
     fun importPhotoFromUrl(rawUrl: String) {

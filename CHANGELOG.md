@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.12-alpha (2026-12-30)
+
+### New Features
+- **Additive Dosage Calculator:** Pick conditioners, fertilizers, minerals, and bacteria with auto-calculated water-change doses.
+- **Water Change Method Preference:** Switch between Buckets and Python/Direct Fill for accurate conditioner dosing.
+- **Returning User Restore:** Restore from a backup file or self-hosted server right during onboarding.
+- **Tank Stage Tracking:** Track maturity stage and cycling start date directly on tank profiles.
+- **Richer Maintenance Notifications:** Expanded metric strips and summaries for dosing, feeding, filter, and plant trims.
+- **Two-Way Photo Sync:** Sync automatically downloads missing custom tank and species photos from your server.
+
+### Improvements
+- **Scroll Indicators & Scrims:** Added subtle bottom scroll indicators across scrollable sheets, dialogs, and onboarding.
+- **Unified Server Setup:** Reused sync server configuration and one-tap restore across onboarding and Settings.
+- **Docker Server Updates:** Updated the self-hosted sync server backend, web interface, and container configuration.
+
+### Bug Fixes
+- **Species Photo Freshness:** Refreshed image caches atomically and tracked species photo timestamps during sync.
+- **Legacy Stage Notes Migration:** Automatically moved legacy stage text from tank notes into the structured field.
+
+<details><summary>Technical Details</summary>
+
+- **Room Database v25:**
+  - `MIGRATION_24_25`: Adds `tankStage` (`NOT NULL DEFAULT 'ESTABLISHED'`) and nullable `cyclingStartedAt` columns to `tanks`, and parses legacy `"Stage: ..."` lines out of `notes` via `TankStage.parseLegacyStageFromNotes`.
+  - Exported Room schema snapshot `25.json`.
+- **Additive Dosing & Preferences:** Added `AdditiveDosageCalculator`, `WaterChangeMethod` (`BUCKETS` / `PYTHON_DIRECT_FILL`), `KEY_WATER_CHANGE_METHOD`, `KEY_SPECIES_PHOTO_UPDATED_AT_PREFIX`, and expanded unit tests (`AdditiveDosageCalculatorTest`, `ReminderNotificationHelperTest`, `StarterCatalogSeedTest`).
+- **Two-Way Media Sync & Restore:** Added `SyncApiClient.downloadTankPhoto` (`GET /api/media/tanks/{tankId}`) and `downloadSpeciesPhoto` (`GET /media/species/{filename}` with legacy fallback to `/api/media/species/{speciesId}`), `DevSyncManager.downloadMissingPhotos` with atomic file writes and image cache refresh, and `restoreFromExport()`.
+- **UI & Onboarding:** Extracted reusable `DevSyncServerSettingsFields`, added `OnboardingStep` returning-user restore flow, and added `AquaBottomScrollScrim` / `AquaScrollDownIndicator` modifiers.
+- **Notifications:** Added `MetricItem`, `buildDosingMetrics`, `buildFeedingBigText`, `buildFilterCleanBigText`, and `buildPlantTrimBigText` in `ReminderNotificationHelper`.
+- **Docker / Self-Hosted Sync:** Updated `X:\Docker\aquatrack\server.js`, `public/index.html`, `Dockerfile`, `docker-compose.yaml`, `package.json`, and `package-lock.json`.
+- **Release Build:** Version bumped to `0.12-alpha` (`versionCode = 11`). R8 minification and resource shrinking remain intentionally disabled.
+
+</details>
+
 ## v0.11-alpha (2026-12-29)
 
 ### New Features

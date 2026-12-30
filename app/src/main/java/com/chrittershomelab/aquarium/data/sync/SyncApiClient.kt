@@ -578,6 +578,130 @@ class SyncApiClient(
         }
     }
 
+    /**
+     * `GET {baseUrl}/api/media/tanks/{tankId}` with header `x-api-key: <API_SECRET>`.
+     * Validates HTTP 200 and a non-empty response body.
+     */
+    suspend fun downloadTankPhoto(
+        baseUrl: String,
+        apiKey: String,
+        tankId: Long
+    ): MediaDownloadResult = withContext(Dispatchers.IO) {
+        val normalized = runCatching { validateBaseUrl(baseUrl) }.getOrElse {
+            return@withContext MediaDownloadResult.Error(it.message ?: "Invalid server URL")
+        }
+        val resolvedKey = resolveApiKey(apiKey)
+        val url = "$normalized/api/media/tanks/$tankId"
+        val request = Request.Builder()
+            .url(url)
+            .header(HEADER_API_KEY, resolvedKey)
+            .get()
+            .build()
+        executeMediaDownload(request)
+    }
+
+    /**
+     * Downloads a custom species photo with header `x-api-key: <API_SECRET>`.
+     * Tries `GET {baseUrl}/media/species/{filename}` first (matching `POST /api/media/upload`),
+     * then falls back to `GET {baseUrl}/api/media/species/{speciesId}` (legacy endpoint) on 404.
+     */
+    suspend fun downloadSpeciesPhoto(
+        baseUrl: String,
+        apiKey: String,
+        speciesId: Long,
+        filename: String?
+    ): MediaDownloadResult = withContext(Dispatchers.IO) {
+        val normalized = runCatching { validateBaseUrl(baseUrl) }.getOrElse {
+            return@withContext MediaDownloadResult.Error(it.message ?: "Invalid server URL")
+        }
+        val resolvedKey = resolveApiKey(apiKey)
+
+        val cleanedFilename = filename?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanedFilename != null) {
+            val encodedFilename = android.net.Uri.encode(cleanedFilename)
+            val primaryRequest = Request.Builder()
+                .url("$normalized/media/species/$encodedFilename")
+                .header(HEADER_API_KEY, resolvedKey)
+                .get()
+                .build()
+            val primaryResult = executeMediaDownload(primaryRequest)
+            if (primaryResult !is MediaDownloadResult.NotFound) {
+                return@withContext primaryResult
+            }
+        }
+
+        val fallbackRequest = Request.Builder()
+            .url("$normalized/api/media/species/$speciesId")
+            .header(HEADER_API_KEY, resolvedKey)
+            .get()
+            .build()
+        executeMediaDownload(fallbackRequest)
+    }
+
+    private fun executeMediaDownload(request: Request): MediaDownloadResult {
+        val fullUrl = request.url.toString()
+        if (SyncPreferences.isLikelyLocalUrl(fullUrl)) {
+            runCatching { ensureLocalNetworkPermission() }.onFailure { err ->
+                return MediaDownloadResult.Error(err.message ?: "Local network permission required.")
+            }
+        }
+        val startMs = System.currentTimeMillis()
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "-> GET $fullUrl (media download, x-api-key=${request.header(HEADER_API_KEY) != null})")
+        }
+        return try {
+            client.newCall(request).execute().use { response ->
+                val elapsedMs = System.currentTimeMillis() - startMs
+                when {
+                    response.code == 404 -> {
+                        if (BuildConfig.DEBUG) {
+                            Log.d(TAG, "<- 404 $fullUrl (${elapsedMs}ms)")
+                        }
+                        MediaDownloadResult.NotFound(fullUrl)
+                    }
+                    response.code != 200 -> {
+                        Log.w(TAG, "Media download failed: HTTP ${response.code} ${response.message} for $fullUrl (${elapsedMs}ms)")
+                        MediaDownloadResult.Error(
+                            message = "HTTP ${response.code} ${response.message} ($fullUrl)".trim(),
+                            httpCode = response.code,
+                            url = fullUrl
+                        )
+                    }
+                    else -> {
+                        val bytes = response.body?.bytes()
+                        if (bytes == null || bytes.isEmpty()) {
+                            Log.w(TAG, "Media download returned empty body for $fullUrl (${elapsedMs}ms)")
+                            MediaDownloadResult.Error(
+                                message = "Empty response body (HTTP ${response.code}, $fullUrl)",
+                                httpCode = response.code,
+                                url = fullUrl
+                            )
+                        } else {
+                            val contentType = response.header("Content-Type")?.substringBefore(';')?.trim()
+                            if (BuildConfig.DEBUG) {
+                                Log.d(TAG, "<- 200 $fullUrl (${elapsedMs}ms, ${bytes.size} bytes, $contentType)")
+                            }
+                            MediaDownloadResult.Success(bytes = bytes, contentType = contentType)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            val elapsedMs = System.currentTimeMillis() - startMs
+            Log.w(TAG, "Media download exception for $fullUrl after ${elapsedMs}ms: ${e.javaClass.simpleName}: ${e.message}")
+            MediaDownloadResult.Error(
+                message = "${formatExceptionMessage(e)} ($fullUrl)",
+                url = fullUrl
+            )
+        }
+    }
+
+    sealed class MediaDownloadResult {
+        class Success(val bytes: ByteArray, val contentType: String?) : MediaDownloadResult()
+        data class NotFound(val url: String) : MediaDownloadResult()
+        data class Error(val message: String, val httpCode: Int? = null, val url: String? = null) : MediaDownloadResult()
+    }
+
     private fun resolveApiKey(rawKey: String): String =
         rawKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
 

@@ -35,7 +35,8 @@ import java.util.concurrent.TimeUnit
 data class WaterChangeCompletionResult(
     val waterChangeId: Long,
     val updatedReminder: MaintenanceReminderEntity?,
-    val previousNextDueMillis: Long?
+    val previousNextDueMillis: Long?,
+    val deletedReminder: MaintenanceReminderEntity? = null
 )
 
 class AquaTrackRepository(
@@ -505,14 +506,17 @@ class AquaTrackRepository(
 
             var updatedReminder: MaintenanceReminderEntity? = null
             var previousNextDueMillis: Long? = null
+            var deletedReminder: MaintenanceReminderEntity? = null
             if (targetReminder != null) {
                 previousNextDueMillis = targetReminder.nextDueMillis
                 val isOneTime = !targetReminder.isRepeating || targetReminder.intervalDays <= 0
-                val updated = if (isOneTime) {
-                    targetReminder.copy(
+                if (isOneTime) {
+                    deletedReminder = targetReminder
+                    updatedReminder = targetReminder.copy(
                         enabled = false,
                         updatedAtMillis = maxOf(timestamp, System.currentTimeMillis())
                     )
+                    reminderDao.delete(targetReminder)
                 } else {
                     val nextDueMillis = ReminderScheduleCalculator.computeCompletedRolloverMillis(
                         repeatInterval = targetReminder.repeatInterval,
@@ -523,19 +527,20 @@ class AquaTrackRepository(
                         reminderMinute = targetReminder.reminderMinute,
                         completedAtMillis = timestamp
                     )
-                    targetReminder.copy(
+                    val updated = targetReminder.copy(
                         nextDueMillis = nextDueMillis,
                         updatedAtMillis = maxOf(timestamp, System.currentTimeMillis())
                     )
+                    reminderDao.update(updated)
+                    updatedReminder = updated
                 }
-                reminderDao.update(updated)
-                updatedReminder = updated
             }
 
             WaterChangeCompletionResult(
                 waterChangeId = wcId,
                 updatedReminder = updatedReminder,
-                previousNextDueMillis = previousNextDueMillis
+                previousNextDueMillis = previousNextDueMillis,
+                deletedReminder = deletedReminder
             )
         }
 
@@ -544,8 +549,13 @@ class AquaTrackRepository(
 
         // Update notification schedule and calendar outside the DB transaction
         txResult.updatedReminder?.let { updated ->
-            reminderScheduler.clearNotification(updated.id)
-            reminderScheduler.scheduleReminder(updated)
+            if (txResult.deletedReminder != null) {
+                reminderScheduler.cancelReminder(updated.id)
+                recordTombstone("reminder_${updated.id}", "maintenance_reminder", updated.tankId)
+            } else {
+                reminderScheduler.clearNotification(updated.id)
+                reminderScheduler.scheduleReminder(updated)
+            }
 
             val syncManager = calendarSyncManager
             if (syncManager != null) {
@@ -564,7 +574,7 @@ class AquaTrackRepository(
                         notes = summary
                     )
                 }
-                if (updated.enabled) {
+                if (txResult.deletedReminder == null && updated.enabled) {
                     val nextEventId = syncManager.upsertEvent(
                         reminder = updated.copy(calendarEventId = null),
                         tankName = tankName,
@@ -574,7 +584,7 @@ class AquaTrackRepository(
                     if (nextEventId != previousEventId) {
                         reminderDao.updateCalendarEventId(updated.id, nextEventId)
                     }
-                } else if (previousEventId != null) {
+                } else if (txResult.deletedReminder == null && previousEventId != null) {
                     reminderDao.updateCalendarEventId(updated.id, null)
                 }
             }
@@ -587,7 +597,8 @@ class AquaTrackRepository(
         waterChangeId: Long,
         reminderId: Long?,
         previousNextDueMillis: Long?,
-        previousEnabled: Boolean = true
+        previousEnabled: Boolean = true,
+        deletedReminder: MaintenanceReminderEntity? = null
     ): MaintenanceReminderEntity? {
         val currentEventId = reminderId?.let { reminderDao.getById(it)?.calendarEventId }
         val existingChange = waterChangeDao.getById(waterChangeId)
@@ -608,6 +619,15 @@ class AquaTrackRepository(
                         updatedAtMillis = System.currentTimeMillis()
                     )
                     reminderDao.update(restored)
+                    return@withTransaction restored
+                } else if (deletedReminder != null) {
+                    tombstoneDao.deleteById("reminder_${deletedReminder.id}")
+                    val restored = deletedReminder.copy(
+                        nextDueMillis = previousNextDueMillis,
+                        enabled = previousEnabled,
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                    reminderDao.insert(restored)
                     return@withTransaction restored
                 }
             }
@@ -862,8 +882,13 @@ class AquaTrackRepository(
             notes = trimmedNotes
         )
         if (result != null) {
-            reminderScheduler.clearNotification(reminderId)
-            reminderScheduler.scheduleReminder(result.updatedReminder)
+            if (result.deletedReminder != null) {
+                reminderScheduler.cancelReminder(reminderId)
+                recordTombstone("reminder_$reminderId", "maintenance_reminder", result.deletedReminder.tankId)
+            } else {
+                reminderScheduler.clearNotification(reminderId)
+                reminderScheduler.scheduleReminder(result.updatedReminder)
+            }
 
             val syncManager = calendarSyncManager
             if (syncManager != null) {
@@ -877,7 +902,7 @@ class AquaTrackRepository(
                         notes = trimmedNotes
                     )
                 }
-                if (result.updatedReminder.enabled) {
+                if (result.deletedReminder == null && result.updatedReminder.enabled) {
                     val nextEventId = syncManager.upsertEvent(
                         reminder = result.updatedReminder.copy(calendarEventId = null),
                         tankName = tankName,
@@ -887,7 +912,7 @@ class AquaTrackRepository(
                     if (nextEventId != previousEventId) {
                         reminderDao.updateCalendarEventId(result.updatedReminder.id, nextEventId)
                     }
-                } else if (previousEventId != null) {
+                } else if (result.deletedReminder == null && previousEventId != null) {
                     reminderDao.updateCalendarEventId(result.updatedReminder.id, null)
                 }
             }
@@ -912,14 +937,19 @@ class AquaTrackRepository(
         reminderId: Long,
         previousNextDueMillis: Long,
         completionLogId: Long,
-        previousEnabled: Boolean = true
+        previousEnabled: Boolean = true,
+        deletedReminder: MaintenanceReminderEntity? = null
     ): MaintenanceReminderEntity? {
         val currentEventId = reminderDao.getById(reminderId)?.calendarEventId
+        if (deletedReminder != null) {
+            tombstoneDao.deleteById("reminder_${deletedReminder.id}")
+        }
         val reverted = reminderDao.undoCompletion(
             reminderId = reminderId,
             previousNextDueMillis = previousNextDueMillis,
             completionLogId = completionLogId,
-            previousEnabled = previousEnabled
+            previousEnabled = previousEnabled,
+            deletedReminder = deletedReminder
         )
         if (reverted != null) {
             reminderScheduler.scheduleReminder(reverted)

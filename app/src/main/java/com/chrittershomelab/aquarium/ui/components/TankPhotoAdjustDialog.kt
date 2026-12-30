@@ -89,6 +89,38 @@ fun TankPhotoAdjustDialog(
     onSaved: (displayFileName: String, updatedTransform: TankPhotoTransform, updatedAt: Long) -> Unit
 ) {
     val context = LocalContext.current
+    PhotoAdjustDialog(
+        sourceFile = sourceFile,
+        title = "Adjust Tank Photo",
+        aspectRatio = TankPhotoTransformMath.CROP_ASPECT_RATIO,
+        initialTransform = initialTransform,
+        onDismiss = onDismiss,
+        onSaveTransform = { finalTransform ->
+            val baked = TankPhotoStorage.bakeDisplayPhoto(
+                context = context,
+                sourceFile = sourceFile,
+                outputKey = outputDisplayKey,
+                transform = finalTransform
+            )
+            if (baked != null) {
+                onSaved(baked.name, finalTransform, System.currentTimeMillis())
+                null
+            } else {
+                "Could not save cropped photo."
+            }
+        }
+    )
+}
+
+@Composable
+fun PhotoAdjustDialog(
+    sourceFile: File,
+    title: String,
+    aspectRatio: Float,
+    initialTransform: TankPhotoTransform = TankPhotoTransform(),
+    onDismiss: () -> Unit,
+    onSaveTransform: suspend (transform: TankPhotoTransform) -> String?
+) {
     val scope = rememberCoroutineScope()
 
     val (initBaseDeg, initStraightenDeg) = remember(initialTransform.rotationDeg) {
@@ -170,7 +202,7 @@ fun TankPhotoAdjustDialog(
                         )
                     }
                     Text(
-                        text = "Adjust Tank Photo",
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = FoamWhite
@@ -186,17 +218,10 @@ fun TankPhotoAdjustDialog(
                                 rotationDeg = totalRotationDeg
                             )
                             scope.launch {
-                                val baked = TankPhotoStorage.bakeDisplayPhoto(
-                                    context = context,
-                                    sourceFile = sourceFile,
-                                    outputKey = outputDisplayKey,
-                                    transform = finalTransform
-                                )
+                                val error = onSaveTransform(finalTransform)
                                 isSaving = false
-                                if (baked != null) {
-                                    onSaved(baked.name, finalTransform, System.currentTimeMillis())
-                                } else {
-                                    loadError = "Could not save cropped photo."
+                                if (error != null) {
+                                    loadError = error
                                 }
                             }
                         },
@@ -218,7 +243,7 @@ fun TankPhotoAdjustDialog(
                     }
                 }
 
-                // Center Crop Frame (16:9 matching Home banner)
+                // Center Crop Frame (aspect ratio matched to destination)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -229,7 +254,7 @@ fun TankPhotoAdjustDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(TankPhotoTransformMath.CROP_ASPECT_RATIO)
+                            .aspectRatio(aspectRatio)
                             .clip(RoundedCornerShape(14.dp))
                             .background(OceanDeep)
                             .border(1.5.dp, AquaPrimary.copy(alpha = 0.75f), RoundedCornerShape(14.dp))

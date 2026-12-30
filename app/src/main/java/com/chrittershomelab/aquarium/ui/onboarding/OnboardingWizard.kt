@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -48,8 +49,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -72,6 +76,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +92,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.chrittershomelab.aquarium.data.local.TankPhotoEditDraft
@@ -97,18 +103,26 @@ import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
 import com.chrittershomelab.aquarium.domain.model.FilterCatalogItem
 import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
 import com.chrittershomelab.aquarium.domain.model.FilterType
 import com.chrittershomelab.aquarium.domain.model.TankSizePreset
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.domain.model.WaterType
 import com.chrittershomelab.aquarium.domain.model.normalizeTankPlantFlags
+import com.chrittershomelab.aquarium.data.sync.DevSyncUiState
 import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
+import com.chrittershomelab.aquarium.ui.components.AquaBottomScrollScrim
+import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
+import com.chrittershomelab.aquarium.ui.components.DevSyncServerSettingsFields
 import com.chrittershomelab.aquarium.ui.components.FilterPickerDialog
 import com.chrittershomelab.aquarium.ui.components.FilterPickerTab
 import com.chrittershomelab.aquarium.ui.components.FilterSummaryCard
 import com.chrittershomelab.aquarium.ui.components.TankFormFields
 import com.chrittershomelab.aquarium.ui.components.TankPhotoAdjustDialog
+import com.chrittershomelab.aquarium.ui.components.TankStageSelector
+import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.components.computeSyncedGallonsText
 import com.chrittershomelab.aquarium.ui.theme.AquaPrimary
 import com.chrittershomelab.aquarium.ui.theme.AquaPrimaryContainer
@@ -120,12 +134,6 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-
-enum class TankStageOption(val label: String, val noteText: String) {
-    PLANNING("Planning / Setting up", "Stage: Planning / Setting up"),
-    CYCLING("Currently cycling", "Stage: Currently cycling"),
-    ESTABLISHED("Established", "Stage: Established")
-}
 
 private val ONBOARDING_FILTER_TYPES = listOf(
     FilterType.CANISTER,
@@ -148,15 +156,26 @@ data class OnboardingResult(
     val startTour: Boolean
 )
 
+private enum class OnboardingStep(val displayIndex: Int) {
+    USER_TYPE(0),
+    RESTORE(1),
+    PREFERENCES(1),
+    FIRST_TANK(2),
+    HARDWARE(3),
+    NOTIFICATIONS(4)
+}
+
 /**
- * Full-screen 4-step first-launch setup wizard.
- * No demo or placeholder tanks are created; users configure their preferences and first tank.
+ * Full-screen 5-step first-launch setup wizard with an initial New vs. Returning User gate.
+ * No demo or placeholder tanks are created; users either restore existing data or configure
+ * their preferences and first tank.
  */
 @Composable
 fun OnboardingWizard(
     initialVolumeUnit: VolumeUnit,
     initialTemperatureUnit: TemperatureUnit,
     initialHardnessUnit: HardnessUnit,
+    initialWaterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS,
     initialExperiencedKeeper: Boolean,
     initialLocalAlertsEnabled: Boolean,
     initialCalendarSyncEnabled: Boolean = false,
@@ -164,22 +183,57 @@ fun OnboardingWizard(
     onSelectVolumeUnit: (VolumeUnit) -> Unit,
     onSelectTemperatureUnit: (TemperatureUnit) -> Unit,
     onSelectHardnessUnit: (HardnessUnit) -> Unit,
+    onSelectWaterChangeMethod: (WaterChangeMethod) -> Unit = {},
     onToggleExperiencedKeeper: (Boolean) -> Unit,
     onToggleLocalAlerts: (Boolean) -> Unit,
     onToggleCalendarSync: (Boolean) -> Unit = {},
+    devSyncState: DevSyncUiState? = null,
+    onDevSyncLocalServerUrlChange: (String) -> Unit = {},
+    onDevSyncRemoteServerUrlChange: (String) -> Unit = {},
+    onDevSyncHomeWifiSsidChange: (String) -> Unit = {},
+    onDevSyncUseCurrentWifiSsid: () -> String? = { null },
+    onDevSyncApiKeyChange: (String) -> Unit = {},
+    onDevSyncTestConnection: () -> Unit = {},
+    onDevSyncRestoreFromExport: suspend () -> Result<Int> = { Result.failure(IllegalStateException("Sync unavailable")) },
+    isImportingJson: Boolean = false,
+    jsonImportError: String? = null,
+    onClearJsonImportError: () -> Unit = {},
+    onImportJsonUri: (Uri, (Result<Unit>) -> Unit) -> Unit = { _, cb -> cb(Result.failure(IllegalStateException("Import unavailable"))) },
+    onRestoredAndFinish: () -> Unit = {},
     onFinish: (OnboardingResult) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var currentStep by remember { mutableIntStateOf(0) }
-    val totalSteps = 4
+    var currentStep by remember { mutableStateOf(OnboardingStep.USER_TYPE) }
+    var isNewUserSelection by remember { mutableStateOf(true) }
+    val totalSteps = 5
+    var restoreErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    val jsonPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        restoreErrorMessage = null
+        onClearJsonImportError()
+        onImportJsonUri(uri) { result ->
+            result.fold(
+                onSuccess = {
+                    onRestoredAndFinish()
+                },
+                onFailure = { err ->
+                    restoreErrorMessage = err.localizedMessage ?: "Invalid AquaTrack backup JSON file."
+                }
+            )
+        }
+    }
 
     // Step 1: Preferences
     var isExperienced by remember { mutableStateOf(initialExperiencedKeeper) }
     var volumeUnit by remember { mutableStateOf(initialVolumeUnit) }
     var temperatureUnit by remember { mutableStateOf(initialTemperatureUnit) }
     var hardnessUnit by remember { mutableStateOf(initialHardnessUnit) }
+    var waterChangeMethod by remember { mutableStateOf(initialWaterChangeMethod) }
 
     // Step 2: First Tank (shared TankFormFields state matching homepage TankEditorDialog)
     val defaultPreset = TankSizePreset.GALLON_20_LONG
@@ -192,7 +246,7 @@ fun OnboardingWizard(
     var heightText by remember { mutableStateOf((defaultPreset.heightIn ?: 12.0).toString()) }
     var gallonsText by remember { mutableStateOf((defaultPreset.gallons ?: 20.0).toString()) }
     var showDimensionsEditor by remember { mutableStateOf(false) }
-    var tankStage by remember { mutableStateOf(TankStageOption.PLANNING) }
+    var tankStage by remember { mutableStateOf(TankStage.PLANNING) }
     var tankNameError by remember { mutableStateOf<String?>(null) }
     var lengthError by remember { mutableStateOf(false) }
     var widthError by remember { mutableStateOf(false) }
@@ -364,7 +418,6 @@ fun OnboardingWizard(
         )
 
         val notesParts = buildList {
-            add(tankStage.noteText)
             if (effectiveIsPlanted && !hardwareSkipped && co2Choice == Co2ChoiceOption.LIQUID_CARBON) {
                 add("CO₂: Liquid carbon dosing")
             }
@@ -381,7 +434,9 @@ fun OnboardingWizard(
             notes = notesParts.joinToString("\n"),
             sizePreset = selectedPreset.name,
             isPlanted = normalizedFlags.isPlanted,
-            lightHoursPerDay = normalizedFlags.lightHoursPerDay
+            lightHoursPerDay = normalizedFlags.lightHoursPerDay,
+            tankStage = tankStage,
+            cyclingStartedAt = if (tankStage == TankStage.CYCLING) System.currentTimeMillis() else null
         )
 
         val filtrations = if (hardwareSkipped) {
@@ -456,13 +511,13 @@ fun OnboardingWizard(
                         )
                     }
                     Text(
-                        text = "Step ${currentStep + 1} of $totalSteps",
+                        text = "Step ${currentStep.displayIndex + 1} of $totalSteps",
                         style = MaterialTheme.typography.labelLarge,
                         color = AquaPrimary
                     )
                 }
                 LinearProgressIndicator(
-                    progress = { (currentStep + 1).toFloat() / totalSteps.toFloat() },
+                    progress = { (currentStep.displayIndex + 1).toFloat() / totalSteps.toFloat() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
@@ -479,7 +534,7 @@ fun OnboardingWizard(
             AnimatedContent(
                 targetState = currentStep,
                 transitionSpec = {
-                    if (targetState > initialState) {
+                    if (targetState.ordinal > initialState.ordinal) {
                         (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(240))) togetherWith
                             (slideOutHorizontally(tween(200)) { -it / 4 } + fadeOut(tween(180)))
                     } else {
@@ -491,11 +546,64 @@ fun OnboardingWizard(
                 modifier = Modifier.weight(1f)
             ) { step ->
                 when (step) {
-                    0 -> StepWelcomeAndPreferences(
+                    OnboardingStep.USER_TYPE -> StepUserTypeChoice(
+                        isNewUser = isNewUserSelection,
+                        onSelectNewUser = { isNewUserSelection = true },
+                        onSelectReturningUser = { isNewUserSelection = false }
+                    )
+
+                    OnboardingStep.RESTORE -> StepReturningUserRestore(
+                        devSyncState = devSyncState,
+                        isImportingJson = isImportingJson,
+                        jsonErrorMessage = restoreErrorMessage ?: jsonImportError,
+                        onLocalServerUrlChange = {
+                            restoreErrorMessage = null
+                            onDevSyncLocalServerUrlChange(it)
+                        },
+                        onRemoteServerUrlChange = {
+                            restoreErrorMessage = null
+                            onDevSyncRemoteServerUrlChange(it)
+                        },
+                        onHomeWifiSsidChange = onDevSyncHomeWifiSsidChange,
+                        onUseCurrentWifiSsid = onDevSyncUseCurrentWifiSsid,
+                        onApiKeyChange = {
+                            restoreErrorMessage = null
+                            onDevSyncApiKeyChange(it)
+                        },
+                        onTestConnection = onDevSyncTestConnection,
+                        onRestoreFromServer = {
+                            restoreErrorMessage = null
+                            scope.launch {
+                                val result = onDevSyncRestoreFromExport()
+                                result.fold(
+                                    onSuccess = {
+                                        onRestoredAndFinish()
+                                    },
+                                    onFailure = { err ->
+                                        restoreErrorMessage = err.localizedMessage
+                                            ?: "Could not restore from server. Check your address and API key."
+                                    }
+                                )
+                            }
+                        },
+                        onPickJsonBackup = {
+                            restoreErrorMessage = null
+                            onClearJsonImportError()
+                            jsonPickerLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onStartNormalSetup = {
+                            restoreErrorMessage = null
+                            onClearJsonImportError()
+                            currentStep = OnboardingStep.PREFERENCES
+                        }
+                    )
+
+                    OnboardingStep.PREFERENCES -> StepWelcomeAndPreferences(
                         isExperienced = isExperienced,
                         volumeUnit = volumeUnit,
                         temperatureUnit = temperatureUnit,
                         hardnessUnit = hardnessUnit,
+                        waterChangeMethod = waterChangeMethod,
                         onSelectExperienced = {
                             isExperienced = it
                             onToggleExperiencedKeeper(it)
@@ -511,10 +619,14 @@ fun OnboardingWizard(
                         onSelectHardnessUnit = { unit ->
                             hardnessUnit = unit
                             onSelectHardnessUnit(unit)
+                        },
+                        onSelectWaterChangeMethod = { method ->
+                            waterChangeMethod = method
+                            onSelectWaterChangeMethod(method)
                         }
                     )
 
-                    1 -> StepFirstTank(
+                    OnboardingStep.FIRST_TANK -> StepFirstTank(
                         currentDisplayFile = currentDisplayFile,
                         currentSourceFile = currentSourceFile,
                         photoUpdatedAt = photoDraft.photoUpdatedAt,
@@ -661,7 +773,7 @@ fun OnboardingWizard(
                         onStageChange = { tankStage = it }
                     )
 
-                    2 -> StepHardwareBoost(
+                    OnboardingStep.HARDWARE -> StepHardwareBoost(
                         waterType = waterType,
                         isPlanted = isPlanted,
                         selectedFilter = selectedFilter,
@@ -688,7 +800,7 @@ fun OnboardingWizard(
                         },
                         onSkipForNow = {
                             hardwareSkipped = true
-                            currentStep = 3
+                            currentStep = OnboardingStep.NOTIFICATIONS
                         }
                     )
 
@@ -743,14 +855,14 @@ fun OnboardingWizard(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (currentStep == totalSteps - 1) {
+                if (currentStep == OnboardingStep.NOTIFICATIONS) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = { currentStep = (currentStep - 1).coerceAtLeast(0) }
+                            onClick = { currentStep = OnboardingStep.HARDWARE }
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -791,9 +903,18 @@ fun OnboardingWizard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (currentStep > 0) {
+                        if (currentStep != OnboardingStep.USER_TYPE) {
                             OutlinedButton(
-                                onClick = { currentStep -= 1 }
+                                onClick = {
+                                    currentStep = when (currentStep) {
+                                        OnboardingStep.RESTORE -> OnboardingStep.USER_TYPE
+                                        OnboardingStep.PREFERENCES -> OnboardingStep.USER_TYPE
+                                        OnboardingStep.FIRST_TANK -> OnboardingStep.PREFERENCES
+                                        OnboardingStep.HARDWARE -> OnboardingStep.FIRST_TANK
+                                        OnboardingStep.NOTIFICATIONS -> OnboardingStep.HARDWARE
+                                        OnboardingStep.USER_TYPE -> OnboardingStep.USER_TYPE
+                                    }
+                                }
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -807,67 +928,84 @@ fun OnboardingWizard(
                             Spacer(Modifier.width(1.dp))
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (currentStep == 2) {
-                                TextButton(
-                                    onClick = {
-                                        hardwareSkipped = true
-                                        currentStep = 3
+                        if (currentStep != OnboardingStep.RESTORE) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (currentStep == OnboardingStep.HARDWARE) {
+                                    TextButton(
+                                        onClick = {
+                                            hardwareSkipped = true
+                                            currentStep = OnboardingStep.NOTIFICATIONS
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Skip for now",
+                                            color = AquaPrimary
+                                        )
                                     }
+                                }
+                                Button(
+                                    onClick = {
+                                        when (currentStep) {
+                                            OnboardingStep.USER_TYPE -> {
+                                                currentStep = if (isNewUserSelection) {
+                                                    OnboardingStep.PREFERENCES
+                                                } else {
+                                                    OnboardingStep.RESTORE
+                                                }
+                                            }
+                                            OnboardingStep.PREFERENCES -> {
+                                                currentStep = OnboardingStep.FIRST_TANK
+                                            }
+                                            OnboardingStep.FIRST_TANK -> {
+                                                val validName = tankName.trim().isNotEmpty()
+                                                val l = lengthText.toDoubleOrNull()
+                                                val w = widthText.toDoubleOrNull()
+                                                val h = heightText.toDoubleOrNull()
+                                                val g = gallonsText.toDoubleOrNull()
+                                                val invalidL = l == null || l <= 0.0
+                                                val invalidW = w == null || w <= 0.0
+                                                val invalidH = h == null || h <= 0.0
+                                                val invalidG = g == null || g <= 0.0
+                                                tankNameError = if (validName) null else "Please enter a tank name"
+                                                lengthError = invalidL
+                                                widthError = invalidW
+                                                heightError = invalidH
+                                                gallonsError = invalidG
+                                                if (invalidL || invalidW || invalidH || invalidG) {
+                                                    showDimensionsEditor = true
+                                                }
+                                                if (!validName || invalidL || invalidW || invalidH || invalidG) {
+                                                    return@Button
+                                                }
+                                                currentStep = OnboardingStep.HARDWARE
+                                            }
+                                            OnboardingStep.HARDWARE -> {
+                                                hardwareSkipped = false
+                                                currentStep = OnboardingStep.NOTIFICATIONS
+                                            }
+                                            OnboardingStep.RESTORE,
+                                            OnboardingStep.NOTIFICATIONS -> Unit
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AquaPrimary,
+                                        contentColor = OnAquaPrimary
+                                    )
                                 ) {
                                     Text(
-                                        text = "Skip for now",
-                                        color = AquaPrimary
+                                        text = if (currentStep == OnboardingStep.USER_TYPE) "Continue" else "Next",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            }
-                            Button(
-                                onClick = {
-                                    if (currentStep == 1) {
-                                        val validName = tankName.trim().isNotEmpty()
-                                        val l = lengthText.toDoubleOrNull()
-                                        val w = widthText.toDoubleOrNull()
-                                        val h = heightText.toDoubleOrNull()
-                                        val g = gallonsText.toDoubleOrNull()
-                                        val invalidL = l == null || l <= 0.0
-                                        val invalidW = w == null || w <= 0.0
-                                        val invalidH = h == null || h <= 0.0
-                                        val invalidG = g == null || g <= 0.0
-                                        tankNameError = if (validName) null else "Please enter a tank name"
-                                        lengthError = invalidL
-                                        widthError = invalidW
-                                        heightError = invalidH
-                                        gallonsError = invalidG
-                                        if (invalidL || invalidW || invalidH || invalidG) {
-                                            showDimensionsEditor = true
-                                        }
-                                        if (!validName || invalidL || invalidW || invalidH || invalidG) {
-                                            return@Button
-                                        }
-                                    }
-                                    if (currentStep == 2) {
-                                        hardwareSkipped = false
-                                    }
-                                    currentStep = (currentStep + 1).coerceAtMost(totalSteps - 1)
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AquaPrimary,
-                                    contentColor = OnAquaPrimary
-                                )
-                            ) {
-                                Text(
-                                    text = "Next",
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
                             }
                         }
                     }
@@ -923,23 +1061,286 @@ fun OnboardingWizard(
 }
 
 @Composable
+private fun OnboardingScrollContainer(
+    verticalSpacing: Dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scrollState = rememberScrollState()
+    val canScrollForward by remember(scrollState) {
+        derivedStateOf { scrollState.canScrollForward }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .aquaVerticalScrollbar(scrollState = scrollState)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            content = content
+        )
+
+        AquaBottomScrollScrim(
+            visible = canScrollForward,
+            backgroundColor = OceanAbyss
+        )
+
+        AquaScrollDownIndicator(
+            scrollState = scrollState,
+            bottomPadding = 6.dp
+        )
+    }
+}
+
+@Composable
+private fun StepUserTypeChoice(
+    isNewUser: Boolean,
+    onSelectNewUser: () -> Unit,
+    onSelectReturningUser: () -> Unit
+) {
+    OnboardingScrollContainer(verticalSpacing = 20.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Welcome to AquaTrack",
+                style = MaterialTheme.typography.labelLarge,
+                color = AquaPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Are you new to AquaTrack?",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Start fresh with a guided setup, or restore your existing tanks from a Web UI server or JSON backup.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExperienceChoiceCard(
+                title = "I'm new to AquaTrack",
+                subtitle = "Starts fresh — choose your units, add your first tank, and configure reminders.",
+                selected = isNewUser,
+                onClick = onSelectNewUser
+            )
+            ExperienceChoiceCard(
+                title = "I'm a returning user",
+                subtitle = "Restore existing tanks from an AquaTrack Web UI server or a JSON backup file.",
+                selected = !isNewUser,
+                onClick = onSelectReturningUser
+            )
+        }
+    }
+}
+
+@Composable
+private fun StepReturningUserRestore(
+    devSyncState: DevSyncUiState?,
+    isImportingJson: Boolean,
+    jsonErrorMessage: String?,
+    onLocalServerUrlChange: (String) -> Unit,
+    onRemoteServerUrlChange: (String) -> Unit,
+    onHomeWifiSsidChange: (String) -> Unit,
+    onUseCurrentWifiSsid: () -> String?,
+    onApiKeyChange: (String) -> Unit,
+    onTestConnection: () -> Unit,
+    onRestoreFromServer: () -> Unit,
+    onPickJsonBackup: () -> Unit,
+    onStartNormalSetup: () -> Unit
+) {
+    val statuses = AquaTrackThemeTokens.statusColors
+    val isBusy = (devSyncState?.isBusy == true) || isImportingJson
+
+    OnboardingScrollContainer(verticalSpacing = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Restore your tanks",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Do you have an AquaTrack Web UI server or a JSON backup file?",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // Option A: Restore from Web UI Server
+        Card(
+            colors = CardDefaults.cardColors(containerColor = OceanSlate),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDownload,
+                        contentDescription = null,
+                        tint = AquaPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Restore from Web UI Server",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = "Connect to your self-hosted AquaTrack server to pull your tanks and enable background sync immediately.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (devSyncState != null) {
+                    if (devSyncState.isBusy) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        devSyncState.activeActionLabel?.let { label ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    DevSyncServerSettingsFields(
+                        state = devSyncState,
+                        onLocalServerUrlChange = onLocalServerUrlChange,
+                        onRemoteServerUrlChange = onRemoteServerUrlChange,
+                        onHomeWifiSsidChange = onHomeWifiSsidChange,
+                        onUseCurrentWifiSsid = onUseCurrentWifiSsid,
+                        onApiKeyChange = onApiKeyChange,
+                        onTestConnection = onTestConnection,
+                        onRestoreFromExport = onRestoreFromServer,
+                        restoreButtonIsPrimary = true
+                    )
+
+                    devSyncState.statusMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = statuses.optimal.accent
+                        )
+                    }
+
+                    devSyncState.errorMessage?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+
+        // Option B: Import JSON Backup File
+        Card(
+            colors = CardDefaults.cardColors(containerColor = OceanSlate),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = null,
+                        tint = AquaPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Import JSON Backup File",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = "Pick a previously exported aquatrack-backup-*.json file from your device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (isImportingJson) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                OutlinedButton(
+                    onClick = onPickJsonBackup,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import File", maxLines = 1, softWrap = false)
+                }
+
+                jsonErrorMessage?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+
+        // Option C: Bypass restore and start normal setup
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            TextButton(
+                onClick = onStartNormalSetup,
+                enabled = !isBusy
+            ) {
+                Text(
+                    text = "I don't have either — start normal setup",
+                    color = AquaPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun StepWelcomeAndPreferences(
     isExperienced: Boolean,
     volumeUnit: VolumeUnit,
     temperatureUnit: TemperatureUnit,
     hardnessUnit: HardnessUnit,
+    waterChangeMethod: WaterChangeMethod,
     onSelectExperienced: (Boolean) -> Unit,
     onSelectVolumeUnit: (VolumeUnit) -> Unit,
     onSelectTemperatureUnit: (TemperatureUnit) -> Unit,
-    onSelectHardnessUnit: (HardnessUnit) -> Unit
+    onSelectHardnessUnit: (HardnessUnit) -> Unit,
+    onSelectWaterChangeMethod: (WaterChangeMethod) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    OnboardingScrollContainer(verticalSpacing = 18.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = "Welcome to AquaTrack",
@@ -1015,6 +1416,30 @@ private fun StepWelcomeAndPreferences(
                     selected = hardnessUnit,
                     optionLabel = { it.displayLabel },
                     onSelect = onSelectHardnessUnit
+                )
+            }
+        }
+
+        // Water Change Method
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Water Change Method",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "How do you refill your tank? This controls conditioner dosing math.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            WaterChangeMethod.entries.forEach { method ->
+                ExperienceChoiceCard(
+                    title = method.displayLabel,
+                    subtitle = method.description,
+                    selected = waterChangeMethod == method,
+                    onClick = { onSelectWaterChangeMethod(method) }
                 )
             }
         }
@@ -1132,7 +1557,7 @@ private fun StepFirstTank(
     widthError: Boolean,
     heightError: Boolean,
     gallonsError: Boolean,
-    tankStage: TankStageOption,
+    tankStage: TankStage,
     onTankNameChange: (String) -> Unit,
     onWaterTypeChange: (WaterType) -> Unit,
     onIsPlantedChange: (Boolean) -> Unit,
@@ -1143,15 +1568,9 @@ private fun StepFirstTank(
     onHeightChange: (String) -> Unit,
     onGallonsChange: (String) -> Unit,
     onCalcVolClick: () -> Unit,
-    onStageChange: (TankStageOption) -> Unit
+    onStageChange: (TankStage) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    OnboardingScrollContainer(verticalSpacing = 16.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = "Your First Tank",
@@ -1233,48 +1652,10 @@ private fun StepFirstTank(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Current Stage",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            TankStageOption.entries.forEach { stage ->
-                val selected = tankStage == stage
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onStageChange(stage) },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (selected) AquaPrimaryContainer.copy(alpha = 0.55f) else OceanSlate
-                    ),
-                    border = BorderStroke(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) AquaPrimary else MaterialTheme.colorScheme.outlineVariant
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onStageChange(stage) }
-                        )
-                        Text(
-                            text = stage.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                }
-            }
-        }
+        TankStageSelector(
+            selectedStage = tankStage,
+            onStageChange = onStageChange
+        )
     }
 }
 
@@ -1294,13 +1675,7 @@ private fun StepHardwareBoost(
     onSkipForNow: () -> Unit
 ) {
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    OnboardingScrollContainer(verticalSpacing = 16.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1513,13 +1888,7 @@ private fun StepNotificationsAndReady(
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    OnboardingScrollContainer(verticalSpacing = 18.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = "Notifications & Ready",

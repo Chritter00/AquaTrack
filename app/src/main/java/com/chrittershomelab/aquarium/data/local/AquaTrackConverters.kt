@@ -11,6 +11,7 @@ import com.chrittershomelab.aquarium.domain.model.PlantFeedingType
 import com.chrittershomelab.aquarium.domain.model.ReminderType
 import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.domain.model.WaterType
 
 class AquaTrackConverters {
@@ -20,6 +21,13 @@ class AquaTrackConverters {
     @TypeConverter
     fun toWaterType(value: String): WaterType =
         WaterType.parseWithLegacyPlantedFlag(value).first
+
+    @TypeConverter
+    fun fromTankStage(value: TankStage): String = value.name
+
+    @TypeConverter
+    fun toTankStage(value: String?): TankStage =
+        value?.let { runCatching { TankStage.valueOf(it) }.getOrNull() } ?: TankStage.ESTABLISHED
 
     @TypeConverter
     fun fromSpeciesCategory(value: SpeciesCategory): String = value.name

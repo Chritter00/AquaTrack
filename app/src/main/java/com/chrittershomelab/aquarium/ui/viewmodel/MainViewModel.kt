@@ -20,6 +20,8 @@ import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.domain.WaterChangeMethod
+import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.reminders.ConfigurableNotificationStyle
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.dismissWaterChangeBanner
@@ -38,6 +40,7 @@ data class BackupSettingsUiState(
     val volumeUnit: VolumeUnit = VolumeUnit.GALLONS,
     val temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT,
     val hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
+    val waterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS,
     val isExperiencedKeeper: Boolean = false,
     val waterChangeNotificationStyle: ConfigurableNotificationStyle = ConfigurableNotificationStyle.PROGRESS_LIVE_UPDATE,
     val waterTestNotificationStyle: ConfigurableNotificationStyle = ConfigurableNotificationStyle.PROGRESS_LIVE_UPDATE,
@@ -63,6 +66,7 @@ class MainViewModel(
     private val volumeUnitFlow: MutableStateFlow<VolumeUnit>,
     private val temperatureUnitFlow: MutableStateFlow<TemperatureUnit>,
     private val hardnessUnitFlow: MutableStateFlow<HardnessUnit>,
+    private val waterChangeMethodFlow: MutableStateFlow<WaterChangeMethod>,
     private val isExperiencedKeeperFlow: MutableStateFlow<Boolean>,
     private val localAlertsEnabledFlow: MutableStateFlow<Boolean>,
     private val tankBannerStatesFlow: MutableStateFlow<Map<Long, TankBioloadBannerState>>,
@@ -82,6 +86,8 @@ class MainViewModel(
     val temperatureUnit: StateFlow<TemperatureUnit> = temperatureUnitFlow.asStateFlow()
 
     val hardnessUnit: StateFlow<HardnessUnit> = hardnessUnitFlow.asStateFlow()
+
+    val waterChangeMethod: StateFlow<WaterChangeMethod> = waterChangeMethodFlow.asStateFlow()
 
     val isExperiencedKeeper: StateFlow<Boolean> = isExperiencedKeeperFlow.asStateFlow()
 
@@ -107,6 +113,7 @@ class MainViewModel(
             volumeUnit = preferences.getVolumeUnit(),
             temperatureUnit = preferences.getTemperatureUnit(),
             hardnessUnit = preferences.getHardnessUnit(),
+            waterChangeMethod = preferences.getWaterChangeMethod(),
             isExperiencedKeeper = preferences.isExperiencedKeeper(),
             waterChangeNotificationStyle = preferences.getWaterChangeNotificationStyle(),
             waterTestNotificationStyle = preferences.getWaterTestNotificationStyle()
@@ -184,6 +191,17 @@ class MainViewModel(
         }
     }
 
+    fun markTankAsCycled(tank: TankEntity) {
+        viewModelScope.launch {
+            repository.saveTank(
+                tank.copy(
+                    tankStage = TankStage.ESTABLISHED,
+                    cyclingStartedAt = null
+                )
+            )
+        }
+    }
+
     fun saveTankWithFiltrations(
         tank: TankEntity,
         filtrations: List<TankFiltrationEntity>,
@@ -234,10 +252,12 @@ class MainViewModel(
         val currentVolumeUnit = preferences.getVolumeUnit()
         val currentTempUnit = preferences.getTemperatureUnit()
         val currentHardnessUnit = preferences.getHardnessUnit()
+        val currentWaterChangeMethod = preferences.getWaterChangeMethod()
         val currentExperienced = preferences.isExperiencedKeeper()
         volumeUnitFlow.value = currentVolumeUnit
         temperatureUnitFlow.value = currentTempUnit
         hardnessUnitFlow.value = currentHardnessUnit
+        waterChangeMethodFlow.value = currentWaterChangeMethod
         isExperiencedKeeperFlow.value = currentExperienced
         _backupSettingsState.update {
             it.copy(
@@ -246,6 +266,7 @@ class MainViewModel(
                 volumeUnit = currentVolumeUnit,
                 temperatureUnit = currentTempUnit,
                 hardnessUnit = currentHardnessUnit,
+                waterChangeMethod = currentWaterChangeMethod,
                 isExperiencedKeeper = currentExperienced
             )
         }
@@ -259,6 +280,7 @@ class MainViewModel(
                     volumeUnit = preferences.getVolumeUnit(),
                     temperatureUnit = preferences.getTemperatureUnit(),
                     hardnessUnit = preferences.getHardnessUnit(),
+                    waterChangeMethod = preferences.getWaterChangeMethod(),
                     isExperiencedKeeper = preferences.isExperiencedKeeper(),
                     waterChangeNotificationStyle = preferences.getWaterChangeNotificationStyle(),
                     waterTestNotificationStyle = preferences.getWaterTestNotificationStyle()
@@ -327,6 +349,12 @@ class MainViewModel(
         preferences.setHardnessUnit(unit)
         hardnessUnitFlow.value = unit
         _backupSettingsState.update { it.copy(hardnessUnit = unit) }
+    }
+
+    fun setWaterChangeMethod(method: WaterChangeMethod) {
+        preferences.setWaterChangeMethod(method)
+        waterChangeMethodFlow.value = method
+        _backupSettingsState.update { it.copy(waterChangeMethod = method) }
     }
 
     fun setExperiencedKeeper(enabled: Boolean) {
@@ -408,12 +436,21 @@ class MainViewModel(
     suspend fun generateBackupJson(): String = backupManager.exportToJson()
 
     fun importBackupFromUri(uri: Uri, replaceExisting: Boolean) {
+        importBackupFromUriWithResult(uri, replaceExisting) {}
+    }
+
+    fun importBackupFromUriWithResult(
+        uri: Uri,
+        replaceExisting: Boolean,
+        onResult: (Result<com.chrittershomelab.aquarium.data.backup.BackupImportSummary>) -> Unit
+    ) {
         _backupSettingsState.update {
             it.copy(isExportingOrImporting = true, statusMessage = null, errorMessage = null)
         }
         viewModelScope.launch {
             val result = backupManager.importFromUri(uri, replaceExisting)
             handleImportResult(result)
+            onResult(result)
         }
     }
 

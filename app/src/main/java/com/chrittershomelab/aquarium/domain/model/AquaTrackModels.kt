@@ -31,6 +31,49 @@ enum class WaterType(val displayName: String) {
     }
 }
 
+enum class TankStage(val displayName: String) {
+    PLANNING("Planning / Setting up"),
+    CYCLING("Currently cycling"),
+    ESTABLISHED("Established");
+
+    companion object {
+        private val LEGACY_STAGE_REGEX = Regex("""^stage\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Parses a legacy `"Stage: ..."` line from a tank's free-text Equipment / Notes field.
+         * Returns the parsed [TankStage] (or `null` if no legacy stage line was present) paired
+         * with the notes string with any matching stage line(s) stripped out.
+         */
+        fun parseLegacyStageFromNotes(notes: String): Pair<TankStage?, String> {
+            if (notes.isBlank()) return null to notes
+            var parsedStage: TankStage? = null
+            val remainingLines = mutableListOf<String>()
+            for (line in notes.lines()) {
+                val match = LEGACY_STAGE_REGEX.matchEntire(line.trim())
+                if (match != null) {
+                    val value = match.groupValues[1].trim().lowercase()
+                    if (parsedStage == null) {
+                        parsedStage = when {
+                            value.contains("planning") || value.contains("setting up") || value.contains("setup") -> PLANNING
+                            value.contains("cycling") || value.contains("cycle") -> CYCLING
+                            value.contains("established") || value.contains("cycled") -> ESTABLISHED
+                            else -> null
+                        }
+                    }
+                } else {
+                    remainingLines.add(line)
+                }
+            }
+            val cleanedNotes = if (parsedStage != null) {
+                remainingLines.joinToString("\n").trim()
+            } else {
+                notes
+            }
+            return parsedStage to cleanedNotes
+        }
+    }
+}
+
 /**
  * Normalized water-type and freshwater-only planted tank flags.
  * Enforces the conditional invariant:

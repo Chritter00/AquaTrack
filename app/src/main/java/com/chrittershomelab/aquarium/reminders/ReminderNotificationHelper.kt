@@ -23,8 +23,13 @@ import com.chrittershomelab.aquarium.MainActivity
 import com.chrittershomelab.aquarium.R
 import com.chrittershomelab.aquarium.data.local.AppPreferences
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
+import com.chrittershomelab.aquarium.domain.GuidedMaintenanceCalculator
+import com.chrittershomelab.aquarium.domain.model.GrowthRate
 import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.domain.model.SpeciesCategory
 import java.util.Locale
 
 object ReminderNotificationHelper {
@@ -317,7 +322,7 @@ object ReminderNotificationHelper {
             buildString {
                 append("Drain $targetPct%")
                 if (drainedGallons != null) {
-                    append(" (${com.chrittershomelab.aquarium.domain.GuidedMaintenanceCalculator.formatGallons(drainedGallons)})")
+                    append(" (${GuidedMaintenanceCalculator.formatGallons(drainedGallons)})")
                 }
                 if (no3Scaled) {
                     append(" • NO₃-scaled")
@@ -455,7 +460,8 @@ object ReminderNotificationHelper {
         return builder
     }
 
-    private data class MetricItem(
+    @VisibleForTesting
+    internal data class MetricItem(
         val label: String,
         val value: String,
         val unit: String? = null
@@ -605,7 +611,10 @@ object ReminderNotificationHelper {
         latestWaterLog: WaterLogEntity? = null,
         bypassDeduplication: Boolean = false,
         tankGallons: Double? = null,
-        maxNitratePpm: Double? = null
+        maxNitratePpm: Double? = null,
+        lightHoursPerDay: Float? = null,
+        stockItems: List<TankStockWithSpecies> = emptyList(),
+        filtrations: List<TankFiltrationEntity> = emptyList()
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -630,6 +639,7 @@ object ReminderNotificationHelper {
         val channelSpec = channelSpecFor(reminder.type)
         val notifId = notificationId(reminder.id)
         val contentPendingIntent = buildContentPendingIntent(context, notifId, reminder.tankId)
+        val resolvedTitle = reminder.title.ifBlank { reminder.type.displayName }
 
         val scheduleText = buildString {
             append(
@@ -657,37 +667,60 @@ object ReminderNotificationHelper {
         when (reminder.type) {
             ReminderType.FERT_DOSE -> {
                 val subText = "Fertilizer Dose • $scheduleText"
+                val metrics = buildDosingMetrics(
+                    title = resolvedTitle,
+                    lightHoursPerDay = lightHoursPerDay
+                )
+                val bigText = buildString {
+                    if (metrics.isNotEmpty()) {
+                        append(metrics.joinToString(" • ") { m ->
+                            if (m.unit.isNullOrEmpty()) "${m.label}: ${m.value}" else "${m.label}: ${m.value} ${m.unit}"
+                        })
+                        append("\n")
+                    }
+                    append("$resolvedTitle for $tankName.")
+                    latestWaterLog?.let { log ->
+                        append("\nLatest water: ${formatWaterLogSummary(log)}")
+                    }
+                }
                 builder
-                    .setContentTitle(reminder.title.ifBlank { "Add Potassium" })
+                    .setContentTitle(resolvedTitle)
                     .setContentText(subText)
                     .setAutoCancel(true)
-                applyMetricStyle(
-                    context = context,
-                    builder = builder,
-                    metrics = listOf(
-                        MetricItem(label = "Dose", value = "4", unit = "mL"),
-                        MetricItem(label = "K+", value = "12", unit = "ppm"),
-                        MetricItem(label = "Light", value = "6.5", unit = "h")
-                    ),
-                    subText = subText,
-                    fallbackBigText = buildString {
-                        append("Dose: 4 mL • K+: 12 ppm • Light: 6.5h\n")
-                        append("${reminder.title} for $tankName.")
-                        latestWaterLog?.let { log ->
-                            append("\nLatest water: ${formatWaterLogSummary(log)}")
-                        }
-                    },
-                    reminderId = reminder.id,
-                    notificationId = notifId,
-                    completeRequestCode = markCompleteRequestCode(reminder.id),
-                    snooze15mRequestCode = snooze15mRequestCode(reminder.id),
-                    snooze1hRequestCode = snooze1hRequestCode(reminder.id)
-                )
+                if (metrics.isNotEmpty()) {
+                    applyMetricStyle(
+                        context = context,
+                        builder = builder,
+                        metrics = metrics,
+                        subText = subText,
+                        fallbackBigText = bigText,
+                        reminderId = reminder.id,
+                        notificationId = notifId,
+                        completeRequestCode = markCompleteRequestCode(reminder.id),
+                        snooze15mRequestCode = snooze15mRequestCode(reminder.id),
+                        snooze1hRequestCode = snooze1hRequestCode(reminder.id)
+                    )
+                } else {
+                    applyActionableSnoozeActions(
+                        context = context,
+                        builder = builder,
+                        reminderId = reminder.id,
+                        notificationId = notifId,
+                        completeRequestCode = markCompleteRequestCode(reminder.id),
+                        snooze15mRequestCode = snooze15mRequestCode(reminder.id),
+                        snooze1hRequestCode = snooze1hRequestCode(reminder.id),
+                        bigText = bigText
+                    )
+                }
             }
 
             ReminderType.FEEDING -> {
+                val bigText = buildFeedingBigText(
+                    tankName = tankName,
+                    stockItems = stockItems
+                )
                 builder
-                    .setContentTitle(reminder.title.ifBlank { "Daily Feed Fish" })
+                    .setContentTitle(resolvedTitle)
                     .setContentText("Feed Fish • $scheduleText")
                     .setAutoCancel(true)
                 applyActionableSnoozeActions(
@@ -698,13 +731,18 @@ object ReminderNotificationHelper {
                     completeRequestCode = markCompleteRequestCode(reminder.id),
                     snooze15mRequestCode = snooze15mRequestCode(reminder.id),
                     snooze1hRequestCode = snooze1hRequestCode(reminder.id),
-                    bigText = "Time to feed $tankName. Check that all fish and bottom feeders are active."
+                    bigText = bigText
                 )
             }
 
             ReminderType.FILTER_CLEAN -> {
+                val bigText = buildFilterCleanBigText(
+                    title = resolvedTitle,
+                    tankName = tankName,
+                    filtrations = filtrations
+                )
                 builder
-                    .setContentTitle(reminder.title.ifBlank { "Polishing Pad Replacement" })
+                    .setContentTitle(resolvedTitle)
                     .setContentText("Filter Clean • $scheduleText")
                     .setAutoCancel(true)
                 applyActionableSnoozeActions(
@@ -715,13 +753,18 @@ object ReminderNotificationHelper {
                     completeRequestCode = markCompleteRequestCode(reminder.id),
                     snooze15mRequestCode = snooze15mRequestCode(reminder.id),
                     snooze1hRequestCode = snooze1hRequestCode(reminder.id),
-                    bigText = "Replace fine filter floss/polishing pad for $tankName to restore flow. Rinse biological media in old tank water only."
+                    bigText = bigText
                 )
             }
 
             ReminderType.PLANT_TRIM -> {
+                val bigText = buildPlantTrimBigText(
+                    title = resolvedTitle,
+                    tankName = tankName,
+                    stockItems = stockItems
+                )
                 builder
-                    .setContentTitle(reminder.title.ifBlank { "Trim Stem Plants" })
+                    .setContentTitle(resolvedTitle)
                     .setContentText("Plant Trim • $scheduleText")
                     .setAutoCancel(true)
                 applyActionableSnoozeActions(
@@ -732,13 +775,13 @@ object ReminderNotificationHelper {
                     completeRequestCode = markCompleteRequestCode(reminder.id),
                     snooze15mRequestCode = snooze15mRequestCode(reminder.id),
                     snooze1hRequestCode = snooze1hRequestCode(reminder.id),
-                    bigText = "Trim stem plants in $tankName to encourage denser mid-ground growth and keep water flow unobstructed."
+                    bigText = bigText
                 )
             }
 
             ReminderType.WATER_CHANGE -> {
                 val style = appPreferences.getWaterChangeNotificationStyle()
-                val plan = com.chrittershomelab.aquarium.domain.GuidedMaintenanceCalculator.resolveWaterChangePlan(
+                val plan = GuidedMaintenanceCalculator.resolveWaterChangePlan(
                     reminder = reminder,
                     tankGallons = tankGallons ?: 0.0,
                     latestNitratePpm = latestWaterLog?.nitratePpm,
@@ -752,7 +795,7 @@ object ReminderNotificationHelper {
                             context = context,
                             builder = builder,
                             type = ReminderType.WATER_CHANGE,
-                            title = reminder.title.ifBlank { "Water Change" },
+                            title = resolvedTitle,
                             reminderId = reminder.id,
                             notificationId = notifId,
                             tankId = reminder.tankId,
@@ -769,31 +812,52 @@ object ReminderNotificationHelper {
                     }
 
                     ConfigurableNotificationStyle.METRIC_STYLE -> {
-                        val no3Value = latestWaterLog?.let {
-                            String.format(Locale.US, "%.0f", it.nitratePpm)
-                        } ?: "35"
-                        val tempValue = latestWaterLog?.let {
-                            String.format(Locale.US, "%.0f", it.tempF)
-                        } ?: "76"
-                        val phValue = latestWaterLog?.let {
-                            String.format(Locale.US, "%.1f", it.ph)
-                        } ?: "6.8"
-                        val subText = "$targetPct% WC • Nitrate-scaled"
+                        val no3Value = latestWaterLog?.let { formatPpm(it.nitratePpm) } ?: "--"
+                        val tempValue = latestWaterLog?.let { formatTemp(it.tempF) } ?: "--"
+                        val phValue = latestWaterLog?.let { formatPh(it.ph) } ?: "--"
+                        val subText = buildString {
+                            append("$targetPct% WC")
+                            if (plan.isNo3ScaledApplied) {
+                                append(" • NO₃-scaled")
+                            }
+                        }
+                        val contentText = buildString {
+                            append("$targetPct% WC")
+                            if (drainedGal != null) {
+                                append(" (${GuidedMaintenanceCalculator.formatGallons(drainedGal)})")
+                            }
+                            if (plan.isNo3ScaledApplied) {
+                                append(" • NO₃-scaled")
+                            }
+                        }
+                        val no3Display = if (latestWaterLog != null) "$no3Value ppm" else "--"
+                        val tempDisplay = if (latestWaterLog != null) "$tempValue°F" else "--"
+                        val volumeDetail = drainedGal?.let {
+                            " (~${GuidedMaintenanceCalculator.formatGallons(it)})"
+                        }.orEmpty()
 
                         builder
-                            .setContentTitle("Water Change")
-                            .setContentText("$targetPct% WC • Nitrate (NO₃)-scaled")
+                            .setContentTitle(resolvedTitle)
+                            .setContentText(contentText)
                             .setAutoCancel(true)
                         applyMetricStyle(
                             context = context,
                             builder = builder,
                             metrics = listOf(
-                                MetricItem(label = "NO₃", value = no3Value, unit = "ppm"),
-                                MetricItem(label = "Temp", value = tempValue, unit = "°F"),
+                                MetricItem(
+                                    label = "NO₃",
+                                    value = no3Value,
+                                    unit = if (latestWaterLog != null) "ppm" else ""
+                                ),
+                                MetricItem(
+                                    label = "Temp",
+                                    value = tempValue,
+                                    unit = if (latestWaterLog != null) "°F" else ""
+                                ),
                                 MetricItem(label = "pH", value = phValue)
                             ),
                             subText = subText,
-                            fallbackBigText = "NO₃: $no3Value ppm • Temp: $tempValue°F • pH: $phValue\nScheduled $targetPct% water change for $tankName. Tap Done once refilled and dechlorinated.",
+                            fallbackBigText = "NO₃: $no3Display • Temp: $tempDisplay • pH: $phValue\nScheduled $targetPct% water change$volumeDetail for $tankName. Tap Done once refilled and dechlorinated.",
                             reminderId = reminder.id,
                             notificationId = notifId,
                             completeRequestCode = markCompleteRequestCode(reminder.id),
@@ -812,7 +876,7 @@ object ReminderNotificationHelper {
                             context = context,
                             builder = builder,
                             type = ReminderType.WATER_TEST,
-                            title = "Water Test",
+                            title = resolvedTitle,
                             reminderId = reminder.id,
                             notificationId = notifId,
                             tankId = reminder.tankId,
@@ -826,31 +890,40 @@ object ReminderNotificationHelper {
                     }
 
                     ConfigurableNotificationStyle.METRIC_STYLE -> {
-                        val nh3Value = latestWaterLog?.let {
-                            String.format(Locale.US, "%.0f", it.ammoniaPpm)
-                        } ?: "0"
-                        val no2Value = latestWaterLog?.let {
-                            String.format(Locale.US, "%.0f", it.nitritePpm)
-                        } ?: "0"
-                        val no3Value = latestWaterLog?.let {
-                            String.format(Locale.US, "%.0f", it.nitratePpm)
-                        } ?: "35"
+                        val nh3Value = latestWaterLog?.let { formatPpm(it.ammoniaPpm) } ?: "--"
+                        val no2Value = latestWaterLog?.let { formatPpm(it.nitritePpm) } ?: "--"
+                        val no3Value = latestWaterLog?.let { formatPpm(it.nitratePpm) } ?: "--"
+                        val nh3Display = if (latestWaterLog != null) "$nh3Value ppm" else "--"
+                        val no2Display = if (latestWaterLog != null) "$no2Value ppm" else "--"
+                        val no3Display = if (latestWaterLog != null) "$no3Value ppm" else "--"
                         val subText = "NH₃, NO₂, NO₃ check • $scheduleText"
 
                         builder
-                            .setContentTitle("Water Test")
+                            .setContentTitle(resolvedTitle)
                             .setContentText("NH₃, NO₂, NO₃ check")
                             .setAutoCancel(true)
                         applyMetricStyle(
                             context = context,
                             builder = builder,
                             metrics = listOf(
-                                MetricItem(label = "NH₃", value = nh3Value, unit = "ppm"),
-                                MetricItem(label = "NO₂", value = no2Value, unit = "ppm"),
-                                MetricItem(label = "NO₃", value = no3Value, unit = "ppm")
+                                MetricItem(
+                                    label = "NH₃",
+                                    value = nh3Value,
+                                    unit = if (latestWaterLog != null) "ppm" else ""
+                                ),
+                                MetricItem(
+                                    label = "NO₂",
+                                    value = no2Value,
+                                    unit = if (latestWaterLog != null) "ppm" else ""
+                                ),
+                                MetricItem(
+                                    label = "NO₃",
+                                    value = no3Value,
+                                    unit = if (latestWaterLog != null) "ppm" else ""
+                                )
                             ),
                             subText = subText,
-                            fallbackBigText = "NH₃: $nh3Value ppm • NO₂: $no2Value ppm • NO₃: $no3Value ppm\nRun your test kit check for $tankName to confirm NH₃, NO₂, and NO₃ levels.",
+                            fallbackBigText = "NH₃: $nh3Display • NO₂: $no2Display • NO₃: $no3Display\nRun your test kit check for $tankName to confirm NH₃, NO₂, and NO₃ levels.",
                             reminderId = reminder.id,
                             notificationId = notifId,
                             completeRequestCode = markCompleteRequestCode(reminder.id),
@@ -863,15 +936,15 @@ object ReminderNotificationHelper {
 
             ReminderType.CUSTOM -> {
                 val bigText = buildString {
-                    append("${reminder.title} for $tankName\n")
+                    append("$resolvedTitle for $tankName\n")
                     append("Schedule: $scheduleText")
                     latestWaterLog?.let { log ->
                         append("\nLatest water: ${formatWaterLogSummary(log)}")
                     }
                 }
                 builder
-                    .setContentTitle("${reminder.type.displayName} Due")
-                    .setContentText("$tankName • ${reminder.title}")
+                    .setContentTitle(resolvedTitle)
+                    .setContentText("$tankName • $scheduleText")
                     .setAutoCancel(true)
                 applyActionableSnoozeActions(
                     context = context,
@@ -1243,17 +1316,178 @@ object ReminderNotificationHelper {
         activeRingtone = null
     }
 
+    @VisibleForTesting
+    internal fun formatPpm(value: Double): String {
+        val rounded = kotlin.math.round(value * 100.0) / 100.0
+        return when {
+            rounded % 1.0 == 0.0 -> "${rounded.toInt()}"
+            (rounded * 10.0) % 1.0 == 0.0 -> String.format(Locale.US, "%.1f", rounded)
+            else -> String.format(Locale.US, "%.2f", rounded)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun formatTemp(value: Double): String {
+        val rounded = kotlin.math.round(value * 10.0) / 10.0
+        return if (rounded % 1.0 == 0.0) {
+            "${rounded.toInt()}"
+        } else {
+            String.format(Locale.US, "%.1f", rounded)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun formatPh(value: Double): String = String.format(Locale.US, "%.1f", value)
+
+    @VisibleForTesting
+    internal fun buildDosingMetrics(
+        title: String,
+        lightHoursPerDay: Float?
+    ): List<MetricItem> {
+        val metrics = mutableListOf<MetricItem>()
+        val doseRegex = Regex("""(\d+(?:\.\d+)?)\s*(mL|ml|drops?|tsp|tbsp|capfuls?|pumps?|g|mg)\b""", RegexOption.IGNORE_CASE)
+        doseRegex.find(title)?.let { match ->
+            val value = match.groupValues[1]
+            val rawUnit = match.groupValues[2]
+            val unit = if (rawUnit.equals("ml", ignoreCase = true)) "mL" else rawUnit.lowercase(Locale.US)
+            metrics.add(MetricItem(label = "Dose", value = value, unit = unit))
+        }
+        val ppmRegex = Regex("""(\d+(?:\.\d+)?)\s*ppm\b""", RegexOption.IGNORE_CASE)
+        ppmRegex.find(title)?.let { match ->
+            metrics.add(MetricItem(label = "Target", value = match.groupValues[1], unit = "ppm"))
+        }
+        if (lightHoursPerDay != null && lightHoursPerDay > 0f) {
+            val formattedLight = if (lightHoursPerDay % 1f == 0f) {
+                "${lightHoursPerDay.toInt()}"
+            } else {
+                String.format(Locale.US, "%.1f", lightHoursPerDay)
+            }
+            metrics.add(MetricItem(label = "Light", value = formattedLight, unit = "h"))
+        }
+        return metrics
+    }
+
+    private val BOTTOM_DWELLER_KEYWORDS = listOf(
+        "cory", "corydoras", "pleco", "ancistrus", "otocinclus", "loach", "kuhli",
+        "botia", "catfish", "pictus", "synodontis", "whiptail", "farlowella", "goby",
+        "gobies", "hillstream", "shrimp", "neocaridina", "caridina", "amano", "snail",
+        "nerite", "ramshorn", "assassin snail", "crayfish", "crab", "bichir", "ropefish",
+        "eel", "garra", "algae eater", "sturisoma", "rineloricaria", "sewellia"
+    )
+
+    @VisibleForTesting
+    internal fun hasBottomDwellers(stockItems: List<TankStockWithSpecies>): Boolean {
+        return stockItems.any { item ->
+            if (item.species.category == SpeciesCategory.PLANT) return@any false
+            if (item.species.category == SpeciesCategory.INVERTEBRATE) return@any true
+            val combined = "${item.species.commonName} ${item.species.scientificName}".lowercase(Locale.US)
+            BOTTOM_DWELLER_KEYWORDS.any { keyword -> combined.contains(keyword) }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun buildFeedingBigText(
+        tankName: String,
+        stockItems: List<TankStockWithSpecies>
+    ): String {
+        val fauna = stockItems.filter { it.species.category != SpeciesCategory.PLANT }
+        if (fauna.isEmpty()) {
+            return "Time to feed $tankName. Check that all fish in $tankName are active and eating."
+        }
+        val names = fauna.map { it.species.commonName }.distinct()
+        val hasBottom = hasBottomDwellers(fauna)
+        return when {
+            hasBottom -> "Time to feed $tankName. Check that all fish and bottom dwellers are active and eating."
+            names.size <= 3 -> "Time to feed $tankName. Check that ${names.joinToString(", ")} are active and eating."
+            else -> "Time to feed $tankName. Check that all fish in $tankName are active and eating."
+        }
+    }
+
+    @VisibleForTesting
+    internal fun buildFilterCleanBigText(
+        title: String,
+        tankName: String,
+        filtrations: List<TankFiltrationEntity>
+    ): String {
+        val filterContext = buildString {
+            append(title)
+            filtrations.filter { it.enabled }.forEach { f ->
+                append(" ")
+                append(f.label)
+                append(" ")
+                append(f.filterType.displayName)
+            }
+        }.lowercase(Locale.US)
+
+        val mentionsFlossOrPad = listOf("floss", "polishing", "pad").any { filterContext.contains(it) }
+        val mentionsBioRings = listOf("ring", "ceramic", "biological").any { filterContext.contains(it) }
+        val enabledLabels = filtrations
+            .filter { it.enabled }
+            .map { it.label.takeIf { label -> label.isNotBlank() } ?: it.filterType.displayName }
+            .distinct()
+
+        return buildString {
+            append("$title is due for $tankName.")
+            if (enabledLabels.isNotEmpty()) {
+                append(" Filter: ${enabledLabels.joinToString(", ")}.")
+            }
+            if (mentionsFlossOrPad) {
+                append(" Inspect or replace the floss/polishing pad to restore flow.")
+            }
+            if (mentionsBioRings) {
+                append(" Rinse biological rings in old tank water only.")
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun rankPlantsForTrimming(stockItems: List<TankStockWithSpecies>): List<Pair<String, GrowthRate>> {
+        return stockItems
+            .filter { it.species.category == SpeciesCategory.PLANT }
+            .distinctBy { it.species.commonName.lowercase(Locale.US) }
+            .sortedByDescending { item ->
+                val growthScore = when (item.species.growthRate) {
+                    GrowthRate.FAST -> 30
+                    GrowthRate.MEDIUM -> 20
+                    GrowthRate.SLOW -> 10
+                }
+                val floaterBonus = if (item.species.isFloater) 5 else 0
+                growthScore + floaterBonus
+            }
+            .map { it.species.commonName to it.species.growthRate }
+    }
+
+    @VisibleForTesting
+    internal fun buildPlantTrimBigText(
+        title: String,
+        tankName: String,
+        stockItems: List<TankStockWithSpecies>
+    ): String {
+        val rankedPlants = rankPlantsForTrimming(stockItems)
+        if (rankedPlants.isEmpty()) {
+            return "$title is due for $tankName."
+        }
+        val topFast = rankedPlants.filter { it.second == GrowthRate.FAST }.take(3)
+        return if (topFast.isNotEmpty()) {
+            val names = topFast.joinToString(", ") { it.first }
+            "Check fast-growing plants in $tankName ($names) for trimming or thinning."
+        } else {
+            val names = rankedPlants.take(3).joinToString(", ") { it.first }
+            "Check plants in $tankName ($names) for trimming or thinning."
+        }
+    }
+
     private fun formatWaterLogSummary(log: WaterLogEntity): String {
         val parts = mutableListOf(
-            String.format(Locale.US, "pH %.1f", log.ph),
-            String.format(Locale.US, "%.1f°F", log.tempF),
-            String.format(Locale.US, "NO3 %.0f ppm", log.nitratePpm)
+            "pH ${formatPh(log.ph)}",
+            "${formatTemp(log.tempF)}°F",
+            "NO₃ ${formatPpm(log.nitratePpm)} ppm"
         )
         if (log.ammoniaPpm > 0.0) {
-            parts.add(String.format(Locale.US, "NH3 %.2f ppm", log.ammoniaPpm))
+            parts.add("NH₃ ${formatPpm(log.ammoniaPpm)} ppm")
         }
         if (log.nitritePpm > 0.0) {
-            parts.add(String.format(Locale.US, "NO2 %.2f ppm", log.nitritePpm))
+            parts.add("NO₂ ${formatPpm(log.nitritePpm)} ppm")
         }
         return parts.joinToString(" • ")
     }

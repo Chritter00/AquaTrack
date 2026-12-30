@@ -9,8 +9,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
@@ -36,6 +39,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 private val SCROLLBAR_AUTO_HIDE_DELAY = 1250.milliseconds
@@ -358,6 +363,42 @@ fun Modifier.aquaVerticalScrollbar(
 }
 
 /**
+ * Soft vertical fade gradient scrim anchored to the bottom edge of a scrollable
+ * container while more content exists below the fold.
+ */
+@Composable
+fun BoxScope.AquaBottomScrollScrim(
+    visible: Boolean,
+    backgroundColor: Color,
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = 0.dp
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(220)),
+        exit = fadeOut(animationSpec = tween(220)),
+        modifier = modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(bottom = bottomPadding)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            backgroundColor.copy(alpha = 0.90f)
+                        )
+                    )
+                )
+        )
+    }
+}
+
+/**
  * Floating down-chevron pill anchored to the bottom center of a scrollable
  * container (using [BoxScope.align]) that cues the user to scroll when more
  * content exists below the fold.
@@ -383,8 +424,81 @@ fun BoxScope.AquaScrollDownIndicator(
         }
     }
 
-    AnimatedVisibility(
+    AquaScrollDownPill(
         visible = showScrollDownHint,
+        bottomPadding = bottomPadding,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        onClick = {
+            scope.launch {
+                val layoutInfo = listState.layoutInfo
+                val total = layoutInfo.totalItemsCount
+                if (total > 1) {
+                    val visibleBottom = layoutInfo.viewportEndOffset - bottomPaddingPx
+                    val nextIndex = layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.offset + it.size > visibleBottom }
+                        ?.index
+                        ?: (layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 1)
+                    listState.animateScrollToItem(nextIndex.coerceIn(1, total - 1))
+                }
+            }
+        }
+    )
+}
+
+/**
+ * Floating down-chevron pill anchored to the bottom center of a scrollable
+ * container backed by a [ScrollState] (using [BoxScope.align]).
+ *
+ * Matches the [LazyListState] overload: shows while scrolled to the very top
+ * and more content exists below, fades out smoothly as soon as scrolling begins
+ * (and reappears if scrolled back to the top), and smoothly scrolls down by
+ * roughly 75% of the viewport when tapped.
+ */
+@Composable
+fun BoxScope.AquaScrollDownIndicator(
+    scrollState: ScrollState,
+    bottomPadding: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "Scroll down to more content"
+) {
+    val scope = rememberCoroutineScope()
+    val fallbackStepPx = with(LocalDensity.current) { 280.dp.roundToPx() }
+    val showScrollDownHint by remember(scrollState) {
+        derivedStateOf {
+            scrollState.value == 0 && scrollState.canScrollForward
+        }
+    }
+
+    AquaScrollDownPill(
+        visible = showScrollDownHint,
+        bottomPadding = bottomPadding,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        onClick = {
+            scope.launch {
+                val stepPx = if (scrollState.viewportSize > 0) {
+                    (scrollState.viewportSize * 0.75f).roundToInt()
+                } else {
+                    fallbackStepPx
+                }
+                val target = (scrollState.value + stepPx).coerceAtMost(scrollState.maxValue)
+                scrollState.animateScrollTo(target)
+            }
+        }
+    )
+}
+
+@Composable
+private fun BoxScope.AquaScrollDownPill(
+    visible: Boolean,
+    bottomPadding: Dp,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
         enter = fadeIn(animationSpec = tween(250)),
         exit = fadeOut(animationSpec = tween(180)),
         modifier = modifier
@@ -392,20 +506,7 @@ fun BoxScope.AquaScrollDownIndicator(
             .padding(bottom = bottomPadding + 2.dp)
     ) {
         Surface(
-            onClick = {
-                scope.launch {
-                    val layoutInfo = listState.layoutInfo
-                    val total = layoutInfo.totalItemsCount
-                    if (total > 1) {
-                        val visibleBottom = layoutInfo.viewportEndOffset - bottomPaddingPx
-                        val nextIndex = layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.offset + it.size > visibleBottom }
-                            ?.index
-                            ?: (layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 1)
-                        listState.animateScrollToItem(nextIndex.coerceIn(1, total - 1))
-                    }
-                }
-            },
+            onClick = onClick,
             shape = ScrollDownPillShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
