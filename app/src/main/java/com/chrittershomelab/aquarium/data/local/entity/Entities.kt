@@ -192,6 +192,34 @@ data class WaterLogEntity(
 )
 
 @Entity(
+    tableName = "water_changes",
+    foreignKeys = [
+        ForeignKey(
+            entity = TankEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tankId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["tankId"]),
+        Index(value = ["timestamp"]),
+        Index(value = ["syncId"], unique = true)
+    ]
+)
+data class WaterChangeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val syncId: String = UUID.randomUUID().toString(),
+    val tankId: Long,
+    val timestamp: Long,
+    val percentChanged: Int,
+    val gallonsChanged: Double,
+    val additives: String = "",
+    val notes: String = "",
+    val reminderId: Long? = null
+)
+
+@Entity(
     tableName = "maintenance_reminders",
     foreignKeys = [
         ForeignKey(
@@ -219,7 +247,13 @@ data class MaintenanceReminderEntity(
     val waterChangeMinPercent: Int? = null,
     val waterChangeMaxPercent: Int? = null,
     val adjustForNitrates: Boolean = false,
-    val calendarEventId: Long? = null
+    val calendarEventId: Long? = null,
+    val startDateMillis: Long? = null,
+    val updatedAtMillis: Long = 0L,
+    val isRepeating: Boolean = true,
+    val repeatInterval: Int = 1,
+    val repeatUnit: String = ReminderScheduleCalculator.REPEAT_UNIT_DAYS,
+    val repeatDayOfWeek: Int? = null
 )
 
 @Entity(

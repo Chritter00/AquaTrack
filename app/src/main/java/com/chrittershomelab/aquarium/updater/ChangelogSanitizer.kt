@@ -8,6 +8,29 @@ object ChangelogSanitizer {
 
     const val DEFAULT_FALLBACK_MESSAGE = "Bug fixes and performance improvements."
 
+    private const val AUTO_BOLD_COLON_MAX_LENGTH = 55
+
+    private val DETAILS_BLOCK_REGEX = Regex(
+        pattern = """<details\b[^>]*>.*?</details>""",
+        options = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+    private val SUMMARY_BLOCK_REGEX = Regex(
+        pattern = """<summary\b[^>]*>.*?</summary>""",
+        options = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+    private val HTML_COMMENT_REGEX = Regex(
+        pattern = """<!--.*?-->""",
+        options = setOf(RegexOption.DOT_MATCHES_ALL)
+    )
+    private val ORPHAN_DETAILS_SUMMARY_TAG_REGEX = Regex(
+        pattern = """</?(?:details|summary)\b[^>]*>""",
+        option = RegexOption.IGNORE_CASE
+    )
+    private val EXCESS_BLANK_LINES_REGEX = Regex("""(?:\r?\n[ \t]*){3,}""")
+    private val BOLD_SPAN_REGEX = Regex("""\*\*(.+?)\*\*""")
+    private val STRAY_BOLD_REGEX = Regex("""\*\*""")
+    private val SINGLE_EMPHASIS_REGEX = Regex("""(?<!\*)\*(?!\*)|_{2,3}|`""")
+
     private val HEADING_REGEX = Regex("""^(#{1,6})\s+(.+?)\s*#*\s*$""")
     private val BULLET_REGEX = Regex("""^[-*+•]\s+(.+)$""")
     private val NUMBERED_LIST_REGEX = Regex("""^\d+\.\s+(.+)$""")
@@ -71,6 +94,80 @@ object ChangelogSanitizer {
     private val MULTI_DOT_BEFORE_END_REGEX = Regex("""\.\s*\.""")
 
     /**
+     * Strips collapsed `<details>...</details>` blocks, leftover `<summary>...</summary>` tags,
+     * HTML comments (`<!-- ... -->`), and collapses excess blank lines left behind.
+     */
+    fun stripTechnicalHtml(rawMarkdown: String): String {
+        var result = rawMarkdown
+        var previous: String
+        do {
+            previous = result
+            result = DETAILS_BLOCK_REGEX.replace(result, "")
+        } while (result != previous)
+
+        result = SUMMARY_BLOCK_REGEX.replace(result, "")
+        result = HTML_COMMENT_REGEX.replace(result, "")
+        result = ORPHAN_DETAILS_SUMMARY_TAG_REGEX.replace(result, "")
+        result = EXCESS_BLANK_LINES_REGEX.replace(result, "\n\n")
+        return result.trim()
+    }
+
+    /**
+     * Parses inline bold (`**text**`) segments from a bullet string, stripping any stray `**`
+     * markers. If no `**...**` spans are present and a colon appears within the first ~55
+     * characters, automatically bolds the short title up to and including the colon.
+     */
+    fun parseBulletSegments(rawText: String): List<ChangelogTextSegment> {
+        val matches = BOLD_SPAN_REGEX.findAll(rawText).toList()
+        if (matches.isNotEmpty()) {
+            val segments = mutableListOf<ChangelogTextSegment>()
+            var lastIndex = 0
+            for (match in matches) {
+                if (match.range.first > lastIndex) {
+                    val before = rawText.substring(lastIndex, match.range.first)
+                        .replace(STRAY_BOLD_REGEX, "")
+                    if (before.isNotEmpty()) {
+                        segments.add(ChangelogTextSegment(before, isBold = false))
+                    }
+                }
+                val boldContent = match.groupValues[1].replace(STRAY_BOLD_REGEX, "")
+                if (boldContent.isNotEmpty()) {
+                    segments.add(ChangelogTextSegment(boldContent, isBold = true))
+                }
+                lastIndex = match.range.last + 1
+            }
+            if (lastIndex < rawText.length) {
+                val after = rawText.substring(lastIndex).replace(STRAY_BOLD_REGEX, "")
+                if (after.isNotEmpty()) {
+                    segments.add(ChangelogTextSegment(after, isBold = false))
+                }
+            }
+            return segments.ifEmpty {
+                val cleaned = rawText.replace(STRAY_BOLD_REGEX, "")
+                if (cleaned.isNotEmpty()) listOf(ChangelogTextSegment(cleaned, isBold = false)) else emptyList()
+            }
+        }
+
+        val cleanText = rawText.replace(STRAY_BOLD_REGEX, "")
+        if (cleanText.isEmpty()) return emptyList()
+
+        val colonIndex = cleanText.indexOf(':')
+        val isUrlColon = colonIndex >= 0 && cleanText.startsWith("://", startIndex = colonIndex)
+        if (colonIndex in 1..AUTO_BOLD_COLON_MAX_LENGTH && !isUrlColon) {
+            val title = cleanText.substring(0, colonIndex + 1)
+            val rest = cleanText.substring(colonIndex + 1)
+            return buildList {
+                add(ChangelogTextSegment(title, isBold = true))
+                if (rest.isNotEmpty()) {
+                    add(ChangelogTextSegment(rest, isBold = false))
+                }
+            }
+        }
+
+        return listOf(ChangelogTextSegment(cleanText, isBold = false))
+    }
+
+    /**
      * Parses and sanitizes [rawMarkdown] into structured [ChangelogBlock] items.
      * Always returns at least one block, falling back to [DEFAULT_FALLBACK_MESSAGE]
      * when filtering leaves no user-facing content.
@@ -80,7 +177,12 @@ object ChangelogSanitizer {
             return fallbackBlocks()
         }
 
-        val hasAnySectionHeading = rawMarkdown.lineSequence().any { line ->
+        val preprocessed = stripTechnicalHtml(rawMarkdown)
+        if (preprocessed.isBlank()) {
+            return fallbackBlocks()
+        }
+
+        val hasAnySectionHeading = preprocessed.lineSequence().any { line ->
             val match = HEADING_REGEX.matchEntire(line.trim()) ?: return@any false
             val title = stripMarkdownFormatting(match.groupValues[2])
             isUserFacingHeading(title) || isDeveloperHeading(title)
@@ -99,7 +201,7 @@ object ChangelogSanitizer {
             }
         }
 
-        for (rawLine in rawMarkdown.lineSequence()) {
+        for (rawLine in preprocessed.lineSequence()) {
             val trimmed = rawLine.trim()
             if (CODE_FENCE_REGEX.containsMatchIn(trimmed)) {
                 inCodeFence = !inCodeFence
@@ -142,10 +244,17 @@ object ChangelogSanitizer {
             val bulletMatch = BULLET_REGEX.matchEntire(trimmed)
                 ?: NUMBERED_LIST_REGEX.matchEntire(trimmed)
             if (bulletMatch != null) {
-                val cleaned = sanitizeInlineText(bulletMatch.groupValues[1])
-                if (cleaned.isNotEmpty() && !isEmptyLabelOnly(cleaned)) {
+                val cleanedWithBold = sanitizeInlineText(bulletMatch.groupValues[1], preserveBold = true)
+                val segments = parseBulletSegments(cleanedWithBold)
+                val plainText = segments.joinToString("") { it.text }.trim()
+                if (plainText.isNotEmpty() && !isEmptyLabelOnly(plainText)) {
                     flushPendingHeading()
-                    blocks.add(ChangelogBlock.Bullet(cleaned))
+                    blocks.add(
+                        ChangelogBlock.Bullet(
+                            text = plainText,
+                            segments = if (segments.any { it.isBold }) segments else emptyList()
+                        )
+                    )
                 }
             } else {
                 val cleaned = sanitizeInlineText(trimmed)
@@ -194,14 +303,14 @@ object ChangelogSanitizer {
             .trim()
     }
 
-    internal fun sanitizeInlineText(input: String): String {
+    internal fun sanitizeInlineText(input: String, preserveBold: Boolean = false): String {
         var text = input
             // Replace markdown links with display label
             .replace(MARKDOWN_LINK_REGEX, "$1")
             // Strip backticked file names, code identifiers, and paths
             .replace(INLINE_CODE_REGEX, "")
-            // Strip bold/italic/stray backtick markdown tokens
-            .replace(EMPHASIS_REGEX, "")
+            // Strip emphasis/stray backtick markdown tokens (preserving `**` when parsing bold segments)
+            .replace(if (preserveBold) SINGLE_EMPHASIS_REGEX else EMPHASIS_REGEX, "")
 
         // Clean up parentheses that became empty or contained only filler words
         text = text

@@ -3,6 +3,7 @@ package com.chrittershomelab.aquarium.updater
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -13,7 +14,8 @@ object AppUpdateParser {
     const val REPO_OWNER = "Chritter00"
     const val REPO_NAME = "AquaTrack"
     const val RELEASES_LIST_API_URL =
-        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=20"
+        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=100"
+    const val RELEASES_PAGE_SIZE = 100
     const val LATEST_RELEASE_API_URL =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
     const val RELEASES_PAGE_URL =
@@ -187,6 +189,72 @@ object AppUpdateParser {
     }
 
     /**
+     * Parses a JSON array returned by GitHub's `/releases` endpoint into a list of
+     * non-draft [ReleaseHistoryEntry] items ordered newest-to-oldest using semantic
+     * version comparison (handling `-alpha`, `-beta`, `-rc` suffixes accurately).
+     * Duplicate tags are removed while preserving the first occurrence.
+     */
+    fun parseAllReleasesJson(jsonText: String): Result<List<ReleaseHistoryEntry>> {
+        return runCatching {
+            val array = json.parseToJsonElement(jsonText).jsonArray
+            val parsed = array.mapNotNull { element ->
+                val obj = element.jsonObject
+                val release = parseReleaseObject(obj).getOrNull() ?: return@mapNotNull null
+                if (release.isDraft) return@mapNotNull null
+                ReleaseHistoryEntry(
+                    tagName = release.tagName,
+                    title = release.releaseName,
+                    publishedAt = release.publishedAt,
+                    body = release.body,
+                    isPrerelease = release.isPrerelease
+                )
+            }
+            sortAndDeduplicateHistory(parsed)
+        }
+    }
+
+    /**
+     * Sorts [entries] newest-to-oldest by semantic version (falling back to published date
+     * when versions compare equal) and deduplicates case-insensitively by `tagName`.
+     */
+    fun sortAndDeduplicateHistory(entries: List<ReleaseHistoryEntry>): List<ReleaseHistoryEntry> {
+        val seen = LinkedHashSet<String>()
+        val unique = entries.filter { entry ->
+            val key = entry.tagName.trim().lowercase()
+            if (key.isEmpty()) false else seen.add(key)
+        }
+        return unique.sortedWith { a, b ->
+            val versionCmp = compareVersions(b.tagName, a.tagName)
+            if (versionCmp != 0) versionCmp
+            else (b.publishedAt.orEmpty()).compareTo(a.publishedAt.orEmpty())
+        }
+    }
+
+    /**
+     * Extracts the `rel="next"` pagination URL from a GitHub HTTP `Link` response header.
+     */
+    fun parseNextPageUrl(linkHeader: String?): String? {
+        if (linkHeader.isNullOrBlank()) return null
+        val nextRegex = Regex("""<([^>]+)>\s*;\s*rel\s*=\s*"?next"?""", RegexOption.IGNORE_CASE)
+        return nextRegex.find(linkHeader)?.groupValues?.getOrNull(1)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    fun encodeReleaseHistoryJson(entries: List<ReleaseHistoryEntry>): String {
+        return runCatching {
+            json.encodeToString(entries)
+        }.getOrDefault("[]")
+    }
+
+    fun decodeReleaseHistoryJson(jsonText: String): List<ReleaseHistoryEntry> {
+        if (jsonText.isBlank()) return emptyList()
+        return runCatching {
+            val decoded = json.decodeFromString<List<ReleaseHistoryEntry>>(jsonText)
+            sortAndDeduplicateHistory(decoded)
+        }.getOrDefault(emptyList())
+    }
+
+    /**
      * Parses the JSON payload returned by GitHub's `/releases/latest` endpoint.
      */
     fun parseLatestReleaseJson(jsonText: String): Result<GitHubReleaseInfo> {
@@ -202,13 +270,15 @@ object AppUpdateParser {
                 ?.takeIf { it.isNotEmpty() }
                 ?: error("GitHub release response is missing tag_name.")
 
-            val releaseName = root["name"]?.jsonPrimitive?.content?.trim()
+            val releaseName = root["name"]?.jsonPrimitive?.contentOrNull?.trim()
                 ?.takeIf { it.isNotEmpty() } ?: tagName
-            val body = root["body"]?.jsonPrimitive?.content?.trim().orEmpty()
-            val htmlUrl = root["html_url"]?.jsonPrimitive?.content?.trim()
+            val body = root["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val htmlUrl = root["html_url"]?.jsonPrimitive?.contentOrNull?.trim()
                 ?.takeIf { it.isNotEmpty() } ?: RELEASES_PAGE_URL
             val isPrerelease = root["prerelease"]?.jsonPrimitive?.booleanOrNull ?: false
             val isDraft = root["draft"]?.jsonPrimitive?.booleanOrNull ?: false
+            val publishedAt = root["published_at"]?.jsonPrimitive?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() }
 
             val assets = root["assets"]?.jsonArray.orEmpty()
             val apkAssets = assets.mapNotNull { element ->
@@ -266,7 +336,8 @@ object AppUpdateParser {
                 apkDownloadUrl = selectedApk?.downloadUrl,
                 apkSizeBytes = selectedApk?.sizeBytes ?: -1L,
                 sha256Digest = sha256,
-                assetSelectionError = assetSelectionError
+                assetSelectionError = assetSelectionError,
+                publishedAt = publishedAt
             )
         }
     }

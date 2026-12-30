@@ -3,6 +3,7 @@ package com.chrittershomelab.aquarium
 import com.chrittershomelab.aquarium.updater.AppUpdateParser
 import com.chrittershomelab.aquarium.updater.ChangelogBlock
 import com.chrittershomelab.aquarium.updater.ChangelogSanitizer
+import com.chrittershomelab.aquarium.updater.ChangelogTextSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -165,5 +166,85 @@ class ChangelogSanitizerTest {
 
         val missing = AppUpdateParser.parseReleaseForVersionJson(listJson, "0.9-alpha").getOrThrow()
         assertNull(missing)
+    }
+
+    @Test
+    fun sanitize_stripsMultilineDetailsSummaryAndHtmlComments() {
+        val raw = """
+            <!-- Auto-generated release header -->
+            ### New Features
+            - **Faster Sync:** Syncing tanks is now noticeably quicker.
+
+
+            <details>
+            <summary>Technical Details</summary>
+            - Disabled R8 shrinking to avoid release startup crash.
+            - Docker image tag: `aquatrack:v1.2.3`
+            - SHA-256: `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`
+            </details>
+
+
+
+            <SUMMARY>Leftover summary</SUMMARY>
+            <!-- trailing comment -->
+        """.trimIndent()
+
+        val stripped = ChangelogSanitizer.stripTechnicalHtml(raw)
+        assertFalse(stripped.contains("<details>", ignoreCase = true))
+        assertFalse(stripped.contains("</details>", ignoreCase = true))
+        assertFalse(stripped.contains("<summary>", ignoreCase = true))
+        assertFalse(stripped.contains("<!--"))
+        assertFalse(stripped.contains("\n\n\n"))
+
+        val blocks = ChangelogSanitizer.sanitizeToBlocks(raw)
+        assertEquals(2, blocks.size)
+        assertEquals(ChangelogBlock.Heading("New Features"), blocks[0])
+        val bullet = blocks[1] as ChangelogBlock.Bullet
+        assertEquals("Faster Sync: Syncing tanks is now noticeably quicker.", bullet.text)
+        assertFalse(bullet.text.contains("**"))
+    }
+
+    @Test
+    fun sanitize_stylesBoldTitleBulletWithoutRawAsterisks() {
+        val raw = """
+            ### New Features
+            - **Short Title:** Description with **extra** emphasis and stray ** marker.
+        """.trimIndent()
+
+        val blocks = ChangelogSanitizer.sanitizeToBlocks(raw)
+        val bullet = blocks.last() as ChangelogBlock.Bullet
+
+        assertFalse(bullet.text.contains("**"))
+        assertEquals(
+            listOf(
+                ChangelogTextSegment("Short Title:", isBold = true),
+                ChangelogTextSegment(" Description with ", isBold = false),
+                ChangelogTextSegment("extra", isBold = true),
+                ChangelogTextSegment(" emphasis and stray  marker.", isBold = false)
+            ),
+            bullet.segments
+        )
+    }
+
+    @Test
+    fun sanitize_fallbackStylesPlainColonTitleWithinLimit() {
+        val raw = """
+            ### Improvements
+            - Quick Add: Added one-tap logging from the dashboard.
+            - This bullet has a very long introductory phrase that goes well beyond fifty-five characters before the colon: keep it regular weight.
+        """.trimIndent()
+
+        val blocks = ChangelogSanitizer.sanitizeToBlocks(raw)
+        val shortTitleBullet = blocks[1] as ChangelogBlock.Bullet
+        assertEquals(
+            listOf(
+                ChangelogTextSegment("Quick Add:", isBold = true),
+                ChangelogTextSegment(" Added one-tap logging from the dashboard.", isBold = false)
+            ),
+            shortTitleBullet.segments
+        )
+
+        val longPrefixBullet = blocks[2] as ChangelogBlock.Bullet
+        assertTrue(longPrefixBullet.segments.isEmpty())
     }
 }

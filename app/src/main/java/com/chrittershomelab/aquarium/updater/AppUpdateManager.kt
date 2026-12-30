@@ -215,10 +215,21 @@ class AppUpdateManager(
     }
 
     private fun fetchNewestRelease(includePrereleases: Boolean): GitHubReleaseInfo? {
-        // 1. Primary: /releases (supports pre-releases such as v0.4-alpha)
+        // 1. Primary: /releases?per_page=100 (supports pre-releases and populates full history cache)
         val listResult = runCatching {
-            val listBody = executeGitHubGet(AppUpdateParser.RELEASES_LIST_API_URL)
-            AppUpdateParser.parseReleasesListJson(listBody, includePrereleases).getOrThrow()
+            val response = executeGitHubGetWithLink(AppUpdateParser.RELEASES_LIST_API_URL)
+            // Cache the parsed history from the first page (or fetch remaining pages if paginated)
+            val firstPageHistory = AppUpdateParser.parseAllReleasesJson(response.body).getOrNull()
+            if (!firstPageHistory.isNullOrEmpty()) {
+                val nextUrl = AppUpdateParser.parseNextPageUrl(response.linkHeader)
+                if (nextUrl == null) {
+                    preferences.saveCachedReleaseHistory(firstPageHistory)
+                } else {
+                    val combined = fetchRemainingHistoryPages(firstPageHistory, nextUrl)
+                    preferences.saveCachedReleaseHistory(combined)
+                }
+            }
+            AppUpdateParser.parseReleasesListJson(response.body, includePrereleases).getOrThrow()
         }
         val fromList = listResult.getOrNull()
         if (fromList != null) return fromList
@@ -235,7 +246,15 @@ class AppUpdateManager(
         return if (latest.isDraft) null else latest
     }
 
-    private fun executeGitHubGet(url: String): String {
+    private data class GitHubGetResponse(
+        val body: String,
+        val linkHeader: String?
+    )
+
+    private fun executeGitHubGet(url: String): String =
+        executeGitHubGetWithLink(url).body
+
+    private fun executeGitHubGetWithLink(url: String): GitHubGetResponse {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
@@ -243,7 +262,9 @@ class AppUpdateManager(
             .get()
             .build()
 
+        var linkHeader: String? = null
         val bodyText = apiClient.newCall(request).execute().use { response ->
+            linkHeader = response.header("Link")
             when {
                 response.code == 403 || response.code == 429 -> {
                     throw GitHubHttpException(
@@ -269,7 +290,46 @@ class AppUpdateManager(
         if (bodyText.isBlank()) {
             throw IOException("Empty response from GitHub Releases.")
         }
-        return bodyText
+        return GitHubGetResponse(body = bodyText, linkHeader = linkHeader)
+    }
+
+    private fun fetchRemainingHistoryPages(
+        initialEntries: List<ReleaseHistoryEntry>,
+        firstNextUrl: String
+    ): List<ReleaseHistoryEntry> {
+        val accumulated = initialEntries.toMutableList()
+        var nextUrl: String? = firstNextUrl
+        var pageCount = 1
+        while (nextUrl != null && pageCount < MAX_RELEASE_HISTORY_PAGES) {
+            val response = runCatching { executeGitHubGetWithLink(nextUrl) }.getOrNull()
+                ?: break
+            val pageEntries = AppUpdateParser.parseAllReleasesJson(response.body).getOrNull()
+                .orEmpty()
+            if (pageEntries.isEmpty()) break
+            accumulated.addAll(pageEntries)
+            nextUrl = AppUpdateParser.parseNextPageUrl(response.linkHeader)
+            pageCount++
+        }
+        return AppUpdateParser.sortAndDeduplicateHistory(accumulated)
+    }
+
+    /**
+     * Fetches the full published release history from GitHub Releases (paginating if
+     * more than 100 releases exist), sorts newest-to-oldest, and caches the result locally.
+     */
+    private fun fetchAllReleasesHistory(): List<ReleaseHistoryEntry> {
+        val firstResponse = executeGitHubGetWithLink(AppUpdateParser.RELEASES_LIST_API_URL)
+        val firstPage = AppUpdateParser.parseAllReleasesJson(firstResponse.body).getOrThrow()
+        val nextUrl = AppUpdateParser.parseNextPageUrl(firstResponse.linkHeader)
+        val fullHistory = if (nextUrl != null) {
+            fetchRemainingHistoryPages(firstPage, nextUrl)
+        } else {
+            firstPage
+        }
+        if (fullHistory.isNotEmpty()) {
+            preferences.saveCachedReleaseHistory(fullHistory)
+        }
+        return fullHistory
     }
 
     private class GitHubHttpException(val statusCode: Int, message: String) : IOException(message)
@@ -282,7 +342,8 @@ class AppUpdateManager(
 
     /**
      * Checks GitHub Releases once on the first launch after an app update and populates
-     * [whatsNewDialog] with sanitized, end-user-friendly release notes.
+     * [whatsNewDialog] with the full release history, highlighting every release newer
+     * than the user's previously seen version.
      *
      * Never runs in debug builds and makes no network request once the installed
      * version code has already been acknowledged.
@@ -297,21 +358,23 @@ class AppUpdateManager(
 
         isCheckingWhatsNew = true
         try {
-            val matchingRelease = withContext(Dispatchers.IO) {
-                val listBody = executeGitHubGet(AppUpdateParser.RELEASES_LIST_API_URL)
-                AppUpdateParser.parseReleaseForVersionJson(listBody, BuildConfig.VERSION_NAME)
-                    .getOrThrow()
-            } ?: return
+            val releases = withContext(Dispatchers.IO) {
+                fetchAllReleasesHistory()
+            }
+            if (releases.isEmpty()) return
 
-            val blocks = ChangelogSanitizer.sanitizeToBlocks(matchingRelease.body)
-            _whatsNewDialog.value = WhatsNewDialogState(
-                versionName = BuildConfig.VERSION_NAME,
-                blocks = blocks
+            val previousVersionName = preferences.getLastSeenVersionName()
+            _whatsNewDialog.value = buildChangelogDialogState(
+                mode = ChangelogDialogMode.POST_UPDATE,
+                releases = releases,
+                previousVersionName = previousVersionName,
+                isRefreshing = false,
+                errorMessage = null
             )
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
-            // Stay silent offline or on API errors; leave lastSeenVersionCode unchanged
+            // Stay silent offline or on API errors; leave lastSeenVersion unchanged
             // so the notes can be fetched on a later launch when connectivity returns.
         } finally {
             isCheckingWhatsNew = false
@@ -319,36 +382,191 @@ class AppUpdateManager(
     }
 
     fun dismissWhatsNew() {
-        preferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        val current = _whatsNewDialog.value
+        if (current?.mode == ChangelogDialogMode.POST_UPDATE) {
+            preferences.saveLastSeenVersion(
+                versionCode = BuildConfig.VERSION_CODE,
+                versionName = BuildConfig.VERSION_NAME
+            )
+        }
         _whatsNewDialog.value = null
     }
 
     /**
-     * Opens the changelog dialog on demand from Settings.
-     * Fetches the release notes matching [BuildConfig.VERSION_NAME] from GitHub Releases,
-     * falling back to a cached release body or default message if offline or unavailable.
+     * Opens the full release history changelog dialog on demand from Settings.
+     * Shows cached history immediately for instant offline access, then refreshes
+     * from GitHub Releases in the background.
      */
     fun openChangelog() {
-        if (isCheckingWhatsNew || _whatsNewDialog.value != null) return
+        if (_whatsNewDialog.value != null) return
+        val cached = preferences.getCachedReleaseHistory()
+        _whatsNewDialog.value = buildChangelogDialogState(
+            mode = ChangelogDialogMode.SETTINGS,
+            releases = cached,
+            previousVersionName = null,
+            isRefreshing = true,
+            errorMessage = null
+        )
+        refreshChangelog()
+    }
+
+    /**
+     * Manually refreshes the full release history from GitHub Releases and updates
+     * both the local cache and the currently visible changelog dialog.
+     */
+    fun refreshChangelog() {
+        if (isCheckingWhatsNew) return
+        if (_whatsNewDialog.value == null) return
+        _whatsNewDialog.update { state ->
+            state?.copy(isRefreshing = true, errorMessage = null)
+        }
         managerScope.launch {
             isCheckingWhatsNew = true
             try {
-                val fetchedBody = runCatching {
-                    val listBody = executeGitHubGet(AppUpdateParser.RELEASES_LIST_API_URL)
-                    AppUpdateParser.parseReleaseForVersionJson(listBody, BuildConfig.VERSION_NAME)
-                        .getOrThrow()
-                        ?.body
-                }.getOrNull()
-
-                val cachedRelease = preferences.getLatestRelease()
-                val rawBody = fetchedBody ?: cachedRelease?.body
-                val blocks = ChangelogSanitizer.sanitizeToBlocks(rawBody)
-                _whatsNewDialog.value = WhatsNewDialogState(
-                    versionName = BuildConfig.VERSION_NAME,
-                    blocks = blocks
-                )
+                val releases = fetchAllReleasesHistory()
+                _whatsNewDialog.update { existing ->
+                    if (existing == null) return@update null
+                    if (releases.isNotEmpty()) {
+                        buildChangelogDialogState(
+                            mode = existing.mode,
+                            releases = releases,
+                            previousVersionName = existing.previousVersionName,
+                            isRefreshing = false,
+                            errorMessage = null
+                        )
+                    } else {
+                        existing.copy(
+                            isRefreshing = false,
+                            errorMessage = if (existing.hasReleases) {
+                                "No newer releases found."
+                            } else {
+                                "No published release notes were found."
+                            }
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _whatsNewDialog.update { existing ->
+                    if (existing == null) return@update null
+                    val message = if (existing.hasReleases) {
+                        "Couldn't refresh right now. Showing cached release history."
+                    } else {
+                        e.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Unable to load release notes. Check your internet connection and try again."
+                    }
+                    existing.copy(
+                        isRefreshing = false,
+                        errorMessage = message
+                    )
+                }
             } finally {
                 isCheckingWhatsNew = false
+            }
+        }
+    }
+
+    private fun buildChangelogDialogState(
+        mode: ChangelogDialogMode,
+        releases: List<ReleaseHistoryEntry>,
+        previousVersionName: String?,
+        isRefreshing: Boolean,
+        errorMessage: String?
+    ): WhatsNewDialogState {
+        val sorted = AppUpdateParser.sortAndDeduplicateHistory(releases)
+        if (sorted.isEmpty()) {
+            return WhatsNewDialogState(
+                mode = mode,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                previousVersionName = previousVersionName,
+                newReleases = emptyList(),
+                previousReleases = emptyList(),
+                isRefreshing = isRefreshing,
+                errorMessage = errorMessage
+            )
+        }
+
+        return when (mode) {
+            ChangelogDialogMode.POST_UPDATE -> {
+                val newEntries: List<ReleaseHistoryEntry>
+                val olderEntries: List<ReleaseHistoryEntry>
+
+                if (!previousVersionName.isNullOrBlank()) {
+                    val split = sorted.partition { entry ->
+                        AppUpdateParser.compareVersions(entry.tagName, previousVersionName) > 0
+                    }
+                    if (split.first.isNotEmpty()) {
+                        newEntries = split.first
+                        olderEntries = split.second
+                    } else {
+                        val currentIdx = sorted.indexOfFirst {
+                            AppUpdateParser.compareVersions(it.tagName, BuildConfig.VERSION_NAME) == 0
+                        }.takeIf { it >= 0 } ?: 0
+                        newEntries = listOf(sorted[currentIdx])
+                        olderEntries = sorted.filterIndexed { index, _ -> index != currentIdx }
+                    }
+                } else {
+                    // Fresh install or upgrade from a version before versionName tracking:
+                    // highlight only the current (or newest) release.
+                    val currentIdx = sorted.indexOfFirst {
+                        AppUpdateParser.compareVersions(it.tagName, BuildConfig.VERSION_NAME) == 0
+                    }.takeIf { it >= 0 } ?: 0
+                    newEntries = listOf(sorted[currentIdx])
+                    olderEntries = sorted.filterIndexed { index, _ -> index != currentIdx }
+                }
+
+                WhatsNewDialogState(
+                    mode = mode,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    previousVersionName = previousVersionName,
+                    newReleases = newEntries.map { entry ->
+                        ChangelogReleaseItem(
+                            tagName = entry.tagName,
+                            title = entry.title,
+                            publishedAt = entry.publishedAt,
+                            blocks = ChangelogSanitizer.sanitizeToBlocks(entry.body),
+                            isNew = true,
+                            isPrerelease = entry.isPrerelease,
+                            defaultExpanded = true
+                        )
+                    },
+                    previousReleases = olderEntries.map { entry ->
+                        ChangelogReleaseItem(
+                            tagName = entry.tagName,
+                            title = entry.title,
+                            publishedAt = entry.publishedAt,
+                            blocks = ChangelogSanitizer.sanitizeToBlocks(entry.body),
+                            isNew = false,
+                            isPrerelease = entry.isPrerelease,
+                            defaultExpanded = false
+                        )
+                    },
+                    isRefreshing = isRefreshing,
+                    errorMessage = errorMessage
+                )
+            }
+
+            ChangelogDialogMode.SETTINGS -> {
+                WhatsNewDialogState(
+                    mode = mode,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    previousVersionName = null,
+                    newReleases = emptyList(),
+                    previousReleases = sorted.mapIndexed { index, entry ->
+                        ChangelogReleaseItem(
+                            tagName = entry.tagName,
+                            title = entry.title,
+                            publishedAt = entry.publishedAt,
+                            blocks = ChangelogSanitizer.sanitizeToBlocks(entry.body),
+                            isNew = false,
+                            isPrerelease = entry.isPrerelease,
+                            defaultExpanded = index == 0
+                        )
+                    },
+                    isRefreshing = isRefreshing,
+                    errorMessage = errorMessage
+                )
             }
         }
     }
@@ -719,5 +937,6 @@ class AppUpdateManager(
 
     companion object {
         private const val UPDATES_DIR_NAME = "updates"
+        private const val MAX_RELEASE_HISTORY_PAGES = 20
     }
 }

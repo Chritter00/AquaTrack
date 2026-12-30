@@ -7,6 +7,7 @@ import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.reminders.ConfigurableNotificationStyle
 
 /**
  * Lightweight persistent preference store for idempotent starter seeding,
@@ -181,6 +182,13 @@ class AppPreferences(context: Context) {
         }
     }
 
+    fun hasSeenCalendarSyncNotice(): Boolean =
+        prefs.getBoolean(KEY_HAS_SEEN_CALENDAR_SYNC_NOTICE, false)
+
+    fun setHasSeenCalendarSyncNotice(seen: Boolean) {
+        prefs.edit { putBoolean(KEY_HAS_SEEN_CALENDAR_SYNC_NOTICE, seen) }
+    }
+
     fun getSelectedPhotoUrlOverride(speciesId: Long): String? =
         prefs.getString("$KEY_SELECTED_PHOTO_URL_OVERRIDE_PREFIX$speciesId", null)
             ?.takeIf { it.isNotBlank() }
@@ -216,6 +224,41 @@ class AppPreferences(context: Context) {
         }
     }
 
+    fun getLastWaterChangeAdditives(tankId: Long): String =
+        prefs.getString("$KEY_LAST_WC_ADDITIVES_PREFIX$tankId", null).orEmpty()
+
+    fun setLastWaterChangeAdditives(tankId: Long, additives: String) {
+        prefs.edit {
+            val trimmed = additives.trim()
+            if (trimmed.isEmpty()) {
+                remove("$KEY_LAST_WC_ADDITIVES_PREFIX$tankId")
+            } else {
+                putString("$KEY_LAST_WC_ADDITIVES_PREFIX$tankId", trimmed)
+            }
+        }
+    }
+
+    fun hasBackfilledLegacyWaterChanges(): Boolean =
+        prefs.getBoolean(KEY_BACKFILLED_LEGACY_WATER_CHANGES, false)
+
+    fun setBackfilledLegacyWaterChanges(completed: Boolean) {
+        prefs.edit { putBoolean(KEY_BACKFILLED_LEGACY_WATER_CHANGES, completed) }
+    }
+
+    fun getWaterChangeNotificationStyle(): ConfigurableNotificationStyle =
+        ConfigurableNotificationStyle.fromKey(prefs.getString(KEY_WATER_CHANGE_NOTIFICATION_STYLE, null))
+
+    fun setWaterChangeNotificationStyle(style: ConfigurableNotificationStyle) {
+        prefs.edit { putString(KEY_WATER_CHANGE_NOTIFICATION_STYLE, style.storageKey) }
+    }
+
+    fun getWaterTestNotificationStyle(): ConfigurableNotificationStyle =
+        ConfigurableNotificationStyle.fromKey(prefs.getString(KEY_WATER_TEST_NOTIFICATION_STYLE, null))
+
+    fun setWaterTestNotificationStyle(style: ConfigurableNotificationStyle) {
+        prefs.edit { putString(KEY_WATER_TEST_NOTIFICATION_STYLE, style.storageKey) }
+    }
+
     companion object {
         const val PREFS_NAME = "aquatrack_prefs"
         const val KEY_HAS_COMPLETED_ONBOARDING = "has_completed_onboarding"
@@ -234,7 +277,12 @@ class AppPreferences(context: Context) {
         const val KEY_BACKUP_QUOTA_EXCEEDED = "backup_quota_exceeded"
         const val KEY_CALENDAR_SYNC_ENABLED = "calendar_sync_enabled"
         const val KEY_TARGET_CALENDAR_ID = "target_calendar_id"
+        const val KEY_HAS_SEEN_CALENDAR_SYNC_NOTICE = "has_seen_calendar_sync_notice"
         const val KEY_SELECTED_PHOTO_URL_OVERRIDE_PREFIX = "selected_photo_url_override_"
         const val KEY_SELECTED_PHOTO_URL_OVERRIDE_KEY_PREFIX = "selected_photo_url_override_key_"
+        const val KEY_LAST_WC_ADDITIVES_PREFIX = "last_wc_additives_tank_"
+        const val KEY_BACKFILLED_LEGACY_WATER_CHANGES = "backfilled_legacy_water_changes_v1"
+        const val KEY_WATER_CHANGE_NOTIFICATION_STYLE = "water_change_notification_style"
+        const val KEY_WATER_TEST_NOTIFICATION_STYLE = "water_test_notification_style"
     }
 }

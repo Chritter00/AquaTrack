@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,8 +63,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.ui.unit.sp
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
+import java.util.concurrent.TimeUnit
 import com.chrittershomelab.aquarium.domain.EvaluatedParameter
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.ParameterConflict
@@ -89,7 +93,9 @@ fun HomeWaterParametersCard(
     hardnessUnit: HardnessUnit,
     cornerRadius: Dp = 20.dp,
     dismissedConflictSignatures: Set<String> = emptySet(),
+    latestWaterChange: WaterChangeEntity? = null,
     onLogNewTestClick: () -> Unit,
+    onLogWaterChangeClick: (() -> Unit)? = null,
     onLogParameterClick: (WaterParameterKey) -> Unit,
     onOpenWaterLogsTab: () -> Unit,
     onConflictClick: ((List<ParameterConflict>) -> Unit)? = null,
@@ -213,6 +219,8 @@ fun HomeWaterParametersCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(4.dp))
+                LastWaterChangeStatPill(latestWaterChange = latestWaterChange)
             }
 
             // Section 1: Safety pills (NH3, NO2, NO3)
@@ -318,20 +326,21 @@ fun HomeWaterParametersCard(
             // Footer action row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilledTonalButton(
                     onClick = onLogNewTestClick,
                     shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    ),
+                    modifier = if (onLogWaterChangeClick != null) Modifier.weight(1f) else Modifier
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = "Log New Test",
                         style = MaterialTheme.typography.labelLarge,
@@ -339,17 +348,44 @@ fun HomeWaterParametersCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                TextButton(
-                    onClick = onOpenWaterLogsTab,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "View Logs & Trends",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (onLogWaterChangeClick != null) {
+                    FilledTonalButton(
+                        onClick = onLogWaterChangeClick,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = Color(0xFF004D56).copy(alpha = 0.55f),
+                            contentColor = Color(0xFF4DD0E1)
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFF26C6DA).copy(alpha = 0.4f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "+ Log WC",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = onOpenWaterLogsTab,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "View Logs & Trends",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -1416,4 +1452,62 @@ private fun resolveHomeHeaderStatus(
         return "Watch" to statuses.caution
     }
     return "All In Range" to statuses.optimal
+}
+
+@Composable
+private fun LastWaterChangeStatPill(latestWaterChange: WaterChangeEntity?) {
+    val label = remember(latestWaterChange?.id, latestWaterChange?.timestamp, latestWaterChange?.percentChanged) {
+        if (latestWaterChange == null) {
+            "No WC logged yet"
+        } else {
+            val daysAgo = TimeUnit.MILLISECONDS.toDays(
+                (System.currentTimeMillis() - latestWaterChange.timestamp).coerceAtLeast(0L)
+            )
+            val relative = when {
+                daysAgo == 0L -> "today"
+                daysAgo == 1L -> "1 day ago"
+                else -> "$daysAgo days ago"
+            }
+            "Last WC: ${latestWaterChange.percentChanged}% · $relative"
+        }
+    }
+    val hasData = latestWaterChange != null
+    val accent = if (hasData) Color(0xFF4DD0E1) else MaterialTheme.colorScheme.onSurfaceVariant
+    val bgColor = if (hasData) {
+        Color(0xFF004D56).copy(alpha = 0.42f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderColor = if (hasData) {
+        Color(0xFF26C6DA).copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WaterDrop,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = accent,
+                fontWeight = if (hasData) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

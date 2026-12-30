@@ -483,6 +483,12 @@ class AquaTrackBackupManager(
                                     r.waterChangeMinPercent?.let { put("waterChangeMinPercent", it) }
                                     r.waterChangeMaxPercent?.let { put("waterChangeMaxPercent", it) }
                                     put("adjustForNitrates", r.adjustForNitrates)
+                                    r.startDateMillis?.let { put("startDateMillis", it) }
+                                    put("updatedAtMillis", r.updatedAtMillis)
+                                    put("isRepeating", r.isRepeating)
+                                    put("repeatInterval", r.repeatInterval)
+                                    put("repeatUnit", r.repeatUnit)
+                                    r.repeatDayOfWeek?.let { put("repeatDayOfWeek", it) }
                                 }
                             )
                         }
@@ -675,19 +681,34 @@ class AquaTrackBackupManager(
                     ?: return@mapNotNull null
                 val nextDueMillis = obj.longOrDefault("nextDueMillis", System.currentTimeMillis())
                 val (fallbackHour, fallbackMinute) = ReminderScheduleCalculator.extractLocalTime(nextDueMillis)
+                val rawIntervalDays = obj.intOrDefault("intervalDays", 7)
+                val (inferredRepeating, inferredInterval, inferredUnit) =
+                    ReminderScheduleCalculator.inferRepeatFieldsFromLegacyInterval(rawIntervalDays)
+                val isRepeating = obj.booleanOrNull("isRepeating") ?: inferredRepeating
+                val repeatUnit = obj.stringOrNull("repeatUnit")
+                    ?.let { ReminderScheduleCalculator.normalizeRepeatUnit(it) }
+                    ?: inferredUnit
+                val repeatInterval = obj.intOrDefault("repeatInterval", inferredInterval).coerceAtLeast(1)
+                val repeatDayOfWeek = obj.intOrNull("repeatDayOfWeek")?.takeIf { it in 1..7 }
                 MaintenanceReminderEntity(
                     id = obj.longOrDefault("id", 0L),
                     tankId = obj.longOrDefault("tankId", 0L),
                     title = title,
                     type = parseEnum(obj.stringOrNull("type"), ReminderType.CUSTOM),
-                    intervalDays = obj.intOrDefault("intervalDays", 7).coerceAtLeast(1),
+                    intervalDays = if (isRepeating) rawIntervalDays.coerceAtLeast(1) else 0,
                     nextDueMillis = nextDueMillis,
                     enabled = obj.booleanOrDefault("enabled", true),
                     reminderHour = obj.intOrDefault("reminderHour", fallbackHour).coerceIn(0, 23),
                     reminderMinute = obj.intOrDefault("reminderMinute", fallbackMinute).coerceIn(0, 59),
                     waterChangeMinPercent = obj.intOrNull("waterChangeMinPercent")?.coerceIn(1, 100),
                     waterChangeMaxPercent = obj.intOrNull("waterChangeMaxPercent")?.coerceIn(1, 100),
-                    adjustForNitrates = obj.booleanOrDefault("adjustForNitrates", false)
+                    adjustForNitrates = obj.booleanOrDefault("adjustForNitrates", false),
+                    startDateMillis = obj.longOrNull("startDateMillis") ?: nextDueMillis,
+                    updatedAtMillis = obj.longOrDefault("updatedAtMillis", 0L),
+                    isRepeating = isRepeating,
+                    repeatInterval = repeatInterval,
+                    repeatUnit = repeatUnit,
+                    repeatDayOfWeek = if (isRepeating && repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) repeatDayOfWeek else null
                 )
             }
 

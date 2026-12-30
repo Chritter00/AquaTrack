@@ -196,4 +196,117 @@ class ReminderScheduleCalculatorTest {
             ReminderScheduleCalculator.formatTimeOfDay(8, 5, is24Hour = true, locale = Locale.US)
         )
     }
+
+    @Test
+    fun formatRepeatSummary_supportsOneTimeDailyAndWeekly() {
+        assertEquals(
+            "Does not repeat",
+            ReminderScheduleCalculator.formatRepeatSummary(
+                isRepeating = false,
+                repeatInterval = 1,
+                repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_WEEKS,
+                repeatDayOfWeek = java.time.DayOfWeek.TUESDAY.value,
+                locale = Locale.US
+            )
+        )
+        assertEquals(
+            "Every day",
+            ReminderScheduleCalculator.formatRepeatSummary(
+                isRepeating = true,
+                repeatInterval = 1,
+                repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_DAYS,
+                repeatDayOfWeek = null,
+                locale = Locale.US
+            )
+        )
+        assertEquals(
+            "Every week on Tue",
+            ReminderScheduleCalculator.formatRepeatSummary(
+                isRepeating = true,
+                repeatInterval = 1,
+                repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_WEEKS,
+                repeatDayOfWeek = java.time.DayOfWeek.TUESDAY.value,
+                locale = Locale.US
+            )
+        )
+        assertEquals(
+            "Every 2 weeks on Tue",
+            ReminderScheduleCalculator.formatRepeatSummary(
+                isRepeating = true,
+                repeatInterval = 2,
+                repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_WEEKS,
+                repeatDayOfWeek = java.time.DayOfWeek.TUESDAY.value,
+                locale = Locale.US
+            )
+        )
+    }
+
+    @Test
+    fun computeInitialNextDueMillis_pinsToSelectedWeekday() {
+        // 2026-12-17 is a Thursday
+        val thursdayStart = ZonedDateTime.of(
+            LocalDate.of(2026, 12, 17),
+            LocalTime.of(9, 0),
+            testZone
+        ).toInstant().toEpochMilli()
+
+        val pinnedToTuesday = ReminderScheduleCalculator.computeInitialNextDueMillis(
+            startDateMillis = thursdayStart,
+            reminderHour = 20,
+            reminderMinute = 0,
+            isRepeating = true,
+            repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_WEEKS,
+            repeatDayOfWeek = java.time.DayOfWeek.TUESDAY.value,
+            zoneId = testZone
+        )
+        val resultZdt = Instant.ofEpochMilli(pinnedToTuesday).atZone(testZone)
+        assertEquals(LocalDate.of(2026, 12, 22), resultZdt.toLocalDate())
+        assertEquals(java.time.DayOfWeek.TUESDAY, resultZdt.dayOfWeek)
+        assertEquals(LocalTime.of(20, 0), resultZdt.toLocalTime())
+    }
+
+    @Test
+    fun computeCompletedRolloverMillis_weeklyPinnedToWeekdayNeverDrifts() {
+        // Completed early on Monday 2026-12-21 for an "Every week on Tue" task
+        val mondayCompletion = ZonedDateTime.of(
+            LocalDate.of(2026, 12, 21),
+            LocalTime.of(10, 0),
+            testZone
+        ).toInstant().toEpochMilli()
+
+        val nextWeekly = ReminderScheduleCalculator.computeCompletedRolloverMillis(
+            repeatInterval = 1,
+            repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_WEEKS,
+            repeatDayOfWeek = java.time.DayOfWeek.TUESDAY.value,
+            fallbackIntervalDays = 7,
+            reminderHour = 19,
+            reminderMinute = 30,
+            completedAtMillis = mondayCompletion,
+            zoneId = testZone
+        )
+        val nextZdt = Instant.ofEpochMilli(nextWeekly).atZone(testZone)
+        assertEquals(LocalDate.of(2026, 12, 22), nextZdt.toLocalDate())
+        assertEquals(java.time.DayOfWeek.TUESDAY, nextZdt.dayOfWeek)
+
+        // Completed on Tuesday 2026-12-22 for an "Every 2 weeks on Tue" task -> 2027-01-05 (Tue)
+        val tuesdayCompletion = ZonedDateTime.of(
+            LocalDate.of(2026, 12, 22),
+            LocalTime.of(20, 0),
+            testZone
+        ).toInstant().toEpochMilli()
+
+        val nextBiweekly = ReminderScheduleCalculator.computeCompletedRolloverMillis(
+            repeatInterval = 2,
+            repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_WEEKS,
+            repeatDayOfWeek = java.time.DayOfWeek.TUESDAY.value,
+            fallbackIntervalDays = 14,
+            reminderHour = 19,
+            reminderMinute = 30,
+            completedAtMillis = tuesdayCompletion,
+            zoneId = testZone
+        )
+        val biweeklyZdt = Instant.ofEpochMilli(nextBiweekly).atZone(testZone)
+        assertEquals(LocalDate.of(2027, 1, 5), biweeklyZdt.toLocalDate())
+        assertEquals(java.time.DayOfWeek.TUESDAY, biweeklyZdt.dayOfWeek)
+    }
 }

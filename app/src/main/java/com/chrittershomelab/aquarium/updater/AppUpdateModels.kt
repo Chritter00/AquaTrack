@@ -1,5 +1,7 @@
 package com.chrittershomelab.aquarium.updater
 
+import kotlinx.serialization.Serializable
+
 /**
  * Parsed version supporting standard semver and pre-release tags such as
  * "v0.4-alpha", "0.4.1", "v1.0.0-beta.2", "v0.5-rc1".
@@ -57,7 +59,21 @@ data class GitHubReleaseInfo(
     val apkDownloadUrl: String?,
     val apkSizeBytes: Long,
     val sha256Digest: String?,
-    val assetSelectionError: String? = null
+    val assetSelectionError: String? = null,
+    val publishedAt: String? = null
+)
+
+/**
+ * Serializable summary of a published GitHub release cached locally for
+ * instant, offline-capable changelog rendering across the full release history.
+ */
+@Serializable
+data class ReleaseHistoryEntry(
+    val tagName: String,
+    val title: String,
+    val publishedAt: String? = null,
+    val body: String = "",
+    val isPrerelease: Boolean = false
 )
 
 sealed interface UpdateDownloadPhase {
@@ -115,13 +131,47 @@ data class AppUpdateUiState(
             downloadPhase is UpdateDownloadPhase.Verifying
 }
 
+data class ChangelogTextSegment(
+    val text: String,
+    val isBold: Boolean
+)
+
 sealed interface ChangelogBlock {
     data class Heading(val text: String) : ChangelogBlock
-    data class Bullet(val text: String) : ChangelogBlock
+    data class Bullet(
+        val text: String,
+        val segments: List<ChangelogTextSegment> = emptyList()
+    ) : ChangelogBlock
     data class Paragraph(val text: String) : ChangelogBlock
 }
 
-data class WhatsNewDialogState(
-    val versionName: String,
-    val blocks: List<ChangelogBlock>
+enum class ChangelogDialogMode {
+    POST_UPDATE,
+    SETTINGS
+}
+
+data class ChangelogReleaseItem(
+    val tagName: String,
+    val title: String,
+    val publishedAt: String? = null,
+    val blocks: List<ChangelogBlock>,
+    val isNew: Boolean = false,
+    val isPrerelease: Boolean = false,
+    val defaultExpanded: Boolean = false
 )
+
+data class WhatsNewDialogState(
+    val mode: ChangelogDialogMode = ChangelogDialogMode.POST_UPDATE,
+    val currentVersionName: String,
+    val previousVersionName: String? = null,
+    val newReleases: List<ChangelogReleaseItem> = emptyList(),
+    val previousReleases: List<ChangelogReleaseItem> = emptyList(),
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null
+) {
+    /**
+     * Convenience property for callers that inspect whether any releases are present.
+     */
+    val hasReleases: Boolean
+        get() = newReleases.isNotEmpty() || previousReleases.isNotEmpty()
+}

@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.11-alpha (2026-12-29)
+
+### New Features
+- **Guided Water Change Walkthrough:** Step-by-step drain, refill, and dosing guide with nitrate-scaled recommendations.
+- **Water Change History:** Log water changes with percentage, volume, additives, and notes from the app.
+- **Flexible Reminder Scheduling:** Configure repeating intervals in days or weeks, weekdays, and one-time reminders.
+- **Rich Notification Styles:** Choose segmented progress bars or metric strips with live previews in Settings.
+- **Custom Notification Sounds:** Added distinct audio alerts for water changes, testing, feeding, dosing, and maintenance.
+- **Quick Notification Actions:** Mark tasks complete or snooze directly from incoming maintenance notifications.
+- **Release History Viewer:** Browse past updates offline with formatted notes and unread release highlights.
+
+### Improvements
+- **Redesigned Settings & Sync Controls:** Reorganized settings layout with clearer sync status, media upload details, and controls.
+- **Refreshed Reminders & Water Logs:** Streamlined water log cards, reminder management, and onboarding customization options.
+- **Docker Server & Web UI Updates:** Updated the self-hosted sync backend and web interface to match new app features.
+
+### Bug Fixes
+- **Sync Media & Reminder Consistency:** Improved photo upload sync responses and reminder schedule tracking across devices.
+- **Updated Login Showcase Preview:** Removed the redundant preview badge from the web login showcase screen.
+
+<details><summary>Technical Details</summary>
+
+- **Room Database v24:**
+  - `MIGRATION_20_21`: Adds the `water_changes` table with `tankId`, `timestamp`, and unique `syncId` indices.
+  - `MIGRATION_21_22`: Adds `startDateMillis` and `updatedAtMillis` columns to `maintenance_reminders` and backfills start dates.
+  - `MIGRATION_22_23`: Adds nullable `reminderId` column to `water_changes`.
+  - `MIGRATION_23_24`: Adds `isRepeating`, `repeatInterval`, `repeatUnit`, and `repeatDayOfWeek` columns to `maintenance_reminders` with backfill from `intervalDays`.
+  - Exported Room schema snapshots `21.json`, `22.json`, `23.json`, and `24.json`.
+- **Notifications & Manifest:** Added internal `NotificationActionReceiver` (`exported="false"`), custom drawable icons, and raw sound resources (`fertz.mp3`, `filter_cleaning.mp3`, `fish_food_shaking.mp3`, `scissor_snip_clean.mp3`, `waterchange.mp3`, `water_test.mp3`) with `res/raw/keep.xml`.
+- **Notification Styles:** `ConfigurableNotificationStyle` supports `ProgressStyle` (API 36+ status chip / standard bar fallback) and `MetricStyle` (API 37+ 3-metric strip / `BigTextStyle` fallback on API 29–36).
+- **Updater & Changelog:** Added cached `ReleaseHistoryEntry` list, `ChangelogDialogMode` (`POST_UPDATE` / `SETTINGS`), bold-segment parsing in `ChangelogSanitizer`, and expanded unit tests (`GuidedMaintenanceCalculatorTest`, `ReminderNotificationHelperTest`, `AppUpdateParserTest`, `ChangelogSanitizerTest`, `ReminderScheduleCalculatorTest`).
+- **Docker / Self-Hosted Sync:** Updated `X:\Docker\aquatrack\server.js` and `X:\Docker\aquatrack\public\index.html`; `SyncMediaUploadResponse` extended with `apiUrl`, `mediaUrl`, `tankId`, `photoFileName`, and `photoUpdatedAt`.
+- **Release Build:** Version bumped to `0.11-alpha` (`versionCode = 10`). R8 minification and resource shrinking remain intentionally disabled.
+
+</details>
+
 ## v0.10-alpha (2026-12-28)
 
 ### New Features & Improvements

@@ -19,6 +19,9 @@ class MainActivity : ComponentActivity() {
 
     private var deepLinkTab by mutableStateOf<String?>(null)
     private var deepLinkTankId by mutableStateOf<Long?>(null)
+    private var deepLinkReminderId by mutableStateOf<Long?>(null)
+    private var deepLinkStepIndex by mutableStateOf<Int?>(null)
+    private var deepLinkOpenGuided by mutableStateOf(false)
     private var openUpdateSettings by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +40,14 @@ class MainActivity : ComponentActivity() {
                     container = container,
                     initialTabKey = deepLinkTab,
                     initialTankId = deepLinkTankId,
+                    initialReminderId = deepLinkReminderId,
+                    initialStepIndex = deepLinkStepIndex,
+                    openGuidedOnLaunch = deepLinkOpenGuided,
+                    onConsumeOpenGuided = {
+                        deepLinkOpenGuided = false
+                        deepLinkReminderId = null
+                        deepLinkStepIndex = null
+                    },
                     openUpdateSettingsOnLaunch = openUpdateSettings,
                     onConsumeOpenUpdateSettings = { openUpdateSettings = false }
                 )
@@ -67,9 +78,21 @@ class MainActivity : ComponentActivity() {
         val tab = intent?.getStringExtra(ReminderNotificationHelper.EXTRA_START_TAB)
         val tankId = intent?.getLongExtra(ReminderNotificationHelper.EXTRA_TANK_ID, -1L)
             ?.takeIf { it > 0L }
+        val openGuided = intent?.getBooleanExtra(ReminderNotificationHelper.EXTRA_OPEN_GUIDED, false) == true
+        val reminderId = intent?.getLongExtra(ReminderNotificationHelper.EXTRA_REMINDER_ID, -1L)
+            ?.takeIf { it >= 0L }
+        val stepIndex = intent?.takeIf { it.hasExtra(ReminderNotificationHelper.EXTRA_STEP_INDEX) }
+            ?.getIntExtra(ReminderNotificationHelper.EXTRA_STEP_INDEX, 0)
+            ?.coerceIn(0, 3)
         val openUpdates = intent?.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_UPDATE_SETTINGS, false) == true
         if (tab != null) deepLinkTab = tab
         if (tankId != null) deepLinkTankId = tankId
+        if (openGuided) {
+            deepLinkTab = ReminderNotificationHelper.TAB_REMINDERS
+            deepLinkOpenGuided = true
+            deepLinkReminderId = reminderId ?: 0L
+            deepLinkStepIndex = stepIndex ?: 0
+        }
         if (openUpdates) openUpdateSettings = true
     }
 }

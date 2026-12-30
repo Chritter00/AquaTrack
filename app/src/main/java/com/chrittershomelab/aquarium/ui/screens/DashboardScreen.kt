@@ -94,10 +94,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.ChevronRight
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
+import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.ui.components.WaterChangeFormBottomSheet
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.data.remote.SpeciesPhotoRepository
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
@@ -150,6 +155,15 @@ fun DashboardScreen(
     onOpenLogWaterTest: (WaterParameterKey?) -> Unit = { onOpenWaterLogsTab() },
     onOpenRemindersTab: () -> Unit,
     @Suppress("UNUSED_PARAMETER") onCompleteReminder: (Long) -> Unit,
+    onLogWaterChange: (
+        timestamp: Long,
+        percentChanged: Int,
+        gallonsChanged: Double,
+        additives: String,
+        notes: String,
+        reminderIdToAdvance: Long?
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onConsumeSnackbar: () -> Unit = {},
     onUpdateStockQuantity: (TankStockWithSpecies, Int) -> Unit,
     onRemoveStock: (Long) -> Unit,
     onDismissWaterChangeBanner: (String?) -> Unit,
@@ -169,8 +183,18 @@ fun DashboardScreen(
     var highlightedConflictNames by remember(uiState.tank?.id) { mutableStateOf<Set<String>>(emptySet()) }
     var conflictHighlightLabel by remember(uiState.tank?.id) { mutableStateOf<String?>(null) }
     var selectedResidentForEdit by remember { mutableStateOf<TankStockWithSpecies?>(null) }
+    var showLogWaterChangeSheet by remember { mutableStateOf(false) }
+    var waterChangeReminderTarget by remember { mutableStateOf<MaintenanceReminderEntity?>(null) }
     var selectedResidentFilter by rememberSaveable(uiState.tank?.id) {
         mutableStateOf(ResidentFilter.ALL)
+    }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            onConsumeSnackbar()
+        }
     }
 
     val carouselState = remember(uiState.stockItems, selectedResidentFilter) {
@@ -314,7 +338,9 @@ fun DashboardScreen(
                             hardnessUnit = hardnessUnit,
                             cornerRadius = DashboardCardRadius,
                             dismissedConflictSignatures = uiState.dismissedConflictSignatures,
+                            latestWaterChange = uiState.latestWaterChange,
                             onLogNewTestClick = { onOpenLogWaterTest(null) },
+                            onLogWaterChangeClick = { showLogWaterChangeSheet = true },
                             onLogParameterClick = { param -> onOpenLogWaterTest(param) },
                             onOpenWaterLogsTab = { onNavigateToTab(3) },
                             onConflictClick = handleConflictClick,
@@ -327,7 +353,10 @@ fun DashboardScreen(
                             reminders = uiState.upcomingReminders,
                             overdueCount = uiState.overdueCount,
                             onClick = { onNavigateToTab(4) },
-                            onOpenRemindersTab = onOpenRemindersTab
+                            onOpenRemindersTab = onOpenRemindersTab,
+                            onWaterChangeReminderClick = { reminder ->
+                                waterChangeReminderTarget = reminder
+                            }
                         )
                     }
 
@@ -409,6 +438,65 @@ fun DashboardScreen(
                 onRemove = {
                     onRemoveStock(liveItem.stock.id)
                     selectedResidentForEdit = null
+                }
+            )
+        }
+    }
+
+    if (showLogWaterChangeSheet) {
+        val activeTank = uiState.tank
+        val activeWcReminder = uiState.activeWaterChangeReminder
+        if (activeTank != null) {
+            WaterChangeFormBottomSheet(
+                tankGallons = activeTank.gallons,
+                suggestedPercent = uiState.suggestedWaterChangePercent,
+                suggestedNitratePpm = uiState.latestWaterLog?.nitratePpm,
+                initialAdditives = uiState.lastWaterChangeAdditives,
+                resetReminderLabel = activeWcReminder?.let { "Resets \"${it.title}\" next due date" },
+                onDismiss = { showLogWaterChangeSheet = false },
+                onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, resetReminder ->
+                    onLogWaterChange(
+                        timestamp,
+                        percentChanged,
+                        gallonsChanged,
+                        additives,
+                        notes,
+                        if (resetReminder) activeWcReminder?.id else null
+                    )
+                    showLogWaterChangeSheet = false
+                }
+            )
+        }
+    }
+
+    waterChangeReminderTarget?.let { reminder ->
+        val activeTank = uiState.tank
+        if (activeTank != null) {
+            val prefillPercent = WaterChangeVolumeRange.resolveTargetPercent(
+                reminder = reminder,
+                latestNitratePpm = uiState.latestWaterLog?.nitratePpm,
+                maxNitratePpm = uiState.recommendations?.maxNitratePpm
+            )
+            WaterChangeFormBottomSheet(
+                tankGallons = activeTank.gallons,
+                initialPercent = prefillPercent,
+                suggestedPercent = if (reminder.adjustForNitrates) uiState.suggestedWaterChangePercent else null,
+                suggestedNitratePpm = if (reminder.adjustForNitrates) uiState.latestWaterLog?.nitratePpm else null,
+                initialAdditives = uiState.lastWaterChangeAdditives,
+                title = "Log Water Change",
+                subtitle = "Completes \"${reminder.title}\" • ${activeTank.name}",
+                saveButtonLabel = "Save & Complete",
+                onDismiss = { waterChangeReminderTarget = null },
+                onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, _ ->
+                    onLogWaterChange(
+                        timestamp,
+                        percentChanged,
+                        gallonsChanged,
+                        additives,
+                        notes,
+                        reminder.id
+                    )
+                    waterChangeReminderTarget = null
                 }
             )
         }
@@ -747,7 +835,8 @@ private fun UpcomingMaintenanceCard(
     reminders: List<MaintenanceReminderEntity>,
     overdueCount: Int,
     onClick: () -> Unit,
-    onOpenRemindersTab: () -> Unit
+    onOpenRemindersTab: () -> Unit,
+    onWaterChangeReminderClick: (MaintenanceReminderEntity) -> Unit = {}
 ) {
     val statuses = AquaTrackThemeTokens.statusColors
     val upcomingCount = (reminders.size - overdueCount).coerceAtLeast(0)
@@ -756,6 +845,7 @@ private fun UpcomingMaintenanceCard(
         overdueCount > 0 -> "$overdueCount overdue • $upcomingCount upcoming task${if (upcomingCount == 1) "" else "s"}"
         else -> "No active reminders overdue • ${reminders.size} upcoming task${if (reminders.size == 1) "" else "s"}"
     }
+    val nextWaterChangeReminder = reminders.firstOrNull { it.type == ReminderType.WATER_CHANGE }
 
     Card(
         onClick = onClick,
@@ -797,6 +887,71 @@ private fun UpcomingMaintenanceCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (overdueCount > 0) statuses.danger.accent else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (nextWaterChangeReminder != null) {
+                val isWcOverdue = nextWaterChangeReminder.nextDueMillis <= System.currentTimeMillis()
+                val wcRangeLabel = WaterChangeVolumeRange.resolve(nextWaterChangeReminder).format()
+                val accentColor = if (isWcOverdue) statuses.danger.accent else Color(0xFF4DD0E1)
+                Surface(
+                    onClick = { onWaterChangeReminderClick(nextWaterChangeReminder) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isWcOverdue) {
+                        statuses.danger.container.copy(alpha = 0.35f)
+                    } else {
+                        Color(0xFF004D56).copy(alpha = 0.32f)
+                    },
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = accentColor.copy(alpha = 0.18f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WaterDrop,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier
+                                    .padding(6.dp)
+                                    .size(16.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = nextWaterChangeReminder.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append("Target ")
+                                    append(wcRangeLabel)
+                                    append(if (isWcOverdue) " • Due now" else " • Tap to log")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Log water change",
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             FilledTonalButton(

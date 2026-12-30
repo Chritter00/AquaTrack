@@ -225,9 +225,9 @@ fun TankSelectorBar(
     tanks: List<TankEntity>,
     selectedTank: TankEntity?,
     onSelectTank: (Long) -> Unit,
-    onAddTankClick: () -> Unit,
-    onEditTankClick: (TankEntity) -> Unit,
     modifier: Modifier = Modifier,
+    onAddTankClick: (() -> Unit)? = null,
+    onEditTankClick: ((TankEntity) -> Unit)? = null,
     cornerRadius: Dp = 16.dp,
     showWaterTypeInSubtitle: Boolean = false,
     showInlineChevron: Boolean = false,
@@ -354,22 +354,26 @@ fun TankSelectorBar(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (selectedTank != null) {
-                    IconButton(onClick = { onEditTankClick(selectedTank) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Edit tank",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if ((onEditTankClick != null && selectedTank != null) || onAddTankClick != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onEditTankClick != null && selectedTank != null) {
+                        IconButton(onClick = { onEditTankClick(selectedTank) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit tank",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                }
-                IconButton(onClick = onAddTankClick) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "New tank",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    if (onAddTankClick != null) {
+                        IconButton(onClick = onAddTankClick) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "New tank",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
         }

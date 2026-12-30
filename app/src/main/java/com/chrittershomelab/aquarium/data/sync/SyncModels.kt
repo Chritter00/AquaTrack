@@ -80,8 +80,13 @@ data class SyncMediaListResponse(
 data class SyncMediaUploadResponse(
     val ok: Boolean = true,
     val url: String? = null,
+    val apiUrl: String? = null,
+    val mediaUrl: String? = null,
     val category: String? = null,
+    val tankId: String? = null,
     val filename: String? = null,
+    val photoFileName: String? = null,
+    val photoUpdatedAt: Long? = null,
     val bytes: Long? = null
 )
 

@@ -110,7 +110,6 @@ fun BioloadScreen(
     tanks: List<TankEntity>,
     onSelectTank: (Long) -> Unit,
     onAddTankClick: () -> Unit,
-    onEditTankClick: (TankEntity) -> Unit,
     onAddFilter: (TankFiltrationEntity) -> Unit,
     onReplaceFilter: (Long, TankFiltrationEntity) -> Unit,
     onToggleFilter: (Long, Boolean) -> Unit,
@@ -210,9 +209,7 @@ fun BioloadScreen(
                 TankSelectorBar(
                     tanks = tanks,
                     selectedTank = uiState.workingTank ?: uiState.savedTank,
-                    onSelectTank = onSelectTank,
-                    onAddTankClick = onAddTankClick,
-                    onEditTankClick = onEditTankClick
+                    onSelectTank = onSelectTank
                 )
             }
 

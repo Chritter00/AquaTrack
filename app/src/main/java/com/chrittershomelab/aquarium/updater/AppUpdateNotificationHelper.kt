@@ -11,14 +11,18 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.chrittershomelab.aquarium.MainActivity
 import com.chrittershomelab.aquarium.R
+import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 
 object AppUpdateNotificationHelper {
 
     const val CHANNEL_ID = "aquatrack_updates_channel"
     const val EXTRA_OPEN_UPDATE_SETTINGS = "extra_open_update_settings"
     private const val NOTIFICATION_ID = 50_001
+    private const val OPEN_RELEASE_REQUEST_CODE = 50_002
+    private const val MAX_NOTES_LENGTH = 500
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -67,20 +71,50 @@ object AppUpdateNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+        val releaseSummary = buildString {
+            append(release.releaseName.ifBlank { release.tagName })
+            val trimmedNotes = release.body.trim()
+            if (trimmedNotes.isNotEmpty()) {
+                val snippet = if (trimmedNotes.length > MAX_NOTES_LENGTH) {
+                    trimmedNotes.take(MAX_NOTES_LENGTH).trimEnd() + "…"
+                } else {
+                    trimmedNotes
+                }
+                append("\n")
+                append(snippet)
+            } else {
+                append("\nOpen AquaTrack to download and install the update.")
+            }
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ReminderNotificationHelper.NOTIFICATION_ACCENT_COLOR)
             .setContentTitle("AquaTrack update available")
             .setContentText("${release.tagName} is ready to download from GitHub Releases.")
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText("${release.tagName} is available. Open AquaTrack to download and install the update.")
+                    .setBigContentTitle("AquaTrack ${release.tagName} available")
+                    .bigText(releaseSummary)
             )
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .build()
 
-        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        if (release.htmlUrl.isNotBlank()) {
+            val openReleaseIntent = Intent(Intent.ACTION_VIEW, release.htmlUrl.toUri()).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            val openReleasePendingIntent = PendingIntent.getActivity(
+                context,
+                OPEN_RELEASE_REQUEST_CODE,
+                openReleaseIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Open Release", openReleasePendingIntent)
+        }
+
+        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
         preferences.setLastNotifiedTag(release.tagName)
     }
 

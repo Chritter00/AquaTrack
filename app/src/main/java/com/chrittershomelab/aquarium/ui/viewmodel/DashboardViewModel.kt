@@ -2,11 +2,13 @@ package com.chrittershomelab.aquarium.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.chrittershomelab.aquarium.data.local.AppPreferences
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.data.repository.AquaTrackRepository
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
@@ -16,8 +18,11 @@ import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.domain.TankParameterCalculator
 import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
 import com.chrittershomelab.aquarium.domain.TankSummaryFormatter
+import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
 import com.chrittershomelab.aquarium.domain.model.BioloadBreakdown
+import com.chrittershomelab.aquarium.domain.model.ReminderType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -38,59 +43,93 @@ data class DashboardUiState(
     val dismissedConflictSignatures: Set<String> = emptySet(),
     val recommendations: TankParameterRecommendations? = null,
     val latestWaterLog: WaterLogEntity? = null,
+    val latestWaterChange: WaterChangeEntity? = null,
+    val activeWaterChangeReminder: MaintenanceReminderEntity? = null,
+    val suggestedWaterChangePercent: Int? = null,
+    val lastWaterChangeAdditives: String = "",
     val upcomingReminders: List<MaintenanceReminderEntity> = emptyList(),
     val overdueCount: Int = 0,
+    val snackbarMessage: String? = null,
     val isLoading: Boolean = true
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(
     private val repository: AquaTrackRepository,
+    private val preferences: AppPreferences,
     selectedTankIdFlow: StateFlow<Long?>,
     isExperiencedKeeperFlow: StateFlow<Boolean>,
     tankBannerStatesFlow: StateFlow<Map<Long, TankBioloadBannerState>>,
     dismissedConflictsByTankFlow: StateFlow<Map<Long, Set<String>>>
 ) : ViewModel() {
 
+    private val snackbarMessageFlow = MutableStateFlow<String?>(null)
+
     private val tankDataFlow = selectedTankIdFlow
         .flatMapLatest { tankId ->
             if (tankId == null) {
                 flowOf(DashboardUiState(isLoading = false))
             } else {
-                combine(
+                val baseFlow = combine(
                     repository.observeTank(tankId).filterNotNull(),
                     repository.observeFiltrationsForTank(tankId),
                     repository.observeStockForTank(tankId),
                     repository.observeLatestWaterLog(tankId),
                     repository.observeRemindersForTank(tankId)
                 ) { tank, filtrations, stock, latestLog, reminders ->
+                    TankCoreSnapshot(tank, filtrations, stock, latestLog, reminders)
+                }
+
+                combine(
+                    baseFlow,
+                    repository.observeWaterChangesForTank(tankId),
+                    snackbarMessageFlow
+                ) { core, waterChanges, snackbar ->
                     val now = System.currentTimeMillis()
-                    val enabledReminders = reminders.filter { it.enabled }.sortedBy { it.nextDueMillis }
+                    val enabledReminders = core.reminders.filter { it.enabled }.sortedBy { it.nextDueMillis }
                     val overdueCount = enabledReminders.count { it.nextDueMillis <= now }
-                    val bioload = BioloadCalculator.calculate(tank, stock, filtrations)
-                    val recommendations = TankParameterCalculator.calculate(stock)
+                    val activeWcReminder = enabledReminders.firstOrNull { it.type == ReminderType.WATER_CHANGE }
+                    val bioload = BioloadCalculator.calculate(core.tank, core.stock, core.filtrations)
+                    val recommendations = TankParameterCalculator.calculate(core.stock)
                     val coverage = OverstockingCoverageEvaluator.evaluate(
                         bioloadPercent = bioload.fishLoadPercent,
-                        reminders = reminders,
-                        latestNitratePpm = latestLog?.nitratePpm,
+                        reminders = core.reminders,
+                        latestNitratePpm = core.latestLog?.nitratePpm,
                         maxNitrateTargetPpm = recommendations.maxNitratePpm,
                         maxNitrateDriverName = recommendations.maxNitrateDriverName
                     )
+                    val suggestedPercent = WaterChangeVolumeRange.suggestFromNitrate(
+                        latestNitratePpm = core.latestLog?.nitratePpm,
+                        maxNitratePpm = recommendations.maxNitratePpm
+                    )
                     DashboardUiState(
-                        tank = tank,
-                        filtrations = filtrations,
-                        stockItems = stock,
+                        tank = core.tank,
+                        filtrations = core.filtrations,
+                        stockItems = core.stock,
                         bioload = bioload,
                         overstockingCoverage = coverage,
                         recommendations = recommendations,
-                        latestWaterLog = latestLog,
+                        latestWaterLog = core.latestLog,
+                        latestWaterChange = waterChanges.firstOrNull(),
+                        activeWaterChangeReminder = activeWcReminder,
+                        suggestedWaterChangePercent = suggestedPercent,
+                        lastWaterChangeAdditives = preferences.getLastWaterChangeAdditives(core.tank.id),
                         upcomingReminders = enabledReminders.take(3),
                         overdueCount = overdueCount,
+                        snackbarMessage = snackbar,
                         isLoading = false
                     )
                 }
             }
         }
+
+    private data class TankCoreSnapshot(
+        val tank: TankEntity,
+        val filtrations: List<TankFiltrationEntity>,
+        val stock: List<TankStockWithSpecies>,
+        val latestLog: WaterLogEntity?,
+        val reminders: List<MaintenanceReminderEntity>
+    )
 
     val uiState: StateFlow<DashboardUiState> = combine(
         tankDataFlow,
@@ -107,6 +146,37 @@ class DashboardViewModel(
             dismissedConflictSignatures = dismissedConflicts
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
+
+    fun logWaterChange(
+        timestamp: Long,
+        percentChanged: Int,
+        gallonsChanged: Double,
+        additives: String,
+        notes: String,
+        reminderIdToAdvance: Long?
+    ) {
+        val tankId = uiState.value.tank?.id ?: return
+        viewModelScope.launch {
+            val result = repository.logWaterChangeAndOptionallyAdvanceReminder(
+                tankId = tankId,
+                timestamp = timestamp,
+                percentChanged = percentChanged,
+                gallonsChanged = gallonsChanged,
+                additives = additives,
+                notes = notes,
+                reminderId = reminderIdToAdvance
+            )
+            snackbarMessageFlow.value = if (result.updatedReminder != null) {
+                "Logged $percentChanged% water change • reminder reset"
+            } else {
+                "Logged $percentChanged% water change"
+            }
+        }
+    }
+
+    fun consumeSnackbar() {
+        snackbarMessageFlow.value = null
+    }
 
     fun markReminderComplete(reminderId: Long) {
         viewModelScope.launch {

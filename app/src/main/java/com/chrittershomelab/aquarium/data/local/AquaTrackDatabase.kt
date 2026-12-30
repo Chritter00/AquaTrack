@@ -14,6 +14,7 @@ import com.chrittershomelab.aquarium.data.local.dao.SyncTombstoneDao
 import com.chrittershomelab.aquarium.data.local.dao.TankDao
 import com.chrittershomelab.aquarium.data.local.dao.TankFiltrationDao
 import com.chrittershomelab.aquarium.data.local.dao.TankStockDao
+import com.chrittershomelab.aquarium.data.local.dao.WaterChangeDao
 import com.chrittershomelab.aquarium.data.local.dao.WaterLogDao
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceLogEntity
 import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
@@ -23,6 +24,7 @@ import com.chrittershomelab.aquarium.data.local.entity.SyncTombstoneEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
 import java.time.ZoneId
@@ -35,12 +37,13 @@ import java.util.UUID
         SpeciesEntity::class,
         TankStockEntity::class,
         WaterLogEntity::class,
+        WaterChangeEntity::class,
         MaintenanceReminderEntity::class,
         MaintenanceLogEntity::class,
         SpeciesCareCacheEntity::class,
         SyncTombstoneEntity::class
     ],
-    version = 20,
+    version = 24,
     exportSchema = true
 )
 @TypeConverters(AquaTrackConverters::class)
@@ -50,13 +53,14 @@ abstract class AquaTrackDatabase : RoomDatabase() {
     abstract fun speciesDao(): SpeciesDao
     abstract fun tankStockDao(): TankStockDao
     abstract fun waterLogDao(): WaterLogDao
+    abstract fun waterChangeDao(): WaterChangeDao
     abstract fun maintenanceReminderDao(): MaintenanceReminderDao
     abstract fun speciesCareCacheDao(): SpeciesCareCacheDao
     abstract fun syncTombstoneDao(): SyncTombstoneDao
 
     companion object {
         const val DATABASE_NAME = "aquatrack.db"
-        const val SCHEMA_VERSION = 20
+        const val SCHEMA_VERSION = 24
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -549,6 +553,87 @@ abstract class AquaTrackDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_20_21: Migration = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `water_changes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `syncId` TEXT NOT NULL,
+                        `tankId` INTEGER NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `percentChanged` INTEGER NOT NULL,
+                        `gallonsChanged` REAL NOT NULL,
+                        `additives` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        FOREIGN KEY(`tankId`) REFERENCES `tanks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_water_changes_tankId` ON `water_changes` (`tankId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_water_changes_timestamp` ON `water_changes` (`timestamp`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_water_changes_syncId` ON `water_changes` (`syncId`)"
+                )
+            }
+        }
+
+        val MIGRATION_21_22: Migration = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `startDateMillis` INTEGER DEFAULT NULL"
+                )
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `updatedAtMillis` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "UPDATE `maintenance_reminders` SET `startDateMillis` = `nextDueMillis` WHERE `startDateMillis` IS NULL"
+                )
+            }
+        }
+
+        val MIGRATION_22_23: Migration = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `water_changes` ADD COLUMN `reminderId` INTEGER DEFAULT NULL"
+                )
+            }
+        }
+
+        val MIGRATION_23_24: Migration = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `isRepeating` INTEGER NOT NULL DEFAULT 1"
+                )
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `repeatInterval` INTEGER NOT NULL DEFAULT 1"
+                )
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `repeatUnit` TEXT NOT NULL DEFAULT 'DAYS'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `maintenance_reminders` ADD COLUMN `repeatDayOfWeek` INTEGER DEFAULT NULL"
+                )
+                // Backfill existing rows cleanly from intervalDays
+                db.execSQL(
+                    """
+                    UPDATE `maintenance_reminders`
+                    SET `isRepeating` = CASE WHEN `intervalDays` <= 0 THEN 0 ELSE 1 END,
+                        `repeatUnit` = CASE WHEN `intervalDays` > 0 AND `intervalDays` % 7 = 0 THEN 'WEEKS' ELSE 'DAYS' END,
+                        `repeatInterval` = CASE
+                            WHEN `intervalDays` <= 0 THEN 1
+                            WHEN `intervalDays` % 7 = 0 THEN `intervalDays` / 7
+                            ELSE `intervalDays`
+                        END
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: AquaTrackDatabase? = null
 
@@ -578,7 +663,11 @@ abstract class AquaTrackDatabase : RoomDatabase() {
                         MIGRATION_16_17,
                         MIGRATION_17_18,
                         MIGRATION_18_19,
-                        MIGRATION_19_20
+                        MIGRATION_19_20,
+                        MIGRATION_20_21,
+                        MIGRATION_21_22,
+                        MIGRATION_22_23,
+                        MIGRATION_23_24
                     )
                     .build()
                     .also { instance = it }

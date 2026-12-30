@@ -207,4 +207,124 @@ class AppUpdateParserTest {
         val result = AppUpdateParser.parseLatestReleaseJson("""{"body": "invalid"}""")
         assertTrue(result.isFailure)
     }
+
+    @Test
+    fun parseAllReleasesJson_sortsNewestToOldestHandlesAlphaAndSkipsDraftsAndMalformed() {
+        val json = """
+            [
+              {
+                "tag_name": "v0.1",
+                "name": "Initial Release",
+                "published_at": "2026-10-01T12:00:00Z",
+                "body": "First release",
+                "prerelease": false,
+                "draft": false,
+                "assets": []
+              },
+              {
+                "tag_name": "v0.3-alpha",
+                "name": "AquaTrack v0.3-alpha",
+                "published_at": "2026-11-05T12:00:00Z",
+                "body": "",
+                "prerelease": true,
+                "draft": false,
+                "assets": []
+              },
+              {
+                "tag_name": "v0.2-alpha",
+                "name": "AquaTrack v0.2-alpha",
+                "published_at": "2026-10-15T12:00:00Z",
+                "body": null,
+                "prerelease": true,
+                "draft": false,
+                "assets": []
+              },
+              {
+                "tag_name": "v0.10-alpha",
+                "name": "AquaTrack v0.10-alpha",
+                "published_at": "2026-12-28T12:00:00Z",
+                "body": "### What's New\n- Full release history changelog",
+                "prerelease": true,
+                "draft": false,
+                "assets": []
+              },
+              {
+                "tag_name": "v0.11-alpha",
+                "name": "Draft Release",
+                "prerelease": true,
+                "draft": true,
+                "assets": []
+              },
+              {
+                "body": "Missing tag_name should be skipped"
+              },
+              {
+                "tag_name": "v0.9-alpha",
+                "name": "AquaTrack v0.9-alpha",
+                "published_at": "2026-12-20T12:00:00Z",
+                "body": "Bug fixes",
+                "prerelease": true,
+                "draft": false,
+                "assets": []
+              },
+              {
+                "tag_name": "v0.2-alpha",
+                "name": "Duplicate v0.2-alpha",
+                "published_at": "2026-10-14T12:00:00Z",
+                "body": "Duplicate should be ignored",
+                "prerelease": true,
+                "draft": false,
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+
+        val result = AppUpdateParser.parseAllReleasesJson(json)
+        assertTrue(result.isSuccess)
+        val releases = result.getOrThrow()
+        assertEquals(
+            listOf("v0.10-alpha", "v0.9-alpha", "v0.3-alpha", "v0.2-alpha", "v0.1"),
+            releases.map { it.tagName }
+        )
+        assertEquals("2026-12-28T12:00:00Z", releases[0].publishedAt)
+        assertEquals("", releases[2].body)
+        assertEquals("", releases[3].body)
+        assertEquals("AquaTrack v0.2-alpha", releases[3].title)
+    }
+
+    @Test
+    fun parseNextPageUrl_extractsRelNextFromLinkHeader() {
+        val link = """<https://api.github.com/repos/Chritter00/AquaTrack/releases?per_page=100&page=2>; rel="next", <https://api.github.com/repos/Chritter00/AquaTrack/releases?per_page=100&page=5>; rel="last""""
+        assertEquals(
+            "https://api.github.com/repos/Chritter00/AquaTrack/releases?per_page=100&page=2",
+            AppUpdateParser.parseNextPageUrl(link)
+        )
+        val lastOnly = """<https://api.github.com/repos/Chritter00/AquaTrack/releases?per_page=100&page=1>; rel="prev""""
+        assertNull(AppUpdateParser.parseNextPageUrl(lastOnly))
+        assertNull(AppUpdateParser.parseNextPageUrl(null))
+    }
+
+    @Test
+    fun releaseHistoryJsonCodec_roundTripsAndHandlesCorruptInput() {
+        val input = listOf(
+            com.chrittershomelab.aquarium.updater.ReleaseHistoryEntry(
+                tagName = "v0.10-alpha",
+                title = "AquaTrack v0.10-alpha",
+                publishedAt = "2026-12-28T12:00:00Z",
+                body = "- Added full changelog history",
+                isPrerelease = true
+            ),
+            com.chrittershomelab.aquarium.updater.ReleaseHistoryEntry(
+                tagName = "v0.1",
+                title = "Initial Release",
+                publishedAt = "2026-10-01T12:00:00Z",
+                body = "First build",
+                isPrerelease = false
+            )
+        )
+        val encoded = AppUpdateParser.encodeReleaseHistoryJson(input)
+        val decoded = AppUpdateParser.decodeReleaseHistoryJson(encoded)
+        assertEquals(input, decoded)
+        assertTrue(AppUpdateParser.decodeReleaseHistoryJson("not-valid-json").isEmpty())
+    }
 }

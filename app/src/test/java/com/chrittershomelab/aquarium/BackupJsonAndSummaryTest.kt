@@ -152,7 +152,8 @@ class BackupJsonAndSummaryTest {
                 reminderMinute = 30,
                 waterChangeMinPercent = 35,
                 waterChangeMaxPercent = 45,
-                adjustForNitrates = true
+                adjustForNitrates = true,
+                startDateMillis = 1700500000000L
             )
         )
         val maintenanceLogs = listOf(

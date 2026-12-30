@@ -147,7 +147,12 @@ object TankSummaryFormatter {
                 appendLine()
                 appendLine("Active Reminders:")
                 upcomingReminders.forEach { reminder ->
-                    appendLine("• ${reminder.title} (every ${reminder.intervalDays}d)")
+                    val freq = if (!reminder.isRepeating || reminder.intervalDays <= 0) {
+                        "one-time"
+                    } else {
+                        "every ${reminder.intervalDays}d"
+                    }
+                    appendLine("• ${reminder.title} ($freq)")
                 }
             }
 

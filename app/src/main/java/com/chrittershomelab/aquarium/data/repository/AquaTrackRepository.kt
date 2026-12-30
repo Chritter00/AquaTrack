@@ -14,6 +14,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
 import com.chrittershomelab.aquarium.domain.model.FilterMediaRating
@@ -31,6 +32,12 @@ import java.io.File
 import java.net.URI
 import java.util.concurrent.TimeUnit
 
+data class WaterChangeCompletionResult(
+    val waterChangeId: Long,
+    val updatedReminder: MaintenanceReminderEntity?,
+    val previousNextDueMillis: Long?
+)
+
 class AquaTrackRepository(
     private val database: AquaTrackDatabase,
     private val reminderScheduler: ReminderScheduler,
@@ -43,6 +50,7 @@ class AquaTrackRepository(
     private val speciesDao = database.speciesDao()
     private val stockDao = database.tankStockDao()
     private val waterLogDao = database.waterLogDao()
+    private val waterChangeDao = database.waterChangeDao()
     private val reminderDao = database.maintenanceReminderDao()
     private val tombstoneDao = database.syncTombstoneDao()
 
@@ -73,8 +81,92 @@ class AquaTrackRepository(
             database = database,
             plantProfilesBySci = plantProfiles
         )
+        reconcileLegacyWaterChanges()
         val enabled = reminderDao.getEnabledReminders()
         reminderScheduler.syncAll(enabled)
+    }
+
+    /**
+     * One-time safe backfill that migrates any legacy WATER_CHANGE maintenance completion
+     * records missing a corresponding [WaterChangeEntity] entry (matching tank + time within
+     * 2 minutes or deterministic syncId), so Home, Water, and Care remain consistent.
+     */
+    suspend fun reconcileLegacyWaterChanges(): Int = withContext(Dispatchers.IO) {
+        if (preferences?.hasBackfilledLegacyWaterChanges() == true) return@withContext 0
+        var insertedCount = 0
+        database.withTransaction {
+            val allMaintenanceLogs = reminderDao.getAllCompletionLogs()
+            val legacyWcLogs = allMaintenanceLogs.filter { it.type == ReminderType.WATER_CHANGE }
+            if (legacyWcLogs.isNotEmpty()) {
+                val existingChanges = waterChangeDao.getAllWaterChanges().toMutableList()
+                val existingSyncIds = existingChanges.map { it.syncId }.toMutableSet()
+                val tombstonedSyncIds = tombstoneDao.getAll()
+                    .mapNotNull { it.syncId }
+                    .toSet()
+                val tanksById = tankDao.getAllTanks().associateBy { it.id }
+                val remindersById = reminderDao.getAllReminders().associateBy { it.id }
+
+                val toInsert = mutableListOf<WaterChangeEntity>()
+                for (log in legacyWcLogs) {
+                    val tank = tanksById[log.tankId] ?: continue
+                    val deterministicSyncId = "legacy_wc_maint_${log.id}"
+                    if (deterministicSyncId in existingSyncIds || deterministicSyncId in tombstonedSyncIds) {
+                        continue
+                    }
+                    val alreadyLinked = existingChanges.any { wc ->
+                        wc.tankId == log.tankId &&
+                            kotlin.math.abs(wc.timestamp - log.completedAtMillis) <= 120_000L
+                    }
+                    if (alreadyLinked) continue
+
+                    val reminder = log.reminderId?.let { remindersById[it] }
+                    val parsedPercent = parseLegacyWaterChangePercent(log.title, log.notes)
+                        ?: reminder?.let { WaterChangeVolumeRange.resolveTargetPercent(it) }
+                        ?: 25
+                    val percent = parsedPercent.coerceIn(1, 100)
+                    val rawGallons = if (tank.gallons > 0.0) tank.gallons * (percent / 100.0) else 0.0
+                    val roundedGallons = if (rawGallons > 0.0) {
+                        (kotlin.math.round(rawGallons * 10.0) / 10.0).coerceAtLeast(0.1)
+                    } else {
+                        0.0
+                    }
+
+                    val entity = WaterChangeEntity(
+                        syncId = deterministicSyncId,
+                        tankId = log.tankId,
+                        timestamp = log.completedAtMillis,
+                        percentChanged = percent,
+                        gallonsChanged = roundedGallons,
+                        additives = "",
+                        notes = log.notes.trim(),
+                        reminderId = log.reminderId
+                    )
+                    toInsert += entity
+                    existingChanges += entity
+                    existingSyncIds += deterministicSyncId
+                }
+
+                if (toInsert.isNotEmpty()) {
+                    waterChangeDao.insertAll(toInsert)
+                    insertedCount = toInsert.size
+                }
+            }
+        }
+        preferences?.setBackfilledLegacyWaterChanges(true)
+        insertedCount
+    }
+
+    private fun parseLegacyWaterChangePercent(title: String, notes: String): Int? {
+        val percentRegex = Regex("""(\d{1,3})\s*%""")
+        val fromTitle = percentRegex.find(title)
+            ?.groupValues?.getOrNull(1)
+            ?.toIntOrNull()
+            ?.takeIf { it in 1..100 }
+        if (fromTitle != null) return fromTitle
+        return percentRegex.find(notes)
+            ?.groupValues?.getOrNull(1)
+            ?.toIntOrNull()
+            ?.takeIf { it in 1..100 }
     }
 
     // Tanks
@@ -358,6 +450,194 @@ class AquaTrackRepository(
         waterLogDao.delete(log)
     }
 
+    // Water Changes (single source of truth shared across Home, Water, and Care)
+    fun observeWaterChangesForTank(tankId: Long): Flow<List<WaterChangeEntity>> =
+        waterChangeDao.observeWaterChangesForTank(tankId)
+
+    fun observeAllWaterChanges(): Flow<List<WaterChangeEntity>> =
+        waterChangeDao.observeAllWaterChanges()
+
+    suspend fun getWaterChangesForTank(tankId: Long): List<WaterChangeEntity> =
+        waterChangeDao.getWaterChangesForTank(tankId)
+
+    suspend fun addWaterChange(change: WaterChangeEntity): Long = waterChangeDao.insert(change)
+
+    suspend fun updateWaterChange(change: WaterChangeEntity) = waterChangeDao.update(change)
+
+    suspend fun deleteWaterChange(change: WaterChangeEntity) {
+        recordTombstone("water_change_${change.id}", "water_change", change.tankId, syncId = change.syncId)
+        waterChangeDao.delete(change)
+    }
+
+    /**
+     * Atomically inserts a [WaterChangeEntity] and, when [reminderId] is provided, advances
+     * that reminder's nextDueMillis in the same Room transaction WITHOUT creating a duplicate
+     * [MaintenanceLogEntity] row.
+     */
+    suspend fun logWaterChangeAndOptionallyAdvanceReminder(
+        tankId: Long,
+        timestamp: Long,
+        percentChanged: Int,
+        gallonsChanged: Double,
+        additives: String,
+        notes: String,
+        reminderId: Long? = null
+    ): WaterChangeCompletionResult {
+        val cleanPercent = percentChanged.coerceIn(1, 100)
+        val cleanGallons = gallonsChanged.coerceAtLeast(0.0)
+        val cleanAdditives = additives.trim()
+        val cleanNotes = notes.trim()
+        val previousEventId = reminderId?.let { reminderDao.getById(it)?.calendarEventId }
+
+        val txResult = database.withTransaction {
+            val targetReminder = reminderId?.let { reminderDao.getById(it) }
+            val wcId = waterChangeDao.insert(
+                WaterChangeEntity(
+                    tankId = tankId,
+                    timestamp = timestamp,
+                    percentChanged = cleanPercent,
+                    gallonsChanged = cleanGallons,
+                    additives = cleanAdditives,
+                    notes = cleanNotes,
+                    reminderId = targetReminder?.id
+                )
+            )
+
+            var updatedReminder: MaintenanceReminderEntity? = null
+            var previousNextDueMillis: Long? = null
+            if (targetReminder != null) {
+                previousNextDueMillis = targetReminder.nextDueMillis
+                val isOneTime = !targetReminder.isRepeating || targetReminder.intervalDays <= 0
+                val updated = if (isOneTime) {
+                    targetReminder.copy(
+                        enabled = false,
+                        updatedAtMillis = maxOf(timestamp, System.currentTimeMillis())
+                    )
+                } else {
+                    val nextDueMillis = ReminderScheduleCalculator.computeCompletedRolloverMillis(
+                        repeatInterval = targetReminder.repeatInterval,
+                        repeatUnit = targetReminder.repeatUnit,
+                        repeatDayOfWeek = targetReminder.repeatDayOfWeek,
+                        fallbackIntervalDays = targetReminder.intervalDays,
+                        reminderHour = targetReminder.reminderHour,
+                        reminderMinute = targetReminder.reminderMinute,
+                        completedAtMillis = timestamp
+                    )
+                    targetReminder.copy(
+                        nextDueMillis = nextDueMillis,
+                        updatedAtMillis = maxOf(timestamp, System.currentTimeMillis())
+                    )
+                }
+                reminderDao.update(updated)
+                updatedReminder = updated
+            }
+
+            WaterChangeCompletionResult(
+                waterChangeId = wcId,
+                updatedReminder = updatedReminder,
+                previousNextDueMillis = previousNextDueMillis
+            )
+        }
+
+        // Persist last-used additives per tank for pre-selection next time
+        preferences?.setLastWaterChangeAdditives(tankId, cleanAdditives)
+
+        // Update notification schedule and calendar outside the DB transaction
+        txResult.updatedReminder?.let { updated ->
+            reminderScheduler.clearNotification(updated.id)
+            reminderScheduler.scheduleReminder(updated)
+
+            val syncManager = calendarSyncManager
+            if (syncManager != null) {
+                val tankName = tankDao.getTankById(updated.tankId)?.name.orEmpty()
+                val summary = buildString {
+                    append("$cleanPercent% (${"%.1f".format(cleanGallons)} gal)")
+                    if (cleanAdditives.isNotBlank()) append(" • $cleanAdditives")
+                    if (cleanNotes.isNotBlank()) append(" • $cleanNotes")
+                }
+                if (previousEventId != null) {
+                    syncManager.markEventCompleted(
+                        eventId = previousEventId,
+                        title = updated.title,
+                        tankName = tankName,
+                        completedAtMillis = timestamp,
+                        notes = summary
+                    )
+                }
+                if (updated.enabled) {
+                    val nextEventId = syncManager.upsertEvent(
+                        reminder = updated.copy(calendarEventId = null),
+                        tankName = tankName,
+                        notes = buildCalendarNotes(updated),
+                        forceInsert = true
+                    )
+                    if (nextEventId != previousEventId) {
+                        reminderDao.updateCalendarEventId(updated.id, nextEventId)
+                    }
+                } else if (previousEventId != null) {
+                    reminderDao.updateCalendarEventId(updated.id, null)
+                }
+            }
+        }
+
+        return txResult
+    }
+
+    suspend fun undoWaterChangeCompletion(
+        waterChangeId: Long,
+        reminderId: Long?,
+        previousNextDueMillis: Long?,
+        previousEnabled: Boolean = true
+    ): MaintenanceReminderEntity? {
+        val currentEventId = reminderId?.let { reminderDao.getById(it)?.calendarEventId }
+        val existingChange = waterChangeDao.getById(waterChangeId)
+        val reverted = database.withTransaction {
+            if (existingChange != null) {
+                recordTombstone("water_change_${existingChange.id}", "water_change", existingChange.tankId, syncId = existingChange.syncId)
+                waterChangeDao.delete(existingChange)
+            } else {
+                waterChangeDao.deleteById(waterChangeId)
+            }
+
+            if (reminderId != null && previousNextDueMillis != null) {
+                val reminder = reminderDao.getById(reminderId)
+                if (reminder != null) {
+                    val restored = reminder.copy(
+                        nextDueMillis = previousNextDueMillis,
+                        enabled = previousEnabled,
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                    reminderDao.update(restored)
+                    return@withTransaction restored
+                }
+            }
+            null
+        }
+
+        if (reverted != null) {
+            reminderScheduler.scheduleReminder(reverted)
+            val syncManager = calendarSyncManager
+            if (syncManager != null) {
+                if (currentEventId != null) {
+                    syncManager.deleteEvent(currentEventId)
+                }
+                if (reverted.enabled) {
+                    val tankName = tankDao.getTankById(reverted.tankId)?.name.orEmpty()
+                    val newEventId = syncManager.upsertEvent(
+                        reminder = reverted.copy(calendarEventId = null),
+                        tankName = tankName,
+                        notes = buildCalendarNotes(reverted),
+                        forceInsert = true
+                    )
+                    reminderDao.updateCalendarEventId(reverted.id, newEventId)
+                } else if (currentEventId != null) {
+                    reminderDao.updateCalendarEventId(reverted.id, null)
+                }
+            }
+        }
+        return reverted
+    }
+
     // Reminders & Completion Logs
     fun observeRemindersForTank(tankId: Long): Flow<List<MaintenanceReminderEntity>> =
         reminderDao.observeRemindersForTank(tankId)
@@ -383,31 +663,96 @@ class AquaTrackRepository(
         enabled: Boolean = true,
         waterChangeMinPercent: Int? = null,
         waterChangeMaxPercent: Int? = null,
-        adjustForNitrates: Boolean = false
+        adjustForNitrates: Boolean = false,
+        startDateMillis: Long? = null,
+        isRepeating: Boolean = true,
+        repeatInterval: Int = 1,
+        repeatUnit: String = ReminderScheduleCalculator.REPEAT_UNIT_DAYS,
+        repeatDayOfWeek: Int? = null
     ): Long {
-        val safeInterval = intervalDays.coerceAtLeast(1)
+        val normalizedUnit = ReminderScheduleCalculator.normalizeRepeatUnit(repeatUnit)
+        val safeRepeatInterval = repeatInterval.coerceAtLeast(1)
+        val safeDayOfWeek = if (isRepeating && normalizedUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) {
+            repeatDayOfWeek?.takeIf { it in 1..7 }
+        } else {
+            null
+        }
+        val safeInterval = if (isRepeating) {
+            if (intervalDays > 0) intervalDays else ReminderScheduleCalculator.computeEffectiveIntervalDays(
+                isRepeating = true,
+                repeatInterval = safeRepeatInterval,
+                repeatUnit = normalizedUnit
+            )
+        } else {
+            0
+        }
+        val resolvedTitle = title.trim().ifEmpty { type.displayName }
         val safeHour = reminderHour.coerceIn(0, 23)
         val safeMinute = reminderMinute.coerceIn(0, 59)
+        val now = System.currentTimeMillis()
         val existing = if (id > 0L) reminderDao.getById(id) else null
-        val nextDue = when {
+        val resolvedStartDate = when {
+            startDateMillis != null -> ReminderScheduleCalculator.computeFromStartDate(
+                startDateMillis = startDateMillis,
+                reminderHour = safeHour,
+                reminderMinute = safeMinute
+            )
             dueInDays != null -> ReminderScheduleCalculator.computeNextDueMillis(
                 dueInDays = dueInDays,
                 reminderHour = safeHour,
                 reminderMinute = safeMinute
             )
-            existing != null &&
-                existing.reminderHour == safeHour &&
-                existing.reminderMinute == safeMinute -> existing.nextDueMillis
-            existing != null -> ReminderScheduleCalculator.applyTimeToExistingDate(
+            existing != null -> existing.startDateMillis ?: ReminderScheduleCalculator.applyTimeToExistingDate(
                 existingDueMillis = existing.nextDueMillis,
                 reminderHour = safeHour,
                 reminderMinute = safeMinute
             )
             else -> ReminderScheduleCalculator.computeNextDueMillis(
-                dueInDays = safeInterval,
+                dueInDays = if (isRepeating) safeInterval.coerceAtLeast(1) else 0,
                 reminderHour = safeHour,
                 reminderMinute = safeMinute
             )
+        }
+        val computedDueFromSchedule = ReminderScheduleCalculator.computeInitialNextDueMillis(
+            startDateMillis = resolvedStartDate,
+            reminderHour = safeHour,
+            reminderMinute = safeMinute,
+            isRepeating = isRepeating,
+            repeatUnit = normalizedUnit,
+            repeatDayOfWeek = safeDayOfWeek
+        )
+        val nextDue = when {
+            startDateMillis != null -> {
+                val existingStartNormalized = existing?.startDateMillis?.let {
+                    ReminderScheduleCalculator.computeFromStartDate(it, existing.reminderHour, existing.reminderMinute)
+                }
+                if (existing != null &&
+                    existingStartNormalized == resolvedStartDate &&
+                    existing.reminderHour == safeHour &&
+                    existing.reminderMinute == safeMinute &&
+                    existing.isRepeating == isRepeating &&
+                    existing.repeatUnit == normalizedUnit &&
+                    existing.repeatDayOfWeek == safeDayOfWeek &&
+                    existing.repeatInterval == safeRepeatInterval
+                ) {
+                    existing.nextDueMillis
+                } else {
+                    computedDueFromSchedule
+                }
+            }
+            dueInDays != null -> computedDueFromSchedule
+            existing != null &&
+                existing.reminderHour == safeHour &&
+                existing.reminderMinute == safeMinute &&
+                existing.isRepeating == isRepeating &&
+                existing.repeatUnit == normalizedUnit &&
+                existing.repeatDayOfWeek == safeDayOfWeek -> existing.nextDueMillis
+            existing != null -> ReminderScheduleCalculator.applyTimeToExistingDate(
+                existingDueMillis = existing.nextDueMillis,
+                reminderHour = safeHour,
+                reminderMinute = safeMinute
+            )
+            else -> computedDueFromSchedule
         }
 
         val normalizedMin: Int?
@@ -444,7 +789,7 @@ class AquaTrackRepository(
         val entity = MaintenanceReminderEntity(
             id = id,
             tankId = tankId,
-            title = title.trim(),
+            title = resolvedTitle,
             type = type,
             intervalDays = safeInterval,
             nextDueMillis = nextDue,
@@ -454,7 +799,13 @@ class AquaTrackRepository(
             waterChangeMinPercent = normalizedMin,
             waterChangeMaxPercent = normalizedMax,
             adjustForNitrates = normalizedAdjust,
-            calendarEventId = existing?.calendarEventId
+            calendarEventId = existing?.calendarEventId,
+            startDateMillis = resolvedStartDate,
+            updatedAtMillis = now,
+            isRepeating = isRepeating,
+            repeatInterval = safeRepeatInterval,
+            repeatUnit = normalizedUnit,
+            repeatDayOfWeek = safeDayOfWeek
         )
         val savedId = if (id == 0L) {
             reminderDao.insert(entity)
@@ -470,8 +821,9 @@ class AquaTrackRepository(
     }
 
     suspend fun toggleReminderEnabled(reminder: MaintenanceReminderEntity, enabled: Boolean) {
-        val updated = reminder.copy(enabled = enabled)
-        reminderDao.setEnabled(reminder.id, enabled)
+        val now = System.currentTimeMillis()
+        val updated = reminder.copy(enabled = enabled, updatedAtMillis = now)
+        reminderDao.setEnabled(reminder.id, enabled, updatedAtMillis = now)
         reminderScheduler.scheduleReminder(updated)
         syncReminderCalendarState(updated)
     }
@@ -559,13 +911,15 @@ class AquaTrackRepository(
     suspend fun undoReminderCompletion(
         reminderId: Long,
         previousNextDueMillis: Long,
-        completionLogId: Long
+        completionLogId: Long,
+        previousEnabled: Boolean = true
     ): MaintenanceReminderEntity? {
         val currentEventId = reminderDao.getById(reminderId)?.calendarEventId
         val reverted = reminderDao.undoCompletion(
             reminderId = reminderId,
             previousNextDueMillis = previousNextDueMillis,
-            completionLogId = completionLogId
+            completionLogId = completionLogId,
+            previousEnabled = previousEnabled
         )
         if (reverted != null) {
             reminderScheduler.scheduleReminder(reverted)
@@ -652,7 +1006,14 @@ class AquaTrackRepository(
     }
 
     private fun buildCalendarNotes(reminder: MaintenanceReminderEntity): String {
-        val parts = mutableListOf("Repeats every ${reminder.intervalDays}d")
+        val repeatSummary = ReminderScheduleCalculator.formatRepeatSummary(
+            isRepeating = reminder.isRepeating,
+            repeatInterval = reminder.repeatInterval,
+            repeatUnit = reminder.repeatUnit,
+            repeatDayOfWeek = reminder.repeatDayOfWeek,
+            intervalDays = reminder.intervalDays
+        )
+        val parts = mutableListOf(repeatSummary)
         if (reminder.type == ReminderType.WATER_CHANGE) {
             val rangeLabel = WaterChangeVolumeRange.resolve(reminder).format()
             val adjustTag = if (reminder.adjustForNitrates) " (NO₃-scaled)" else ""

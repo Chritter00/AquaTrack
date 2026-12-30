@@ -442,7 +442,8 @@ class SyncApiClient(
         category: String,
         filename: String,
         bytes: ByteArray,
-        mimeType: String
+        mimeType: String,
+        tankId: Long? = null
     ): Result<SyncMediaUploadResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = validateBaseUrl(baseUrl)
@@ -452,10 +453,14 @@ class SyncApiClient(
             }
 
             val mediaType = mimeType.toMediaType()
-            val body = MultipartBody.Builder()
+            val bodyBuilder = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("category", category)
                 .addFormDataPart("filename", filename)
+            if (tankId != null) {
+                bodyBuilder.addFormDataPart("tankId", tankId.toString())
+            }
+            val body = bodyBuilder
                 .addFormDataPart(
                     name = "file",
                     filename = filename,
@@ -466,7 +471,7 @@ class SyncApiClient(
             if (BuildConfig.DEBUG) {
                 Log.d(
                     TAG,
-                    "Uploading missing photo: category=$category filename=$filename (${bytes.size} bytes, $mimeType)"
+                    "Uploading missing photo: category=$category tankId=${tankId ?: "-"} filename=$filename (${bytes.size} bytes, $mimeType)"
                 )
             }
             val request = Request.Builder()
@@ -480,12 +485,24 @@ class SyncApiClient(
                     Log.d(TAG, "Uploaded missing photo: $filename -> $code $message".trim())
                 }
                 if (responseBody.isBlank()) {
-                    SyncMediaUploadResponse(ok = true, category = category, filename = filename, bytes = bytes.size.toLong())
+                    SyncMediaUploadResponse(
+                        ok = true,
+                        category = category,
+                        tankId = tankId?.toString(),
+                        filename = filename,
+                        bytes = bytes.size.toLong()
+                    )
                 } else {
                     runCatching {
                         json.decodeFromString<SyncMediaUploadResponse>(responseBody)
                     }.getOrElse {
-                        SyncMediaUploadResponse(ok = true, category = category, filename = filename, bytes = bytes.size.toLong())
+                        SyncMediaUploadResponse(
+                            ok = true,
+                            category = category,
+                            tankId = tankId?.toString(),
+                            filename = filename,
+                            bytes = bytes.size.toLong()
+                        )
                     }
                 }
             }
@@ -494,13 +511,14 @@ class SyncApiClient(
 
     /**
      * `POST {baseUrl}/api/media/tanks/{tankId}` (multipart/form-data) with header `x-api-key: <API_SECRET>`.
+     * Returns the server-assigned unique filename/URL metadata in [SyncMediaUploadResponse].
      */
     suspend fun uploadTankPhoto(
         baseUrl: String,
         apiKey: String,
         tankId: Long,
         photoFile: File
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<SyncMediaUploadResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = validateBaseUrl(baseUrl)
             val resolvedKey = resolveApiKey(apiKey)
@@ -534,7 +552,29 @@ class SyncApiClient(
                 .post(body)
                 .build()
 
-            executeRequest(request) { }
+            executeRequestWithCode(request) { _, _, responseBody ->
+                if (responseBody.isBlank()) {
+                    SyncMediaUploadResponse(
+                        ok = true,
+                        category = "tank",
+                        tankId = tankId.toString(),
+                        filename = photoFile.name,
+                        bytes = photoFile.length()
+                    )
+                } else {
+                    runCatching {
+                        json.decodeFromString<SyncMediaUploadResponse>(responseBody)
+                    }.getOrElse {
+                        SyncMediaUploadResponse(
+                            ok = true,
+                            category = "tank",
+                            tankId = tankId.toString(),
+                            filename = photoFile.name,
+                            bytes = photoFile.length()
+                        )
+                    }
+                }
+            }
         }
     }
 

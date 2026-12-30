@@ -1,14 +1,22 @@
 package com.chrittershomelab.aquarium.ui.components
 
+import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,48 +27,73 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,17 +101,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.chrittershomelab.aquarium.BuildConfig
 import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
 import com.chrittershomelab.aquarium.data.sync.DevSyncUiState
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
+import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
+import com.chrittershomelab.aquarium.reminders.ConfigurableNotificationStyle
+import com.chrittershomelab.aquarium.reminders.DeviceCalendar
+import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.BackupSettingsUiState
+import com.chrittershomelab.aquarium.ui.viewmodel.CalendarSyncUiState
 import com.chrittershomelab.aquarium.updater.AppUpdateParser
 import com.chrittershomelab.aquarium.updater.AppUpdateUiState
 import com.chrittershomelab.aquarium.updater.UpdateDownloadPhase
@@ -103,6 +152,8 @@ fun BackupAndSettingsSheet(
     onSelectTemperatureUnit: (TemperatureUnit) -> Unit,
     onSelectHardnessUnit: (HardnessUnit) -> Unit,
     onToggleExperiencedKeeper: (Boolean) -> Unit,
+    onSelectWaterChangeNotificationStyle: (ConfigurableNotificationStyle) -> Unit = {},
+    onSelectWaterTestNotificationStyle: (ConfigurableNotificationStyle) -> Unit = {},
     onReplayAppTour: () -> Unit,
     onToggleAutoPrefetch: (Boolean) -> Unit,
     onStartPrefetchMissingPhotos: () -> Unit,
@@ -126,19 +177,86 @@ fun BackupAndSettingsSheet(
     onDevSyncApiKeyChange: (String) -> Unit = {},
     onDevSyncTestConnection: () -> Unit = {},
     onDevSyncNow: () -> Unit = {},
-    onDevSyncRestoreFromExport: () -> Unit = {}
+    onDevSyncRestoreFromExport: () -> Unit = {},
+    calendarSyncState: CalendarSyncUiState = CalendarSyncUiState(),
+    onSetCalendarSyncEnabled: (Boolean) -> Unit = {},
+    onSelectTargetCalendar: (Long) -> Unit = {},
+    onRefreshCalendars: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val statuses = AquaTrackThemeTokens.statusColors
+
+    var hasCalendarPermission by remember {
+        mutableStateOf(CalendarSyncManager.hasCalendarPermissions(context))
+    }
+    var calendarPermissionRequestedOnce by remember { mutableStateOf(false) }
+    var calendarPermissionDenied by remember { mutableStateOf(false) }
+    var pendingEnableCalendarSync by remember { mutableStateOf(false) }
+
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = CalendarSyncManager.REQUIRED_PERMISSIONS.all { results[it] == true }
+        hasCalendarPermission = granted
+        calendarPermissionRequestedOnce = true
+        calendarPermissionDenied = !granted
+        if (granted) {
+            if (pendingEnableCalendarSync) {
+                pendingEnableCalendarSync = false
+                onSetCalendarSyncEnabled(true)
+            } else {
+                onRefreshCalendars()
+            }
+        } else {
+            pendingEnableCalendarSync = false
+            onSetCalendarSyncEnabled(false)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowHasCalendar = CalendarSyncManager.hasCalendarPermissions(context)
+                val gainedCalendar = nowHasCalendar && !hasCalendarPermission
+                hasCalendarPermission = nowHasCalendar
+                if (nowHasCalendar) {
+                    calendarPermissionDenied = false
+                    if (gainedCalendar) {
+                        if (pendingEnableCalendarSync) {
+                            pendingEnableCalendarSync = false
+                            onSetCalendarSyncEnabled(true)
+                        } else {
+                            onRefreshCalendars()
+                        }
+                    } else if (calendarSyncState.enabled && calendarSyncState.availableCalendars.isEmpty()) {
+                        onRefreshCalendars()
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            ReminderNotificationHelper.stopPreviewSound()
+        }
+    }
 
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var showPasteJsonDialog by remember { mutableStateOf(false) }
     var showExperiencedKeeperDialog by remember { mutableStateOf(false) }
+    var showHardnessInfo by remember { mutableStateOf(false) }
     var pastedJsonText by remember { mutableStateOf("") }
     var localActionFeedback by remember { mutableStateOf<String?>(null) }
     var showDeveloperAudit by remember { mutableStateOf(false) }
     var titleTapCount by remember { mutableStateOf(0) }
+    var showUnitsExpanded by remember { mutableStateOf(false) }
+    var showNotificationStylesSheet by remember { mutableStateOf(false) }
+    var showOtherReminderPreviews by remember { mutableStateOf(false) }
+    var showJsonOverflowMenu by remember { mutableStateOf(false) }
+    var showUpdateAdvanced by remember { mutableStateOf(false) }
+    var showDebugNotificationTester by remember { mutableStateOf(false) }
 
     val createDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -162,6 +280,37 @@ fun BackupAndSettingsSheet(
         onUnknownSourcesResult()
     }
 
+    var pendingTestNotificationType by remember { mutableStateOf<ReminderType?>(null) }
+    var pendingTestNotificationStyle by remember { mutableStateOf<ConfigurableNotificationStyle?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pendingType = pendingTestNotificationType
+        val pendingStyle = pendingTestNotificationStyle
+        pendingTestNotificationType = null
+        pendingTestNotificationStyle = null
+        if (granted && pendingType != null) {
+            ReminderNotificationHelper.showTestNotification(context, pendingType, pendingStyle)
+        } else if (!granted) {
+            localActionFeedback = "Notification permission denied. Allow notifications to send test alerts."
+        }
+    }
+
+    val sendPreviewNotification: (ReminderType, ConfigurableNotificationStyle?) -> Unit = { type, style ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ReminderNotificationHelper.hasNotificationPermission(context)
+        ) {
+            pendingTestNotificationType = type
+            pendingTestNotificationStyle = style
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            ReminderNotificationHelper.showTestNotification(context, type, style)
+        }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
     val handleBack = {
         onClearMessages()
         onDismiss()
@@ -170,11 +319,12 @@ fun BackupAndSettingsSheet(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "Settings, Photos & Backup",
+                        text = "Settings",
                         modifier = Modifier.clickable(
                             interactionSource = null,
                             indication = null
@@ -198,6 +348,55 @@ fun BackupAndSettingsSheet(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back"
                         )
+                    }
+                },
+                actions = {
+                    if (BuildConfig.DEBUG || showDeveloperAudit) {
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Debug notification options"
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Send real test: Water Change") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        sendPreviewNotification(
+                                            ReminderType.WATER_CHANGE,
+                                            state.waterChangeNotificationStyle
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Send real test: Water Test") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        sendPreviewNotification(
+                                            ReminderType.WATER_TEST,
+                                            state.waterTestNotificationStyle
+                                        )
+                                    }
+                                )
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -225,8 +424,8 @@ fun BackupAndSettingsSheet(
                     .fillMaxWidth()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 48.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(top = 6.dp, bottom = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
 
             state.statusMessage?.let { msg ->
@@ -239,73 +438,194 @@ fun BackupAndSettingsSheet(
                 Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
 
-            // 0. Display Units
+            // ── Units & Display ──────────────────────────────────────────
+            SettingsSectionHeader("Units & Display")
+
+            val unitsSummary = "${state.volumeUnit.shortLabel} · ${state.temperatureUnit.shortLabel} · ${state.hardnessUnit.ghLabel}"
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Units & Display", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Volume",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showUnitsExpanded = !showUnitsExpanded }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        VolumeUnit.entries.forEach { unit ->
-                            FilterChip(
-                                selected = state.volumeUnit == unit,
-                                onClick = { onSelectVolumeUnit(unit) },
-                                label = { Text(unit.displayLabel) }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text("Units", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = unitsSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Icon(
+                            imageVector = if (showUnitsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showUnitsExpanded) "Collapse units" else "Expand units",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    Text(
-                        text = "Temperature",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+                    AnimatedVisibility(
+                        visible = showUnitsExpanded,
+                        enter = expandVertically(),
+                        exit = shrinkVertically()
                     ) {
-                        TemperatureUnit.entries.forEach { unit ->
-                            FilterChip(
-                                selected = state.temperatureUnit == unit,
-                                onClick = { onSelectTemperatureUnit(unit) },
-                                label = { Text(unit.displayLabel) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(bottom = 4.dp)
                             )
-                        }
-                    }
-                    Text(
-                        text = "Water Hardness (stored internally in °dGH / °dKH; 1 °d = 17.848 ppm)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HardnessUnit.entries.forEach { unit ->
-                            FilterChip(
-                                selected = state.hardnessUnit == unit,
-                                onClick = { onSelectHardnessUnit(unit) },
-                                label = { Text(unit.displayLabel) }
+                            Text(
+                                text = "Volume",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                VolumeUnit.entries.forEach { unit ->
+                                    FilterChip(
+                                        selected = state.volumeUnit == unit,
+                                        onClick = { onSelectVolumeUnit(unit) },
+                                        label = { Text(unit.displayLabel) }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Temperature",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TemperatureUnit.entries.forEach { unit ->
+                                    FilterChip(
+                                        selected = state.temperatureUnit == unit,
+                                        onClick = { onSelectTemperatureUnit(unit) },
+                                        label = { Text(unit.displayLabel) }
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Water Hardness",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                IconButton(
+                                    onClick = { showHardnessInfo = !showHardnessInfo },
+                                    modifier = Modifier.size(20.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = "Water hardness unit info",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            if (showHardnessInfo) {
+                                Text(
+                                    text = "Stored in °dGH / °dKH (1 °d = 17.848 ppm).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HardnessUnit.entries.forEach { unit ->
+                                    FilterChip(
+                                        selected = state.hardnessUnit == unit,
+                                        onClick = { onSelectHardnessUnit(unit) },
+                                        label = { Text(unit.displayLabel) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // 0b. Experienced Fish Keeper Override
+            // ── Reminders & Calendar ─────────────────────────────────────
+            SettingsSectionHeader("Reminders & Calendar")
+
+            // Calendar Sync
+            val settingsActivity = context as? Activity
+            val showCalendarRationale = settingsActivity?.let { act ->
+                CalendarSyncManager.REQUIRED_PERMISSIONS.any { perm ->
+                    ActivityCompat.shouldShowRequestPermissionRationale(act, perm)
+                }
+            } ?: false
+            SettingsCalendarSyncCard(
+                state = calendarSyncState,
+                hasPermission = hasCalendarPermission,
+                permissionDenied = calendarPermissionDenied,
+                permanentlyDeniedLikely = calendarPermissionRequestedOnce && !showCalendarRationale,
+                onToggleEnabled = { enable ->
+                    if (enable) {
+                        if (hasCalendarPermission) {
+                            calendarPermissionDenied = false
+                            onSetCalendarSyncEnabled(true)
+                        } else {
+                            pendingEnableCalendarSync = true
+                            calendarPermissionLauncher.launch(CalendarSyncManager.REQUIRED_PERMISSIONS)
+                        }
+                    } else {
+                        pendingEnableCalendarSync = false
+                        onSetCalendarSyncEnabled(false)
+                    }
+                },
+                onRequestPermission = {
+                    pendingEnableCalendarSync = true
+                    calendarPermissionLauncher.launch(CalendarSyncManager.REQUIRED_PERMISSIONS)
+                },
+                onOpenSettings = {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                    context.startActivity(intent)
+                },
+                onSelectCalendar = onSelectTargetCalendar,
+                onRefreshCalendars = onRefreshCalendars
+            )
+
+            val wcStyleShort = if (state.waterChangeNotificationStyle == ConfigurableNotificationStyle.PROGRESS_LIVE_UPDATE) {
+                "Live Stepper"
+            } else {
+                "Compact Metrics"
+            }
+            val wtStyleShort = if (state.waterTestNotificationStyle == ConfigurableNotificationStyle.PROGRESS_LIVE_UPDATE) {
+                "Live Stepper"
+            } else {
+                "Compact Metrics"
+            }
+
+            // Notification Styles (opens modal bottom sheet with interactive previews & selectors)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -313,7 +633,48 @@ fun BackupAndSettingsSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .clickable { showNotificationStylesSheet = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Notification Styles",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Water Change: $wcStyleShort · Water Test: $wtStyleShort",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Open Notification Styles",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // ── General ──────────────────────────────────────────────────
+            SettingsSectionHeader("General")
+
+            // Experienced Fish Keeper Override
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -325,7 +686,7 @@ fun BackupAndSettingsSheet(
                     ) {
                         Text(EXPERIENCED_KEEPER_LABEL, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Softens overstocking alerts to managed notes tied to your Water Change reminders and logged ${WaterChemistryLabels.NITRATE}. Compatibility conflicts and under-filtered alerts stay active.",
+                            text = "Softens overstocking warnings for managed tanks; compatibility alerts stay active.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -343,38 +704,25 @@ fun BackupAndSettingsSheet(
                 }
             }
 
-            // 0c. Replay App Tour
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text("App Tour", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "Replay the guided spotlight walkthrough without changing any tank data.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    FilledTonalButton(onClick = onReplayAppTour) {
-                        Text("Replay App Tour")
-                    }
-                }
+            // ── Data & Sync ──────────────────────────────────────────────
+            SettingsSectionHeader("Data & Sync")
+
+            // Backup & Sync (Dual local/remote server sync)
+            if (devSyncState != null) {
+                DevBackupSyncCard(
+                    state = devSyncState,
+                    onLocalServerUrlChange = onDevSyncLocalServerUrlChange,
+                    onRemoteServerUrlChange = onDevSyncRemoteServerUrlChange,
+                    onHomeWifiSsidChange = onDevSyncHomeWifiSsidChange,
+                    onUseCurrentWifiSsid = onDevSyncUseCurrentWifiSsid,
+                    onApiKeyChange = onDevSyncApiKeyChange,
+                    onTestConnection = onDevSyncTestConnection,
+                    onSyncNow = onDevSyncNow,
+                    onRestoreFromExport = onDevSyncRestoreFromExport
+                )
             }
 
-            // 1. Species Photo Prefetch
+            // JSON Backup & Restore
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -382,22 +730,162 @@ fun BackupAndSettingsSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Offline Species Photo Cache", style = MaterialTheme.typography.titleMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "JSON Backup & Restore",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Offline file",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Box {
+                                IconButton(
+                                    onClick = { showJsonOverflowMenu = true },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "More JSON backup options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showJsonOverflowMenu,
+                                    onDismissRequest = { showJsonOverflowMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Copy JSON text") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        enabled = !state.isExportingOrImporting,
+                                        onClick = {
+                                            showJsonOverflowMenu = false
+                                            scope.launch {
+                                                val json = onGenerateJson()
+                                                copyToClipboard(context, "AquaTrack JSON Backup", json)
+                                                localActionFeedback = "Full backup JSON copied to clipboard."
+                                            }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Paste JSON text") },
+                                        enabled = !state.isExportingOrImporting,
+                                        onClick = {
+                                            showJsonOverflowMenu = false
+                                            showPasteJsonDialog = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (state.isExportingOrImporting) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val datePart = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                createDocLauncher.launch("aquatrack-backup-$datePart.json")
+                            },
+                            enabled = !state.isExportingOrImporting,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Export File", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                openDocLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            enabled = !state.isExportingOrImporting,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import File", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            // Offline Species Photo Cache
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Auto-fetch missing photos on launch", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "Uses iNaturalist & Wikimedia Commons with polite throttling; saved to filesDir/species_photos",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Offline Species Photo Cache",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
+                            Text(
+                                text = prefetchProgress.statusMessage ?: "Auto-fetch on launch",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (prefetchProgress.statusMessage != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (prefetchProgress.isRunning) {
+                            TextButton(
+                                onClick = onCancelPrefetch,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Stop", maxLines = 1, softWrap = false)
+                            }
+                        } else {
+                            TextButton(
+                                onClick = onStartPrefetchMissingPhotos,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Prefetch", maxLines = 1, softWrap = false)
+                            }
                         }
                         Switch(
                             checked = state.autoPrefetchEnabled,
@@ -415,43 +903,14 @@ fun BackupAndSettingsSheet(
                             progress = { fraction.coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = prefetchProgress.statusMessage ?: "Caching...",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onCancelPrefetch) {
-                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Stop")
-                            }
-                        }
-                    } else {
-                        prefetchProgress.statusMessage?.let { msg ->
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onStartPrefetchMissingPhotos,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Prefetch Missing Photos")
-                        }
                     }
                 }
             }
 
-            // 1b. App Updates (GitHub Releases)
+            // ── App ──────────────────────────────────────────────────────
+            SettingsSectionHeader("App")
+
+            // App Updates (GitHub Releases)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(
@@ -466,8 +925,8 @@ fun BackupAndSettingsSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -519,28 +978,7 @@ fun BackupAndSettingsSheet(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Include pre-releases",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Track alpha/beta tags (e.g. v0.4-alpha) from GitHub Releases.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = updateState.includePrereleases,
-                            onCheckedChange = onToggleIncludePrereleases
-                        )
-                    }
+                    // Advanced (Include pre-releases & Releases page) tucked away below
 
                     updateState.statusMessage?.let { msg ->
                         Text(
@@ -666,172 +1104,179 @@ fun BackupAndSettingsSheet(
                             }
                         }
                         OutlinedButton(
-                            onClick = onOpenReleasesPage
+                            onClick = onViewChangelog,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Releases")
+                            Text("Changelog", maxLines = 1, softWrap = false)
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = onViewChangelog,
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showUpdateAdvanced = !showUpdateAdvanced }
+                            .padding(vertical = 2.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("View Changelog")
+                        Text(
+                            text = "Advanced",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = if (showUpdateAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showUpdateAdvanced) "Hide advanced update settings" else "Show advanced update settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showUpdateAdvanced,
+                        enter = expandVertically(),
+                        exit = shrinkVertically()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = "Include pre-releases",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "Track alpha/beta tags from GitHub Releases.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = updateState.includePrereleases,
+                                    onCheckedChange = onToggleIncludePrereleases
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = onOpenReleasesPage,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Releases")
+                            }
+                        }
                     }
                 }
             }
 
-            // 2. Tank Summary Copy & Share
+            // Tank Summary & Share (compact action row)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Tank Summary & Share", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Copy or share a readable snapshot of tank dimensions, filtration, bioload breakdown, stock, plants, and latest water test.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tank Summary",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Copy or share snapshot",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            val summary = activeTankSummaryProvider()
+                            if (summary == null) {
+                                localActionFeedback = "Select or create a tank first."
+                            } else {
+                                copyToClipboard(context, "AquaTrack Tank Summary", summary)
+                                localActionFeedback = "Tank summary copied to clipboard."
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                val summary = activeTankSummaryProvider()
-                                if (summary == null) {
-                                    localActionFeedback = "Select or create a tank first."
-                                } else {
-                                    copyToClipboard(context, "AquaTrack Tank Summary", summary)
-                                    localActionFeedback = "Tank summary copied to clipboard."
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy Text")
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                val summary = activeTankSummaryProvider()
-                                if (summary == null) {
-                                    localActionFeedback = "Select or create a tank first."
-                                } else {
-                                    sharePlainText(context, "AquaTrack Tank Summary", summary)
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Share")
-                        }
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy", maxLines = 1, softWrap = false)
+                    }
+                    TextButton(
+                        onClick = {
+                            val summary = activeTankSummaryProvider()
+                            if (summary == null) {
+                                localActionFeedback = "Select or create a tank first."
+                            } else {
+                                sharePlainText(context, "AquaTrack Tank Summary", summary)
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Share", maxLines = 1, softWrap = false)
                     }
                 }
             }
 
-            // 3. JSON Backup Export & Import
+            // App Tour (simple clickable row)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .clickable(onClick = onReplayAppTour)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("JSON Backup & Restore", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Exports & restores tanks, stock, filtration, plants, custom species, water logs, and reminders offline.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "App Tour",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Replay the guided walkthrough",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Open App Tour",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (state.isExportingOrImporting) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                val datePart = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                                createDocLauncher.launch("aquatrack-backup-$datePart.json")
-                            },
-                            enabled = !state.isExportingOrImporting,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Export File")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                openDocLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
-                            enabled = !state.isExportingOrImporting,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import File")
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    val json = onGenerateJson()
-                                    copyToClipboard(context, "AquaTrack JSON Backup", json)
-                                    localActionFeedback = "Full backup JSON copied to clipboard."
-                                }
-                            },
-                            enabled = !state.isExportingOrImporting,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy JSON")
-                        }
-                        OutlinedButton(
-                            onClick = { showPasteJsonDialog = true },
-                            enabled = !state.isExportingOrImporting,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Paste JSON")
-                        }
-                    }
                 }
             }
 
-            if (devSyncState != null) {
-                DevBackupSyncCard(
-                    state = devSyncState,
-                    onLocalServerUrlChange = onDevSyncLocalServerUrlChange,
-                    onRemoteServerUrlChange = onDevSyncRemoteServerUrlChange,
-                    onHomeWifiSsidChange = onDevSyncHomeWifiSsidChange,
-                    onUseCurrentWifiSsid = onDevSyncUseCurrentWifiSsid,
-                    onApiKeyChange = onDevSyncApiKeyChange,
-                    onTestConnection = onDevSyncTestConnection,
-                    onSyncNow = onDevSyncNow,
-                    onRestoreFromExport = onDevSyncRestoreFromExport
-                )
-            }
-
-            // 4. BackupAgent & BackupRules Health Check (hidden behind 7-tap developer toggle)
+            // BackupAgent & BackupRules Health Check (hidden behind 7-tap developer toggle)
             if (showDeveloperAudit) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -840,7 +1285,7 @@ fun BackupAndSettingsSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text("Backup & Persistence Audit", style = MaterialTheme.typography.titleMedium)
@@ -874,6 +1319,128 @@ fun BackupAndSettingsSheet(
                                             text = check.detail,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Debug (Debug Builds Only) ────────────────────────────────
+            if (BuildConfig.DEBUG) {
+                SettingsSectionHeader("Debug")
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDebugNotificationTester = !showDebugNotificationTester }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Debug: Notification Tester",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Trigger test reminders by type",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showDebugNotificationTester) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (showDebugNotificationTester) "Collapse notification tester" else "Expand notification tester",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = showDebugNotificationTester,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            val pairedTypes = remember {
+                                ReminderType.entries.filterNot { it == ReminderType.CUSTOM }
+                            }
+                            val customType = remember {
+                                ReminderType.entries.firstOrNull { it == ReminderType.CUSTOM }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                                pairedTypes.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        pair.forEach { type ->
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                        !ReminderNotificationHelper.hasNotificationPermission(context)
+                                                    ) {
+                                                        pendingTestNotificationType = type
+                                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                    } else {
+                                                        ReminderNotificationHelper.showTestNotification(context, type)
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = "Test: ${type.displayName}",
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                                customType?.let { type ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                !ReminderNotificationHelper.hasNotificationPermission(context)
+                                            ) {
+                                                pendingTestNotificationType = type
+                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                ReminderNotificationHelper.showTestNotification(context, type)
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Test: ${type.displayName}",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -976,6 +1543,164 @@ fun BackupAndSettingsSheet(
             }
         )
     }
+
+    if (showNotificationStylesSheet) {
+        val notificationStylesSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetSnackbarHostState = remember { SnackbarHostState() }
+        val showSheetFeedback: (String) -> Unit = { message ->
+            scope.launch {
+                sheetSnackbarHostState.currentSnackbarData?.dismiss()
+                sheetSnackbarHostState.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = {
+                ReminderNotificationHelper.stopPreviewSound()
+                showNotificationStylesSheet = false
+            },
+            sheetState = notificationStylesSheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Notification Styles",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Preview and choose how AquaTrack reminder notifications look.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    NotificationStylePickerCard(
+                        task = AquaTrackNotificationPreviews.waterChange,
+                        selectedStyle = state.waterChangeNotificationStyle,
+                        onSelectStyle = onSelectWaterChangeNotificationStyle,
+                        onSimulatedFeedback = showSheetFeedback
+                    )
+
+                    NotificationStylePickerCard(
+                        task = AquaTrackNotificationPreviews.waterTest,
+                        selectedStyle = state.waterTestNotificationStyle,
+                        onSelectStyle = onSelectWaterTestNotificationStyle,
+                        onSimulatedFeedback = showSheetFeedback
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showOtherReminderPreviews = !showOtherReminderPreviews }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "View other reminder previews",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = if (showOtherReminderPreviews) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showOtherReminderPreviews) "Hide other reminder previews" else "Show other reminder previews",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showOtherReminderPreviews,
+                        enter = expandVertically(),
+                        exit = shrinkVertically()
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Fertilizer Dose",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Compact Metrics",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                InteractiveNotificationPreviewCard(
+                                    task = AquaTrackNotificationPreviews.fertilizerDose,
+                                    mode = NotificationPreviewMode.METRIC_STYLE,
+                                    onSimulatedFeedback = showSheetFeedback
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Feed, Filter & Plants",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Actionable",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                InteractiveNotificationPreviewCard(
+                                    task = AquaTrackNotificationPreviews.feedFilterPlants,
+                                    mode = NotificationPreviewMode.ACTIONABLE,
+                                    onSimulatedFeedback = showSheetFeedback
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SnackbarHost(
+                    hostState = sheetSnackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+            }
+        }
+    }
 }
 
 fun copyToClipboard(context: Context, label: String, text: String) {
@@ -990,4 +1715,253 @@ fun sharePlainText(context: Context, subject: String, text: String) {
         putExtra(Intent.EXTRA_TEXT, text)
     }
     context.startActivity(Intent.createChooser(intent, subject))
+}
+
+@Composable
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsCalendarSyncCard(
+    state: CalendarSyncUiState,
+    hasPermission: Boolean,
+    permissionDenied: Boolean,
+    permanentlyDeniedLikely: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSelectCalendar: (Long) -> Unit,
+    onRefreshCalendars: () -> Unit
+) {
+    val statuses = AquaTrackThemeTokens.statusColors
+    var dropdownExpanded by remember { mutableStateOf(false) }
+    val selectedCalendar = state.availableCalendars.firstOrNull { it.id == state.targetCalendarId }
+    val showPermissionWarning = permissionDenied || (state.enabled && !hasPermission)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(
+            1.dp,
+            if (showPermissionWarning) {
+                statuses.caution.accent.copy(alpha = 0.6f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        tint = if (state.enabled && hasPermission) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column {
+                        Text("Calendar Sync", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Sync tasks to Samsung / Google Calendar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = state.enabled && hasPermission,
+                    onCheckedChange = onToggleEnabled
+                )
+            }
+
+            if (showPermissionWarning) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = statuses.caution.container.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, statuses.caution.accent.copy(alpha = 0.4f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = statuses.caution.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Calendar permission is required to sync reminders to your device calendar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = statuses.caution.content
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!permanentlyDeniedLikely) {
+                                Button(
+                                    onClick = onRequestPermission,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Grant Access")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSettings,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("App Settings")
+                            }
+                        }
+                    }
+                }
+            } else if (state.enabled && hasPermission) {
+                when {
+                    state.isLoadingCalendars -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "Loading writable calendars…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    state.availableCalendars.isEmpty() -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "No writable calendars found on this device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onRefreshCalendars) {
+                                Text("Refresh")
+                            }
+                        }
+                    }
+                    else -> {
+                        ExposedDropdownMenuBox(
+                            expanded = dropdownExpanded,
+                            onExpandedChange = { dropdownExpanded = it }
+                        ) {
+                            OutlinedTextField(
+                                value = selectedCalendar?.displayName ?: "Select target calendar",
+                                onValueChange = {},
+                                readOnly = true,
+                                singleLine = true,
+                                label = { Text("Target calendar") },
+                                leadingIcon = selectedCalendar?.let { cal ->
+                                    {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(cal.color))
+                                        )
+                                    }
+                                },
+                                supportingText = selectedCalendar?.accountName?.takeIf { it.isNotBlank() }?.let { acct ->
+                                    { Text(acct, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(
+                                expanded = dropdownExpanded,
+                                onDismissRequest = { dropdownExpanded = false }
+                            ) {
+                                state.availableCalendars.forEach { calendar ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            CalendarOptionRow(calendar = calendar)
+                                        },
+                                        onClick = {
+                                            dropdownExpanded = false
+                                            onSelectCalendar(calendar.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarOptionRow(calendar: DeviceCalendar) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(Color(calendar.color))
+        )
+        Column {
+            Text(
+                text = calendar.displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (calendar.accountName.isNotBlank()) {
+                Text(
+                    text = calendar.accountName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }

@@ -20,6 +20,7 @@ import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.TankBioloadBannerState
 import com.chrittershomelab.aquarium.domain.TemperatureUnit
 import com.chrittershomelab.aquarium.domain.VolumeUnit
+import com.chrittershomelab.aquarium.reminders.ConfigurableNotificationStyle
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.dismissWaterChangeBanner
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,8 @@ data class BackupSettingsUiState(
     val temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT,
     val hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
     val isExperiencedKeeper: Boolean = false,
+    val waterChangeNotificationStyle: ConfigurableNotificationStyle = ConfigurableNotificationStyle.PROGRESS_LIVE_UPDATE,
+    val waterTestNotificationStyle: ConfigurableNotificationStyle = ConfigurableNotificationStyle.PROGRESS_LIVE_UPDATE,
     val isExportingOrImporting: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -104,7 +107,9 @@ class MainViewModel(
             volumeUnit = preferences.getVolumeUnit(),
             temperatureUnit = preferences.getTemperatureUnit(),
             hardnessUnit = preferences.getHardnessUnit(),
-            isExperiencedKeeper = preferences.isExperiencedKeeper()
+            isExperiencedKeeper = preferences.isExperiencedKeeper(),
+            waterChangeNotificationStyle = preferences.getWaterChangeNotificationStyle(),
+            waterTestNotificationStyle = preferences.getWaterTestNotificationStyle()
         )
     )
     val backupSettingsState: StateFlow<BackupSettingsUiState> = _backupSettingsState.asStateFlow()
@@ -254,7 +259,9 @@ class MainViewModel(
                     volumeUnit = preferences.getVolumeUnit(),
                     temperatureUnit = preferences.getTemperatureUnit(),
                     hardnessUnit = preferences.getHardnessUnit(),
-                    isExperiencedKeeper = preferences.isExperiencedKeeper()
+                    isExperiencedKeeper = preferences.isExperiencedKeeper(),
+                    waterChangeNotificationStyle = preferences.getWaterChangeNotificationStyle(),
+                    waterTestNotificationStyle = preferences.getWaterTestNotificationStyle()
                 )
             }
         }
@@ -326,6 +333,16 @@ class MainViewModel(
         preferences.setExperiencedKeeper(enabled)
         isExperiencedKeeperFlow.value = enabled
         _backupSettingsState.update { it.copy(isExperiencedKeeper = enabled) }
+    }
+
+    fun setWaterChangeNotificationStyle(style: ConfigurableNotificationStyle) {
+        preferences.setWaterChangeNotificationStyle(style)
+        _backupSettingsState.update { it.copy(waterChangeNotificationStyle = style) }
+    }
+
+    fun setWaterTestNotificationStyle(style: ConfigurableNotificationStyle) {
+        preferences.setWaterTestNotificationStyle(style)
+        _backupSettingsState.update { it.copy(waterTestNotificationStyle = style) }
     }
 
     fun dismissWaterChangeBannerForTank(tankId: Long, tier: String?) {

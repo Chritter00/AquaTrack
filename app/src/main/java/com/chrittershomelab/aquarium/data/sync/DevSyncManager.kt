@@ -19,6 +19,7 @@ import com.chrittershomelab.aquarium.data.local.entity.SyncTombstoneEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.model.Co2Requirement
 import com.chrittershomelab.aquarium.domain.model.DemandLevel
@@ -1038,7 +1039,14 @@ class DevSyncManager(
 
         val missingPhotos = localPhotos.filter { ref ->
             when (ref.category) {
-                CATEGORY_TANK -> ref.filename !in serverTankFiles && ref.filename !in allServerFiles
+                CATEGORY_TANK -> {
+                    val lastUploaded = ref.tankId?.let { preferences.getLastUploadedPhotoTimestamp(it) } ?: 0L
+                    val hasUniqueOnServer = ref.tankId != null && serverTankFiles.any { name ->
+                        name.contains("_${ref.tankId}_")
+                    }
+                    val upToDate = hasUniqueOnServer && ref.photoUpdatedAt > 0L && ref.photoUpdatedAt <= lastUploaded
+                    !upToDate
+                }
                 CATEGORY_SPECIES -> ref.filename !in serverSpeciesFiles && ref.filename !in allServerFiles
                 else -> ref.filename !in allServerFiles
             }
@@ -1083,19 +1091,24 @@ class DevSyncManager(
                 category = ref.category,
                 filename = ref.filename,
                 bytes = bytes,
-                mimeType = mimeType
+                mimeType = mimeType,
+                tankId = ref.tankId
             )
 
             uploadResult.fold(
                 onSuccess = { response ->
                     uploaded++
-                    if (ref.tankId != null && ref.photoUpdatedAt > 0L) {
-                        preferences.setLastUploadedPhotoTimestamp(ref.tankId, ref.photoUpdatedAt)
+                    val serverFilename = response.photoFileName ?: response.filename ?: ref.filename
+                    if (ref.tankId != null) {
+                        val stamp = maxOf(ref.photoUpdatedAt, response.photoUpdatedAt ?: 0L)
+                        if (stamp > 0L) {
+                            preferences.setLastUploadedPhotoTimestamp(ref.tankId, stamp)
+                        }
                     }
                     if (BuildConfig.DEBUG) {
                         Log.d(
                             SyncApiClient.TAG,
-                            "Synced ${ref.category} photo '${ref.filename}' -> ${response.url ?: "/media/${ref.category}/${ref.filename}"}"
+                            "Synced ${ref.category} photo '${ref.filename}' -> server='$serverFilename' (${response.mediaUrl ?: response.url ?: "/media/${ref.category}/$serverFilename"})"
                         )
                     }
                 },
@@ -1461,7 +1474,33 @@ class DevSyncManager(
                 )
             }
 
+            database.waterChangeDao().getAllWaterChanges().forEach { change ->
+                val dataObj = buildJsonObject {
+                    put("type", TYPE_WATER_CHANGE)
+                    put("id", change.id)
+                    put("syncId", change.syncId)
+                    put("tankId", change.tankId)
+                    put("timestamp", change.timestamp)
+                    put("percentChanged", change.percentChanged)
+                    put("gallonsChanged", change.gallonsChanged)
+                    put("additives", change.additives)
+                    put("notes", change.notes)
+                    change.reminderId?.let { put("reminderId", it) }
+                    put("updatedAtMillis", change.timestamp)
+                }
+                records.add(
+                    SyncLogRecord(
+                        id = "water_change_${change.id}",
+                        tankId = change.tankId.toString(),
+                        dataJson = JsonPrimitive(dataObj.toString()),
+                        updatedAt = change.timestamp,
+                        syncId = change.syncId
+                    )
+                )
+            }
+
             database.maintenanceReminderDao().getAllReminders().forEach { reminder ->
+                val effectiveUpdatedAt = if (reminder.updatedAtMillis > 0L) reminder.updatedAtMillis else now
                 val dataObj = buildJsonObject {
                     put("type", TYPE_MAINTENANCE_REMINDER)
                     put("id", reminder.id)
@@ -1476,13 +1515,19 @@ class DevSyncManager(
                     reminder.waterChangeMinPercent?.let { put("waterChangeMinPercent", it) }
                     reminder.waterChangeMaxPercent?.let { put("waterChangeMaxPercent", it) }
                     put("adjustForNitrates", reminder.adjustForNitrates)
+                    reminder.startDateMillis?.let { put("startDateMillis", it) }
+                    put("updatedAtMillis", effectiveUpdatedAt)
+                    put("isRepeating", reminder.isRepeating)
+                    put("repeatInterval", reminder.repeatInterval)
+                    put("repeatUnit", reminder.repeatUnit)
+                    reminder.repeatDayOfWeek?.let { put("repeatDayOfWeek", it) }
                 }
                 records.add(
                     SyncLogRecord(
                         id = "reminder_${reminder.id}",
                         tankId = reminder.tankId.toString(),
                         dataJson = JsonPrimitive(dataObj.toString()),
-                        updatedAt = reminder.nextDueMillis
+                        updatedAt = effectiveUpdatedAt
                     )
                 )
             }
@@ -1691,6 +1736,7 @@ class DevSyncManager(
                     TYPE_TANK_STOCK -> 4
                     TYPE_MAINTENANCE_REMINDER -> 5
                     TYPE_WATER_LOG -> 6
+                    TYPE_WATER_CHANGE -> 6
                     TYPE_MAINTENANCE_LOG -> 7
                     else -> 99
                 }
@@ -1707,6 +1753,7 @@ class DevSyncManager(
                 val stockDao = database.tankStockDao()
                 val careCacheDao = database.speciesCareCacheDao()
                 val waterLogDao = database.waterLogDao()
+                val waterChangeDao = database.waterChangeDao()
                 val reminderDao = database.maintenanceReminderDao()
                 val tombstoneDao = database.syncTombstoneDao()
 
@@ -1726,6 +1773,9 @@ class DevSyncManager(
                 val existingWaterLogs = waterLogDao.getAllLogs()
                 val existingWaterLogsById = existingWaterLogs.associateBy { it.id }.toMutableMap()
                 val existingWaterLogsBySyncId = existingWaterLogs.associateBy { it.syncId }.toMutableMap()
+                val existingWaterChanges = waterChangeDao.getAllWaterChanges()
+                val existingWaterChangesById = existingWaterChanges.associateBy { it.id }.toMutableMap()
+                val existingWaterChangesBySyncId = existingWaterChanges.associateBy { it.syncId }.toMutableMap()
                 val existingRemindersById = reminderDao.getAllReminders().associateBy { it.id }.toMutableMap()
                 val existingMaintenanceLogsById = reminderDao.getAllCompletionLogs().associateBy { it.id }.toMutableMap()
                 val existingTombstonesById = tombstoneDao.getAll().associateBy { it.id }.toMutableMap()
@@ -1794,6 +1844,21 @@ class DevSyncManager(
                                     waterLogDao.delete(existing)
                                     existingWaterLogsById.remove(existing.id)
                                     existingWaterLogsBySyncId.remove(existing.syncId)
+                                    deletedLocal = true
+                                }
+                            }
+                            TYPE_WATER_CHANGE -> {
+                                val incomingSyncId = obj.stringOrNull("syncId")?.takeIf { it.isNotBlank() }
+                                    ?: obj.stringOrNull("sync_id")?.takeIf { it.isNotBlank() }
+                                    ?: record.syncId?.takeIf { it.isNotBlank() }
+                                val changeId = obj.longOrNull("id") ?: record.id.removePrefix("water_change_").toLongOrNull()
+                                val existing = (incomingSyncId?.let { existingWaterChangesBySyncId[it] ?: waterChangeDao.getBySyncId(it) })
+                                    ?: changeId?.let { existingWaterChangesById[it] }
+                                val localTs = existing?.timestamp ?: -1L
+                                if (existing != null && incomingTs >= localTs) {
+                                    waterChangeDao.delete(existing)
+                                    existingWaterChangesById.remove(existing.id)
+                                    existingWaterChangesBySyncId.remove(existing.syncId)
                                     deletedLocal = true
                                 }
                             }
@@ -1874,7 +1939,17 @@ class DevSyncManager(
                                 notes = obj.stringOrNull("notes") ?: existing?.notes.orEmpty(),
                                 sizePreset = obj.stringOrNull("sizePreset") ?: existing?.sizePreset,
                                 isWalstadMethod = obj.booleanOrNull("isWalstadMethod") ?: existing?.isWalstadMethod ?: false,
-                                photoFileName = obj.stringOrNull("photoFileName") ?: existing?.photoFileName,
+                                photoFileName = obj.stringOrNull("photoFileName")?.let { remoteName ->
+                                    val remoteFile = TankPhotoStorage.resolveDisplayFile(appContext, remoteName)
+                                    val existingFile = TankPhotoStorage.resolveDisplayFile(appContext, existing?.photoFileName)
+                                    if (remoteFile != null) {
+                                        remoteName
+                                    } else if (existingFile != null) {
+                                        existing?.photoFileName
+                                    } else {
+                                        remoteName
+                                    }
+                                } ?: existing?.photoFileName,
                                 photoPanX = obj.floatOrNull("photoPanX") ?: existing?.photoPanX ?: 0f,
                                 photoPanY = obj.floatOrNull("photoPanY") ?: existing?.photoPanY ?: 0f,
                                 photoZoom = obj.floatOrNull("photoZoom") ?: existing?.photoZoom ?: 1f,
@@ -1952,15 +2027,81 @@ class DevSyncManager(
                             mergedCount++
                         }
 
+                        TYPE_WATER_CHANGE -> {
+                            val incomingSyncId = obj.stringOrNull("syncId")?.takeIf { it.isNotBlank() }
+                                ?: obj.stringOrNull("sync_id")?.takeIf { it.isNotBlank() }
+                                ?: record.syncId?.takeIf { it.isNotBlank() }
+                            val changeId = obj.longOrNull("id")
+                            val tankId = obj.longOrNull("tankId") ?: record.tankId.toLongOrNull() ?: continue
+                            if (!existingTanksById.containsKey(tankId)) continue
+
+                            val existing = (incomingSyncId?.let {
+                                existingWaterChangesBySyncId[it] ?: waterChangeDao.getBySyncId(it)
+                            }) ?: changeId?.let { existingWaterChangesById[it] }
+
+                            val incomingUpdatedAt = obj.longOrNull("updatedAtMillis") ?: record.updatedAt
+                            val localUpdatedAt = existing?.timestamp ?: -1L
+                            if (existing != null && incomingUpdatedAt <= localUpdatedAt) continue
+
+                            val resolvedSyncId = existing?.syncId
+                                ?: incomingSyncId
+                                ?: java.util.UUID.randomUUID().toString()
+                            val targetId = when {
+                                existing != null -> existing.id
+                                changeId != null && !existingWaterChangesById.containsKey(changeId) -> changeId
+                                else -> 0L
+                            }
+
+                            val entity = WaterChangeEntity(
+                                id = targetId,
+                                syncId = resolvedSyncId,
+                                tankId = tankId,
+                                timestamp = obj.longOrNull("timestamp") ?: existing?.timestamp ?: record.updatedAt,
+                                percentChanged = obj.intOrNull("percentChanged") ?: existing?.percentChanged ?: 25,
+                                gallonsChanged = obj.doubleOrNull("gallonsChanged") ?: existing?.gallonsChanged ?: 0.0,
+                                additives = obj.stringOrNull("additives") ?: existing?.additives.orEmpty(),
+                                notes = obj.stringOrNull("notes") ?: existing?.notes.orEmpty(),
+                                reminderId = obj.longOrNull("reminderId") ?: existing?.reminderId
+                            )
+                            val savedEntity = if (existing == null) {
+                                val insertedId = waterChangeDao.insert(entity)
+                                entity.copy(id = insertedId)
+                            } else {
+                                waterChangeDao.update(entity)
+                                entity
+                            }
+                            existingWaterChangesById[savedEntity.id] = savedEntity
+                            existingWaterChangesBySyncId[savedEntity.syncId] = savedEntity
+                            mergedCount++
+                        }
+
                         TYPE_MAINTENANCE_REMINDER -> {
                             val reminderId = obj.longOrNull("id") ?: continue
                             val tankId = obj.longOrNull("tankId") ?: record.tankId.toLongOrNull() ?: continue
                             if (!existingTanksById.containsKey(tankId)) continue
 
                             val existing = existingRemindersById[reminderId]
-                            val localUpdatedAt = existing?.nextDueMillis ?: -1L
-                            if (existing != null && record.updatedAt <= localUpdatedAt) continue
+                            val incomingUpdatedAt = obj.longOrNull("updatedAtMillis") ?: record.updatedAt
+                            val localUpdatedAt = existing?.updatedAtMillis ?: -1L
+                            if (existing != null && existing.updatedAtMillis > 0L && incomingUpdatedAt <= localUpdatedAt) continue
 
+                            val incomingNextDue = obj.longOrNull("nextDueMillis")
+                                ?: existing?.nextDueMillis
+                                ?: record.updatedAt
+                            val rawIntervalDays = obj.intOrNull("intervalDays") ?: existing?.intervalDays ?: 7
+                            val (inferredRepeating, inferredInterval, inferredUnit) =
+                                ReminderScheduleCalculator.inferRepeatFieldsFromLegacyInterval(rawIntervalDays)
+                            val incomingIsRepeating = obj.booleanOrNull("isRepeating")
+                                ?: if (obj.containsKey("intervalDays")) inferredRepeating else (existing?.isRepeating ?: inferredRepeating)
+                            val incomingRepeatUnit = obj.stringOrNull("repeatUnit")
+                                ?.let { ReminderScheduleCalculator.normalizeRepeatUnit(it) }
+                                ?: existing?.repeatUnit
+                                ?: inferredUnit
+                            val incomingRepeatInterval = obj.intOrNull("repeatInterval")?.coerceAtLeast(1)
+                                ?: existing?.repeatInterval
+                                ?: inferredInterval
+                            val incomingRepeatDayOfWeek = obj.intOrNull("repeatDayOfWeek")?.takeIf { it in 1..7 }
+                                ?: existing?.repeatDayOfWeek
                             val entity = MaintenanceReminderEntity(
                                 id = reminderId,
                                 tankId = tankId,
@@ -1969,8 +2110,8 @@ class DevSyncManager(
                                     ?.let { name -> runCatching { ReminderType.valueOf(name) }.getOrNull() }
                                     ?: existing?.type
                                     ?: ReminderType.WATER_CHANGE,
-                                intervalDays = obj.intOrNull("intervalDays") ?: existing?.intervalDays ?: 7,
-                                nextDueMillis = obj.longOrNull("nextDueMillis") ?: record.updatedAt,
+                                intervalDays = if (incomingIsRepeating) rawIntervalDays.coerceAtLeast(1) else 0,
+                                nextDueMillis = incomingNextDue,
                                 enabled = obj.booleanOrNull("enabled") ?: existing?.enabled ?: true,
                                 reminderHour = obj.intOrNull("reminderHour")
                                     ?: existing?.reminderHour
@@ -1981,7 +2122,13 @@ class DevSyncManager(
                                 waterChangeMinPercent = obj.intOrNull("waterChangeMinPercent") ?: existing?.waterChangeMinPercent,
                                 waterChangeMaxPercent = obj.intOrNull("waterChangeMaxPercent") ?: existing?.waterChangeMaxPercent,
                                 adjustForNitrates = obj.booleanOrNull("adjustForNitrates") ?: existing?.adjustForNitrates ?: false,
-                                calendarEventId = existing?.calendarEventId
+                                calendarEventId = existing?.calendarEventId,
+                                startDateMillis = obj.longOrNull("startDateMillis") ?: existing?.startDateMillis ?: incomingNextDue,
+                                updatedAtMillis = incomingUpdatedAt,
+                                isRepeating = incomingIsRepeating,
+                                repeatInterval = incomingRepeatInterval,
+                                repeatUnit = incomingRepeatUnit,
+                                repeatDayOfWeek = if (incomingIsRepeating && incomingRepeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) incomingRepeatDayOfWeek else null
                             )
                             if (existing == null) {
                                 reminderDao.insert(entity)
@@ -2263,6 +2410,7 @@ class DevSyncManager(
         const val TYPE_TANK_STOCK = "tank_stock"
         const val TYPE_SPECIES_CARE_CACHE = "species_care_cache"
         const val TYPE_WATER_LOG = "water_log"
+        const val TYPE_WATER_CHANGE = "water_change"
         const val TYPE_MAINTENANCE_REMINDER = "maintenance_reminder"
         const val TYPE_MAINTENANCE_LOG = "maintenance_log"
         const val CATEGORY_TANK = "tank"
@@ -2276,6 +2424,7 @@ class DevSyncManager(
             "species",
             "tank_stock",
             "water_logs",
+            "water_changes",
             "maintenance_reminders",
             "maintenance_logs",
             "species_care_cache",

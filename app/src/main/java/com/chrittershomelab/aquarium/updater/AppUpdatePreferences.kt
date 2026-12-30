@@ -124,6 +124,42 @@ class AppUpdatePreferences(context: Context) {
         prefs.edit { putInt(KEY_LAST_SEEN_VERSION_CODE, versionCode) }
     }
 
+    fun getLastSeenVersionName(): String? =
+        prefs.getString(KEY_LAST_SEEN_VERSION_NAME, null)?.takeIf { it.isNotBlank() }
+
+    fun setLastSeenVersionName(versionName: String?) {
+        prefs.edit {
+            if (versionName.isNullOrBlank()) remove(KEY_LAST_SEEN_VERSION_NAME)
+            else putString(KEY_LAST_SEEN_VERSION_NAME, versionName)
+        }
+    }
+
+    fun saveLastSeenVersion(versionCode: Int, versionName: String) {
+        prefs.edit {
+            putInt(KEY_LAST_SEEN_VERSION_CODE, versionCode)
+            putString(KEY_LAST_SEEN_VERSION_NAME, versionName)
+        }
+    }
+
+    fun getCachedReleaseHistory(): List<ReleaseHistoryEntry> {
+        val raw = prefs.getString(KEY_CACHED_RELEASE_HISTORY, null) ?: return emptyList()
+        return AppUpdateParser.decodeReleaseHistoryJson(raw)
+    }
+
+    fun saveCachedReleaseHistory(
+        releases: List<ReleaseHistoryEntry>,
+        updatedAtMillis: Long = System.currentTimeMillis()
+    ) {
+        val encoded = AppUpdateParser.encodeReleaseHistoryJson(releases)
+        prefs.edit {
+            putString(KEY_CACHED_RELEASE_HISTORY, encoded)
+            putLong(KEY_CACHED_RELEASE_HISTORY_UPDATED_MILLIS, updatedAtMillis)
+        }
+    }
+
+    fun getCachedReleaseHistoryUpdatedMillis(): Long =
+        prefs.getLong(KEY_CACHED_RELEASE_HISTORY_UPDATED_MILLIS, 0L)
+
     companion object {
         const val PREFS_NAME = "aquatrack_update_prefs"
         private const val KEY_AUTO_CHECK_ENABLED = "auto_check_enabled"
@@ -133,6 +169,9 @@ class AppUpdatePreferences(context: Context) {
         private const val KEY_DISMISSED_TAG = "dismissed_tag"
         private const val KEY_LAST_NOTIFIED_TAG = "last_notified_tag"
         private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
+        private const val KEY_LAST_SEEN_VERSION_NAME = "last_seen_version_name"
+        private const val KEY_CACHED_RELEASE_HISTORY = "cached_release_history_json"
+        private const val KEY_CACHED_RELEASE_HISTORY_UPDATED_MILLIS = "cached_release_history_updated_millis"
         private const val KEY_LATEST_TAG = "latest_tag"
         private const val KEY_LATEST_NAME = "latest_name"
         private const val KEY_LATEST_BODY = "latest_body"

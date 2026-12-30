@@ -16,6 +16,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.model.SizeStage
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
@@ -284,6 +285,45 @@ interface WaterLogDao {
 }
 
 @Dao
+interface WaterChangeDao {
+    @Query("SELECT * FROM water_changes WHERE tankId = :tankId ORDER BY timestamp DESC")
+    fun observeWaterChangesForTank(tankId: Long): Flow<List<WaterChangeEntity>>
+
+    @Query("SELECT * FROM water_changes ORDER BY timestamp DESC")
+    fun observeAllWaterChanges(): Flow<List<WaterChangeEntity>>
+
+    @Query("SELECT * FROM water_changes WHERE tankId = :tankId ORDER BY timestamp DESC")
+    suspend fun getWaterChangesForTank(tankId: Long): List<WaterChangeEntity>
+
+    @Query("SELECT * FROM water_changes ORDER BY tankId ASC, timestamp DESC")
+    suspend fun getAllWaterChanges(): List<WaterChangeEntity>
+
+    @Query("SELECT * FROM water_changes WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): WaterChangeEntity?
+
+    @Query("SELECT * FROM water_changes WHERE syncId = :syncId LIMIT 1")
+    suspend fun getBySyncId(syncId: String): WaterChangeEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(change: WaterChangeEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(changes: List<WaterChangeEntity>)
+
+    @Update
+    suspend fun update(change: WaterChangeEntity)
+
+    @Delete
+    suspend fun delete(change: WaterChangeEntity)
+
+    @Query("DELETE FROM water_changes WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM water_changes")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface MaintenanceReminderDao {
     @Query("SELECT * FROM maintenance_reminders WHERE tankId = :tankId ORDER BY nextDueMillis ASC")
     fun observeRemindersForTank(tankId: Long): Flow<List<MaintenanceReminderEntity>>
@@ -315,8 +355,12 @@ interface MaintenanceReminderDao {
     @Query("DELETE FROM maintenance_reminders")
     suspend fun deleteAllReminders()
 
-    @Query("UPDATE maintenance_reminders SET enabled = :enabled WHERE id = :reminderId")
-    suspend fun setEnabled(reminderId: Long, enabled: Boolean)
+    @Query("UPDATE maintenance_reminders SET enabled = :enabled, updatedAtMillis = :updatedAtMillis WHERE id = :reminderId")
+    suspend fun setEnabled(
+        reminderId: Long,
+        enabled: Boolean,
+        updatedAtMillis: Long = System.currentTimeMillis()
+    )
 
     @Query("UPDATE maintenance_reminders SET calendarEventId = :eventId WHERE id = :reminderId")
     suspend fun updateCalendarEventId(reminderId: Long, eventId: Long?)
@@ -359,13 +403,28 @@ interface MaintenanceReminderDao {
     ): ReminderCompletionResult? {
         val reminder = getById(reminderId) ?: return null
         val previousNextDueMillis = reminder.nextDueMillis
-        val nextDueMillis = ReminderScheduleCalculator.computeCompletedRolloverMillis(
-            repeatDays = reminder.intervalDays,
-            reminderHour = reminder.reminderHour,
-            reminderMinute = reminder.reminderMinute,
-            completedAtMillis = completedAtMillis
-        )
-        val updatedReminder = reminder.copy(nextDueMillis = nextDueMillis)
+        val previousEnabled = reminder.enabled
+        val isOneTime = !reminder.isRepeating || reminder.intervalDays <= 0
+        val updatedReminder = if (isOneTime) {
+            reminder.copy(
+                enabled = false,
+                updatedAtMillis = maxOf(completedAtMillis, System.currentTimeMillis())
+            )
+        } else {
+            val nextDueMillis = ReminderScheduleCalculator.computeCompletedRolloverMillis(
+                repeatInterval = reminder.repeatInterval,
+                repeatUnit = reminder.repeatUnit,
+                repeatDayOfWeek = reminder.repeatDayOfWeek,
+                fallbackIntervalDays = reminder.intervalDays,
+                reminderHour = reminder.reminderHour,
+                reminderMinute = reminder.reminderMinute,
+                completedAtMillis = completedAtMillis
+            )
+            reminder.copy(
+                nextDueMillis = nextDueMillis,
+                updatedAtMillis = maxOf(completedAtMillis, System.currentTimeMillis())
+            )
+        }
         update(updatedReminder)
         val logId = insertCompletionLog(
             MaintenanceLogEntity(
@@ -380,7 +439,8 @@ interface MaintenanceReminderDao {
         return ReminderCompletionResult(
             updatedReminder = updatedReminder,
             previousNextDueMillis = previousNextDueMillis,
-            completionLogId = logId
+            completionLogId = logId,
+            previousEnabled = previousEnabled
         )
     }
 
@@ -390,7 +450,10 @@ interface MaintenanceReminderDao {
         deltaMillis: Long
     ): MaintenanceReminderEntity? {
         val reminder = getById(reminderId) ?: return null
-        val updated = reminder.copy(nextDueMillis = reminder.nextDueMillis + deltaMillis)
+        val updated = reminder.copy(
+            nextDueMillis = reminder.nextDueMillis + deltaMillis,
+            updatedAtMillis = System.currentTimeMillis()
+        )
         update(updated)
         return updated
     }
@@ -399,11 +462,16 @@ interface MaintenanceReminderDao {
     suspend fun undoCompletion(
         reminderId: Long,
         previousNextDueMillis: Long,
-        completionLogId: Long
+        completionLogId: Long,
+        previousEnabled: Boolean = true
     ): MaintenanceReminderEntity? {
         deleteCompletionLogById(completionLogId)
         val reminder = getById(reminderId) ?: return null
-        val reverted = reminder.copy(nextDueMillis = previousNextDueMillis)
+        val reverted = reminder.copy(
+            nextDueMillis = previousNextDueMillis,
+            enabled = previousEnabled,
+            updatedAtMillis = System.currentTimeMillis()
+        )
         update(reverted)
         return reverted
     }
@@ -412,7 +480,8 @@ interface MaintenanceReminderDao {
 data class ReminderCompletionResult(
     val updatedReminder: MaintenanceReminderEntity,
     val previousNextDueMillis: Long,
-    val completionLogId: Long
+    val completionLogId: Long,
+    val previousEnabled: Boolean = true
 )
 
 @Dao

@@ -96,6 +96,8 @@ enum class ReminderType(val displayName: String) {
     FILTER_CLEAN("Filter Clean"),
     PLANT_TRIM("Plant Trim"),
     FERT_DOSE("Fertilizer Dose"),
+    FEEDING("Feed Fish"),
+    WATER_TEST("Water Test"),
     CUSTOM("Custom")
 }
 

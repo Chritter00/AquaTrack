@@ -4,14 +4,14 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +27,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -49,10 +52,14 @@ import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -89,10 +96,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -103,38 +115,52 @@ import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.model.ReminderType
-import com.chrittershomelab.aquarium.reminders.CalendarSyncManager
-import com.chrittershomelab.aquarium.reminders.DeviceCalendar
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.reminders.ReminderScheduleCalculator
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
-import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
+import com.chrittershomelab.aquarium.ui.components.WaterChangeFormBottomSheet
+import java.util.Locale
 import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
 import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.components.formatRelativeDue
 import com.chrittershomelab.aquarium.ui.components.formatShortDateTime
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
-import com.chrittershomelab.aquarium.ui.viewmodel.CalendarSyncUiState
+import com.chrittershomelab.aquarium.ui.viewmodel.ReminderSaveParams
 import com.chrittershomelab.aquarium.ui.viewmodel.ReminderUndoAction
 import com.chrittershomelab.aquarium.ui.viewmodel.RemindersUiState
+import java.time.format.TextStyle
 
 @Composable
 fun RemindersScreen(
     uiState: RemindersUiState,
-    onSelectTank: (Long) -> Unit,
     onAddTankClick: () -> Unit,
-    onEditTankClick: (TankEntity) -> Unit,
     onSetShowAllTanks: (Boolean) -> Unit,
-    onSaveReminder: (Long, Long, String, ReminderType, Int, Int?, Int, Int, Int?, Int?, Boolean) -> Unit,
+    onSaveReminder: (ReminderSaveParams) -> Unit,
     onToggleEnabled: (MaintenanceReminderEntity, Boolean) -> Unit,
     onDeleteReminder: (MaintenanceReminderEntity) -> Unit,
     onMarkComplete: (MaintenanceReminderEntity, String) -> Unit,
+    onCompleteWaterChangeReminder: (
+        reminder: MaintenanceReminderEntity,
+        timestamp: Long,
+        percentChanged: Int,
+        gallonsChanged: Double,
+        additives: String,
+        notes: String
+    ) -> Unit = { reminder, _, percent, gallons, additives, notes ->
+        val note = buildString {
+            append("$percent% (${String.format(Locale.US, "%.1f", gallons)} gal)")
+            if (additives.isNotBlank()) append(" • Additives: $additives")
+            if (notes.isNotBlank()) append(" • $notes")
+        }
+        onMarkComplete(reminder, note)
+    },
+    getLastWaterChangeAdditives: (tankId: Long) -> String = { "" },
     onSnoozeReminder: (MaintenanceReminderEntity) -> Unit,
     onUndoCompletion: (ReminderUndoAction) -> Unit,
-    onSetCalendarSyncEnabled: (Boolean) -> Unit,
-    onSelectTargetCalendar: (Long) -> Unit,
-    onRefreshCalendars: () -> Unit,
+    onStartGuide: (MaintenanceReminderEntity) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onDismissCalendarSyncNotice: () -> Unit = {},
     onConsumeSnackbar: (Long) -> Unit,
     contentPadding: PaddingValues
 ) {
@@ -146,13 +172,6 @@ fun RemindersScreen(
     }
     var permissionRequestedOnce by remember { mutableStateOf(false) }
 
-    var hasCalendarPermission by remember {
-        mutableStateOf(CalendarSyncManager.hasCalendarPermissions(context))
-    }
-    var calendarPermissionRequestedOnce by remember { mutableStateOf(false) }
-    var calendarPermissionDenied by remember { mutableStateOf(false) }
-    var pendingEnableCalendarSync by remember { mutableStateOf(false) }
-
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -160,46 +179,10 @@ fun RemindersScreen(
         permissionRequestedOnce = true
     }
 
-    val calendarPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val granted = CalendarSyncManager.REQUIRED_PERMISSIONS.all { results[it] == true }
-        hasCalendarPermission = granted
-        calendarPermissionRequestedOnce = true
-        calendarPermissionDenied = !granted
-        if (granted) {
-            if (pendingEnableCalendarSync) {
-                pendingEnableCalendarSync = false
-                onSetCalendarSyncEnabled(true)
-            } else {
-                onRefreshCalendars()
-            }
-        } else {
-            pendingEnableCalendarSync = false
-            onSetCalendarSyncEnabled(false)
-        }
-    }
-
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotifPermission = ReminderNotificationHelper.hasNotificationPermission(context)
-                val nowHasCalendar = CalendarSyncManager.hasCalendarPermissions(context)
-                val gainedCalendar = nowHasCalendar && !hasCalendarPermission
-                hasCalendarPermission = nowHasCalendar
-                if (nowHasCalendar) {
-                    calendarPermissionDenied = false
-                    if (gainedCalendar) {
-                        if (pendingEnableCalendarSync) {
-                            pendingEnableCalendarSync = false
-                            onSetCalendarSyncEnabled(true)
-                        } else {
-                            onRefreshCalendars()
-                        }
-                    } else if (uiState.calendarSync.enabled && uiState.calendarSync.availableCalendars.isEmpty()) {
-                        onRefreshCalendars()
-                    }
-                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -209,6 +192,7 @@ fun RemindersScreen(
     var showEditorForReminder by remember { mutableStateOf<MaintenanceReminderEntity?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var completeTarget by remember { mutableStateOf<MaintenanceReminderEntity?>(null) }
+    var waterChangeReminderTarget by remember { mutableStateOf<MaintenanceReminderEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
@@ -311,50 +295,18 @@ fun RemindersScreen(
                 }
             }
 
-            item {
-                val activity = context as? Activity
-                val showCalendarRationale = activity?.let { act ->
-                    CalendarSyncManager.REQUIRED_PERMISSIONS.any { perm ->
-                        ActivityCompat.shouldShowRequestPermissionRationale(act, perm)
+            if (uiState.isLoading) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
                     }
-                } ?: false
-                CalendarSyncCard(
-                    state = uiState.calendarSync,
-                    hasPermission = hasCalendarPermission,
-                    permissionDenied = calendarPermissionDenied,
-                    permanentlyDeniedLikely = calendarPermissionRequestedOnce && !showCalendarRationale,
-                    onToggleEnabled = { enable ->
-                        if (enable) {
-                            if (hasCalendarPermission) {
-                                calendarPermissionDenied = false
-                                onSetCalendarSyncEnabled(true)
-                            } else {
-                                pendingEnableCalendarSync = true
-                                calendarPermissionLauncher.launch(CalendarSyncManager.REQUIRED_PERMISSIONS)
-                            }
-                        } else {
-                            pendingEnableCalendarSync = false
-                            onSetCalendarSyncEnabled(false)
-                        }
-                    },
-                    onRequestPermission = {
-                        pendingEnableCalendarSync = true
-                        calendarPermissionLauncher.launch(CalendarSyncManager.REQUIRED_PERMISSIONS)
-                    },
-                    onOpenSettings = { openAppDetailsSettings(context) },
-                    onSelectCalendar = onSelectTargetCalendar,
-                    onRefreshCalendars = onRefreshCalendars
-                )
-            }
-
-            item {
-                TankSelectorBar(
-                    tanks = uiState.tanks,
-                    selectedTank = uiState.selectedTank,
-                    onSelectTank = onSelectTank,
-                    onAddTankClick = onAddTankClick,
-                    onEditTankClick = onEditTankClick
-                )
+                }
+                return@LazyColumn
             }
 
             if (uiState.tanks.isEmpty()) {
@@ -364,18 +316,38 @@ fun RemindersScreen(
                 return@LazyColumn
             }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !uiState.showAllTanks,
-                        onClick = { onSetShowAllTanks(false) },
-                        label = { Text(uiState.selectedTank?.name ?: "Selected Tank") }
-                    )
-                    FilterChip(
-                        selected = uiState.showAllTanks,
-                        onClick = { onSetShowAllTanks(true) },
-                        label = { Text("All Tanks") }
-                    )
+            if (uiState.tanks.size > 1) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = !uiState.showAllTanks,
+                            onClick = { onSetShowAllTanks(false) },
+                            label = {
+                                Text(
+                                    text = uiState.selectedTank?.name ?: "Selected Tank",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                        FilterChip(
+                            selected = uiState.showAllTanks,
+                            onClick = { onSetShowAllTanks(true) },
+                            label = {
+                                Text(
+                                    text = "All Tanks",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
                 }
             }
 
@@ -400,9 +372,23 @@ fun RemindersScreen(
                         tankName = uiState.tankNamesById[reminder.tankId] ?: "Aquarium",
                         showTankName = uiState.showAllTanks,
                         onToggleEnabled = { onToggleEnabled(reminder, it) },
-                        onMarkCompleteQuick = { onMarkComplete(reminder, "") },
-                        onMarkCompleteWithNote = { completeTarget = reminder },
+                        onMarkCompleteQuick = {
+                            if (reminder.type == ReminderType.WATER_CHANGE) {
+                                waterChangeReminderTarget = reminder
+                            } else {
+                                onMarkComplete(reminder, "")
+                            }
+                        },
+                        onMarkCompleteWithNote = {
+                            if (reminder.type == ReminderType.WATER_CHANGE) {
+                                waterChangeReminderTarget = reminder
+                            } else {
+                                completeTarget = reminder
+                            }
+                        },
                         onSnoozeOneDay = { onSnoozeReminder(reminder) },
+                        showGuideButton = !uiState.isExperiencedKeeper,
+                        onStartGuide = { onStartGuide(reminder) },
                         onEdit = { showEditorForReminder = reminder },
                         onDelete = { onDeleteReminder(reminder) }
                     )
@@ -465,8 +451,8 @@ fun RemindersScreen(
                 tanks = uiState.tanks,
                 defaultTankId = defaultTankId,
                 onDismiss = { showCreateDialog = false },
-                onSave = { tankId, title, type, intervalDays, dueInDays, reminderHour, reminderMinute, wcMin, wcMax, adjustNo3 ->
-                    onSaveReminder(0L, tankId, title, type, intervalDays, dueInDays, reminderHour, reminderMinute, wcMin, wcMax, adjustNo3)
+                onSave = { params ->
+                    onSaveReminder(params.copy(id = 0L))
                     showCreateDialog = false
                 }
             )
@@ -479,8 +465,8 @@ fun RemindersScreen(
             tanks = uiState.tanks,
             defaultTankId = existing.tankId,
             onDismiss = { showEditorForReminder = null },
-            onSave = { tankId, title, type, intervalDays, dueInDays, reminderHour, reminderMinute, wcMin, wcMax, adjustNo3 ->
-                onSaveReminder(existing.id, tankId, title, type, intervalDays, dueInDays, reminderHour, reminderMinute, wcMin, wcMax, adjustNo3)
+            onSave = { params ->
+                onSaveReminder(params.copy(id = existing.id))
                 showEditorForReminder = null
             }
         )
@@ -493,6 +479,116 @@ fun RemindersScreen(
             onConfirm = { notes ->
                 onMarkComplete(reminder, notes)
                 completeTarget = null
+            }
+        )
+    }
+
+    waterChangeReminderTarget?.let { reminder ->
+        val reminderTank = uiState.tanks.firstOrNull { it.id == reminder.tankId }
+        val prefillPercent = WaterChangeVolumeRange.resolveTargetPercent(reminder)
+        WaterChangeFormBottomSheet(
+            tankGallons = reminderTank?.gallons ?: 0.0,
+            editingChange = null,
+            initialPercent = prefillPercent,
+            initialAdditives = getLastWaterChangeAdditives(reminder.tankId),
+            title = "Log Water Change",
+            subtitle = "Completes \"${reminder.title}\" • ${reminderTank?.name ?: "Aquarium"}",
+            saveButtonLabel = "Save & Complete",
+            onDismiss = { waterChangeReminderTarget = null },
+            onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, _ ->
+                onCompleteWaterChangeReminder(
+                    reminder,
+                    timestamp,
+                    percentChanged,
+                    gallonsChanged,
+                    additives,
+                    notes
+                )
+                waterChangeReminderTarget = null
+            }
+        )
+        if (!uiState.hasSeenCalendarSyncNotice) {
+        val dismissWithToast = {
+            onDismissCalendarSyncNotice()
+            Toast.makeText(
+                context,
+                "You can enable Calendar Sync anytime in Settings.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        AlertDialog(
+            onDismissRequest = dismissWithToast,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Calendar Sync available") },
+            text = {
+                Text(
+                    text = "You can enable Calendar Sync in Settings to sync maintenance tasks to Samsung / Google Calendar.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDismissCalendarSyncNotice()
+                        onOpenSettings()
+                    }
+                ) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = dismissWithToast) {
+                    Text("Dismiss")
+                }
+            }
+        )
+    }
+}
+    if (!uiState.hasSeenCalendarSyncNotice) {
+        val dismissWithToast = {
+            onDismissCalendarSyncNotice()
+            Toast.makeText(
+                context,
+                "You can enable Calendar Sync anytime in Settings.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        AlertDialog(
+            onDismissRequest = dismissWithToast,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Calendar Sync available") },
+            text = {
+                Text(
+                    text = "You can enable Calendar Sync in Settings to sync maintenance tasks to Samsung / Google Calendar.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDismissCalendarSyncNotice()
+                        onOpenSettings()
+                    }
+                ) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = dismissWithToast) {
+                    Text("Dismiss")
+                }
             }
         )
     }
@@ -549,245 +645,6 @@ private fun NotificationPermissionCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CalendarSyncCard(
-    state: CalendarSyncUiState,
-    hasPermission: Boolean,
-    permissionDenied: Boolean,
-    permanentlyDeniedLikely: Boolean,
-    onToggleEnabled: (Boolean) -> Unit,
-    onRequestPermission: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onSelectCalendar: (Long) -> Unit,
-    onRefreshCalendars: () -> Unit
-) {
-    val statuses = AquaTrackThemeTokens.statusColors
-    var dropdownExpanded by remember { mutableStateOf(false) }
-    val selectedCalendar = state.availableCalendars.firstOrNull { it.id == state.targetCalendarId }
-    val showPermissionWarning = permissionDenied || (state.enabled && !hasPermission)
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(
-            1.dp,
-            if (showPermissionWarning) {
-                statuses.caution.accent.copy(alpha = 0.6f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CalendarMonth,
-                        contentDescription = null,
-                        tint = if (state.enabled && hasPermission) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column {
-                        Text("Calendar Sync", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Sync tasks to Samsung / Google Calendar",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(
-                    checked = state.enabled && hasPermission,
-                    onCheckedChange = onToggleEnabled
-                )
-            }
-
-            if (showPermissionWarning) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = statuses.caution.container.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, statuses.caution.accent.copy(alpha = 0.4f))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = null,
-                                tint = statuses.caution.accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Calendar permission is required to sync reminders to your device calendar.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = statuses.caution.content
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!permanentlyDeniedLikely) {
-                                Button(
-                                    onClick = onRequestPermission,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text("Grant Access")
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = onOpenSettings,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text("App Settings")
-                            }
-                        }
-                    }
-                }
-            } else if (state.enabled && hasPermission) {
-                when {
-                    state.isLoadingCalendars -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Text(
-                                text = "Loading writable calendars…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    state.availableCalendars.isEmpty() -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "No writable calendars found on this device.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onRefreshCalendars) {
-                                Text("Refresh")
-                            }
-                        }
-                    }
-                    else -> {
-                        ExposedDropdownMenuBox(
-                            expanded = dropdownExpanded,
-                            onExpandedChange = { dropdownExpanded = it }
-                        ) {
-                            OutlinedTextField(
-                                value = selectedCalendar?.displayName ?: "Select target calendar",
-                                onValueChange = {},
-                                readOnly = true,
-                                singleLine = true,
-                                label = { Text("Target calendar") },
-                                leadingIcon = selectedCalendar?.let { cal ->
-                                    {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(cal.color))
-                                        )
-                                    }
-                                },
-                                supportingText = selectedCalendar?.accountName?.takeIf { it.isNotBlank() }?.let { acct ->
-                                    { Text(acct, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            )
-                            ExposedDropdownMenu(
-                                expanded = dropdownExpanded,
-                                onDismissRequest = { dropdownExpanded = false }
-                            ) {
-                                state.availableCalendars.forEach { calendar ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            CalendarOptionRow(calendar = calendar)
-                                        },
-                                        onClick = {
-                                            dropdownExpanded = false
-                                            onSelectCalendar(calendar.id)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalendarOptionRow(calendar: DeviceCalendar) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(Color(calendar.color))
-        )
-        Column {
-            Text(
-                text = calendar.displayName,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (calendar.accountName.isNotBlank()) {
-                Text(
-                    text = calendar.accountName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReminderItemCard(
     reminder: MaintenanceReminderEntity,
@@ -797,6 +654,8 @@ private fun ReminderItemCard(
     onMarkCompleteQuick: () -> Unit,
     onMarkCompleteWithNote: () -> Unit,
     onSnoozeOneDay: () -> Unit,
+    showGuideButton: Boolean,
+    onStartGuide: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -851,8 +710,15 @@ private fun ReminderItemCard(
                     } else {
                         ""
                     }
+                    val repeatSummary = ReminderScheduleCalculator.formatRepeatSummary(
+                        isRepeating = reminder.isRepeating,
+                        repeatInterval = reminder.repeatInterval,
+                        repeatUnit = reminder.repeatUnit,
+                        repeatDayOfWeek = reminder.repeatDayOfWeek,
+                        intervalDays = reminder.intervalDays
+                    )
                     Text(
-                        text = "$tankPrefix${reminder.type.displayName} • Every ${reminder.intervalDays}d$wcSuffix",
+                        text = "$tankPrefix${reminder.type.displayName} • $repeatSummary$wcSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -881,47 +747,81 @@ private fun ReminderItemCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilledTonalButton(
                         onClick = onMarkCompleteQuick,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Complete")
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Complete",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     OutlinedButton(
                         onClick = onSnoozeOneDay,
                         enabled = reminder.enabled,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("+1d")
+                        Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = "+1d",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     TextButton(
                         onClick = onMarkCompleteWithNote,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
                     ) {
-                        Text("+ Note")
+                        Text(
+                            text = "+ Note",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
+                Spacer(Modifier.weight(1f))
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit reminder", modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete reminder", modifier = Modifier.size(20.dp))
                     }
+                }
+            }
+
+            if (showGuideButton && (reminder.type == ReminderType.WATER_CHANGE || reminder.type == ReminderType.WATER_TEST)) {
+                Button(
+                    onClick = onStartGuide,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "Start Guide",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -977,27 +877,55 @@ private fun ReminderEditorDialog(
     tanks: List<TankEntity>,
     defaultTankId: Long,
     onDismiss: () -> Unit,
-    onSave: (Long, String, ReminderType, Int, Int?, Int, Int, Int?, Int?, Boolean) -> Unit
+    onSave: (ReminderSaveParams) -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val is24Hour = DateFormat.is24HourFormat(context)
+
+    val initialHour = initialReminder?.reminderHour ?: ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR
+    val initialMinute = initialReminder?.reminderMinute ?: ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE
+    val initialStartDate = initialReminder?.startDateMillis
+        ?: initialReminder?.nextDueMillis
+        ?: ReminderScheduleCalculator.computeNextDueMillis(
+            dueInDays = 0,
+            reminderHour = initialHour,
+            reminderMinute = initialMinute
+        )
+    val inferredInitial = remember(initialReminder) {
+        if (initialReminder != null) {
+            Triple(
+                initialReminder.isRepeating && initialReminder.intervalDays > 0,
+                initialReminder.repeatInterval.coerceAtLeast(1),
+                ReminderScheduleCalculator.normalizeRepeatUnit(initialReminder.repeatUnit)
+            )
+        } else {
+            Triple(true, 1, ReminderScheduleCalculator.REPEAT_UNIT_WEEKS)
+        }
+    }
 
     var selectedTankId by remember(initialReminder) { mutableLongStateOf(initialReminder?.tankId ?: defaultTankId) }
     var title by remember(initialReminder) { mutableStateOf(initialReminder?.title ?: "") }
     var type by remember(initialReminder) { mutableStateOf(initialReminder?.type ?: ReminderType.WATER_CHANGE) }
-    var intervalText by remember(initialReminder) {
-        mutableStateOf((initialReminder?.intervalDays ?: 7).toString())
-    }
-    var dueInDaysText by remember(initialReminder) {
-        mutableStateOf(
-            if (initialReminder == null) "7" else ""
+    var isRepeating by remember(initialReminder) { mutableStateOf(inferredInitial.first) }
+    var repeatIntervalText by remember(initialReminder) { mutableStateOf(inferredInitial.second.toString()) }
+    var repeatUnit by remember(initialReminder) { mutableStateOf(inferredInitial.third) }
+    var startDateMillis by remember(initialReminder) { mutableLongStateOf(initialStartDate) }
+    var repeatDayOfWeek by remember(initialReminder) {
+        mutableIntStateOf(
+            initialReminder?.repeatDayOfWeek?.takeIf { it in 1..7 }
+                ?: ReminderScheduleCalculator.extractDayOfWeekIso(initialStartDate)
         )
     }
+    var dueInDaysText by remember(initialReminder) {
+        mutableStateOf("")
+    }
     var reminderHour by remember(initialReminder) {
-        mutableIntStateOf(initialReminder?.reminderHour ?: ReminderScheduleCalculator.DEFAULT_REMINDER_HOUR)
+        mutableIntStateOf(initialHour)
     }
     var reminderMinute by remember(initialReminder) {
-        mutableIntStateOf(initialReminder?.reminderMinute ?: ReminderScheduleCalculator.DEFAULT_REMINDER_MINUTE)
+        mutableIntStateOf(initialMinute)
     }
     var waterChangePercentText by remember(initialReminder) {
         mutableStateOf(
@@ -1010,9 +938,18 @@ private fun ReminderEditorDialog(
     var adjustForNitrates by remember(initialReminder) {
         mutableStateOf(initialReminder?.adjustForNitrates ?: false)
     }
+    var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
+    val parsedRepeatInterval = repeatIntervalText.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
+    val repeatSummary = ReminderScheduleCalculator.formatRepeatSummary(
+        isRepeating = isRepeating,
+        repeatInterval = parsedRepeatInterval,
+        repeatUnit = repeatUnit,
+        repeatDayOfWeek = if (repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) repeatDayOfWeek else null
+    )
+    val formattedStartDate = ReminderScheduleCalculator.formatDate(startDateMillis)
     val formattedTime = ReminderScheduleCalculator.formatTimeOfDay(
         hour = reminderHour,
         minute = reminderMinute,
@@ -1021,86 +958,291 @@ private fun ReminderEditorDialog(
     val isDueTodayPassed = dueInDaysText.trim().toIntOrNull() == 0 &&
         ReminderScheduleCalculator.isTimePassedToday(reminderHour, reminderMinute)
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initialReminder == null) "New Maintenance Reminder" else "Edit Reminder") },
-        text = {
-            Column(
+        properties = DialogProperties(
+            decorFitsSystemWindows = false,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .widthIn(max = 520.dp)
+                    .wrapContentHeight()
             ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Task Title") },
-                    placeholder = { Text("e.g. 30% Water Change") },
-                    singleLine = true,
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                ) {
+                    Text(
+                        text = if (initialReminder == null) "New Maintenance Reminder" else "Edit Reminder",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("Task Title (optional)") },
+                            placeholder = { Text("Optional (defaults to ${type.displayName})") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Text("Tank", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            tanks.forEach { tank ->
+                                FilterChip(
+                                    selected = selectedTankId == tank.id,
+                                    onClick = { selectedTankId = tank.id },
+                                    label = { Text(tank.name) },
+                                    modifier = Modifier.wrapContentHeight()
+                                )
+                            }
+                        }
+
+                        Text("Type", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ReminderType.entries.forEach { option ->
+                                FilterChip(
+                                    selected = type == option,
+                                    onClick = { type = option },
+                                    label = { Text(option.displayName) },
+                                    modifier = Modifier.wrapContentHeight()
+                                )
+                            }
+                        }
+
+                        Text("Repeat", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !isRepeating,
+                                onClick = { isRepeating = false },
+                                label = {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("One-time")
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = isRepeating,
+                                onClick = {
+                                    isRepeating = true
+                                    if (repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS && repeatDayOfWeek !in 1..7) {
+                                        repeatDayOfWeek = ReminderScheduleCalculator.extractDayOfWeekIso(startDateMillis)
+                                    }
+                                },
+                                label = {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Repeating")
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.wrapContentHeight()
+                        ) {
+                            Text(
+                                text = repeatSummary,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        if (isRepeating) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = repeatIntervalText,
+                                    onValueChange = { value ->
+                                        if (value.all { it.isDigit() } && value.length <= 3) {
+                                            repeatIntervalText = value
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Every",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.width(92.dp)
+                                )
+                                FilterChip(
+                                    selected = repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_DAYS,
+                                    onClick = { repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_DAYS },
+                                    label = { Text(if (parsedRepeatInterval == 1) "day" else "days") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS,
+                                    onClick = {
+                                        repeatUnit = ReminderScheduleCalculator.REPEAT_UNIT_WEEKS
+                                        if (repeatDayOfWeek !in 1..7) {
+                                            repeatDayOfWeek = ReminderScheduleCalculator.extractDayOfWeekIso(startDateMillis)
+                                        }
+                                    },
+                                    label = { Text(if (parsedRepeatInterval == 1) "week" else "weeks") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            if (repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ReminderScheduleCalculator.WEEKDAY_OPTIONS.forEach { day ->
+                                        val isSelected = repeatDayOfWeek == day.value
+                                        val shortLabel = day.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { repeatDayOfWeek = day.value },
+                                            label = {
+                                                Text(
+                                                    text = shortLabel,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            modifier = Modifier.wrapContentHeight()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = dueInDaysText,
+                            onValueChange = { value ->
+                                dueInDaysText = value
+                                val parsed = value.trim().toIntOrNull()
+                                if (parsed != null && parsed >= 0) {
+                                    val updatedMillis = ReminderScheduleCalculator.computeNextDueMillis(
+                                        dueInDays = parsed,
+                                        reminderHour = reminderHour,
+                                        reminderMinute = reminderMinute
+                                    )
+                                    startDateMillis = updatedMillis
+                                    if (isRepeating && repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) {
+                                        repeatDayOfWeek = ReminderScheduleCalculator.extractDayOfWeekIso(updatedMillis)
+                                    }
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = "Due in (days)",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            placeholder = { Text("Optional — or pick date below") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                Surface(
+                    onClick = { showDatePicker = true },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
-                )
-
-                Text("Tank", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tanks.forEach { tank ->
-                        FilterChip(
-                            selected = selectedTankId == tank.id,
-                            onClick = { selectedTankId = tank.id },
-                            label = { Text(tank.name) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = if (isRepeating) "Start Date" else "Due Date",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = formattedStartDate,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Change",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                }
-
-                Text("Type", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ReminderType.entries.forEach { option ->
-                        FilterChip(
-                            selected = type == option,
-                            onClick = { type = option },
-                            label = { Text(option.displayName) }
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = intervalText,
-                        onValueChange = { intervalText = it },
-                        label = {
-                            Text(
-                                text = "Repeat (days)",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = dueInDaysText,
-                        onValueChange = { dueInDaysText = it },
-                        label = {
-                            Text(
-                                text = "Due in (days)",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        placeholder = { Text("Keep") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
 
                 Surface(
@@ -1209,50 +1351,97 @@ private fun ReminderEditorDialog(
                 errorText?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val interval = intervalText.toIntOrNull()
-                    val dueIn = if (dueInDaysText.isBlank()) null else dueInDaysText.toIntOrNull()
-                    val wcRange = if (type == ReminderType.WATER_CHANGE) {
-                        WaterChangeVolumeRange.parse(waterChangePercentText)
-                    } else {
-                        null
                     }
-                    when {
-                        title.isBlank() || interval == null || interval <= 0 ||
-                            (dueInDaysText.isNotBlank() && (dueIn == null || dueIn < 0)) -> {
-                            errorText = "Enter a task title and positive day interval."
-                        }
-                        type == ReminderType.WATER_CHANGE && wcRange == null -> {
-                            errorText = "Enter a valid water change % (1–100) or range like 35–45%."
-                        }
-                        else -> {
-                            onSave(
-                                selectedTankId,
-                                title,
-                                type,
-                                interval,
-                                dueIn,
-                                reminderHour,
-                                reminderMinute,
-                                if (type == ReminderType.WATER_CHANGE) wcRange?.minPercent else null,
-                                if (type == ReminderType.WATER_CHANGE) wcRange?.maxPercent else null,
-                                if (type == ReminderType.WATER_CHANGE) adjustForNitrates else false
-                            )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 24.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TextButton(
+                            onClick = {
+                                val resolvedTitle = title.trim().ifEmpty { type.displayName }
+                                val parsedInterval = repeatIntervalText.trim().toIntOrNull()
+                                val dueIn = if (dueInDaysText.isBlank()) null else dueInDaysText.toIntOrNull()
+                                val wcRange = if (type == ReminderType.WATER_CHANGE) {
+                                    WaterChangeVolumeRange.parse(waterChangePercentText)
+                                } else {
+                                    null
+                                }
+                                when {
+                                    isRepeating && (parsedInterval == null || parsedInterval <= 0) -> {
+                                        errorText = "Enter a positive repeat interval."
+                                    }
+                                    dueInDaysText.isNotBlank() && (dueIn == null || dueIn < 0) -> {
+                                        errorText = "Enter a valid non-negative \"Due in (days)\" value."
+                                    }
+                                    type == ReminderType.WATER_CHANGE && wcRange == null -> {
+                                        errorText = "Enter a valid water change % (1–100) or range like 35–45%."
+                                    }
+                                    else -> {
+                                        val safeRepeatInterval = if (isRepeating) parsedInterval!! else 1
+                                        val effectiveDays = ReminderScheduleCalculator.computeEffectiveIntervalDays(
+                                            isRepeating = isRepeating,
+                                            repeatInterval = safeRepeatInterval,
+                                            repeatUnit = repeatUnit
+                                        )
+                                        val selectedDow = if (isRepeating && repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) {
+                                            repeatDayOfWeek
+                                        } else {
+                                            null
+                                        }
+                                        onSave(
+                                            ReminderSaveParams(
+                                                id = initialReminder?.id ?: 0L,
+                                                tankId = selectedTankId,
+                                                title = resolvedTitle,
+                                                type = type,
+                                                intervalDays = effectiveDays,
+                                                dueInDays = dueIn,
+                                                reminderHour = reminderHour,
+                                                reminderMinute = reminderMinute,
+                                                waterChangeMinPercent = if (type == ReminderType.WATER_CHANGE) wcRange?.minPercent else null,
+                                                waterChangeMaxPercent = if (type == ReminderType.WATER_CHANGE) wcRange?.maxPercent else null,
+                                                adjustForNitrates = if (type == ReminderType.WATER_CHANGE) adjustForNitrates else false,
+                                                startDateMillis = startDateMillis,
+                                                isRepeating = isRepeating,
+                                                repeatInterval = safeRepeatInterval,
+                                                repeatUnit = repeatUnit,
+                                                repeatDayOfWeek = selectedDow
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("Save")
                         }
                     }
                 }
-            ) {
-                Text("Save")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
+
+    if (showDatePicker) {
+        ReminderStartDatePickerDialog(
+            initialDateMillis = startDateMillis,
+            reminderHour = reminderHour,
+            reminderMinute = reminderMinute,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { pickedLocalMillis ->
+                startDateMillis = pickedLocalMillis
+                if (initialReminder == null && repeatUnit == ReminderScheduleCalculator.REPEAT_UNIT_WEEKS) {
+                    repeatDayOfWeek = ReminderScheduleCalculator.extractDayOfWeekIso(pickedLocalMillis)
+                }
+                dueInDaysText = ""
+                showDatePicker = false
+            }
+        )
+    }
 
     if (showTimePicker) {
         ReminderTimePickerDialog(
@@ -1263,9 +1452,53 @@ private fun ReminderEditorDialog(
             onConfirm = { hour, minute ->
                 reminderHour = hour
                 reminderMinute = minute
+                startDateMillis = ReminderScheduleCalculator.computeFromStartDate(
+                    startDateMillis = startDateMillis,
+                    reminderHour = hour,
+                    reminderMinute = minute
+                )
                 showTimePicker = false
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderStartDatePickerDialog(
+    initialDateMillis: Long,
+    reminderHour: Int,
+    reminderMinute: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = ReminderScheduleCalculator.localMillisToUtcDateMillis(initialDateMillis)
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val utcMillis = datePickerState.selectedDateMillis ?: return@TextButton
+                    val localMillis = ReminderScheduleCalculator.utcDateMillisToLocalMillis(
+                        utcDateMillis = utcMillis,
+                        reminderHour = reminderHour,
+                        reminderMinute = reminderMinute
+                    )
+                    onConfirm(localMillis)
+                }
+            ) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    ) {
+        DatePicker(state = datePickerState)
     }
 }
 
@@ -1343,13 +1576,6 @@ private fun CompleteWithNoteDialog(
 private fun openAppNotificationSettings(context: Context) {
     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-    }
-    context.startActivity(intent)
-}
-
-private fun openAppDetailsSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = Uri.fromParts("package", context.packageName, null)
     }
     context.startActivity(intent)
 }

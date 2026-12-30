@@ -1,0 +1,311 @@
+// AquaTrack — ProgressStyle Live Update (Android 16+ / API 36+)
+// Includes status bar chip & Android 10–15 fallback
+fun showLiveProgress(context: Context, step: Int = 1) {
+    val builder = NotificationCompat.Builder(context, "aquatrack_water_change")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Water Change")
+        .setContentText("Drain 35% • 25%")
+        .setOngoing(step < 4)
+
+    if (Build.VERSION.SDK_INT >= 36) {
+        val progressStyle = NotificationCompat.ProgressStyle()
+            .setProgress(step * 25)
+            .setProgressSegments(listOf(
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#2EF2A1")),
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#00E699")),
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#1D4548")),
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#0E282A"))
+            ))
+        builder
+            .setStyle(progressStyle)
+            .setRequestPromotedOngoing(true) // Enables status bar Live Update chip
+    } else {
+        // Standard progress bar fallback for Android 10–15 (API 29–35)
+        builder.setProgress(100, step * 25, false)
+    }
+
+    NotificationManagerCompat.from(context).notify(1002, builder.build())
+}
+
+// AquaTrack — MetricStyle (Android 17 / API 37+) with Android 10–16 fallback
+// Requires androidx.core:core-ktx:1.19.0+
+fun showfertilizerNotification(context: Context) {
+    val builder = NotificationCompat.Builder(context, "aquatrack_dosing")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Add Potassium")
+        .setContentText("Fertilizer Dose • Every 3 days")
+        .setColor(Color.parseColor("#2EF2A1"))
+        .setAutoCancel(true)
+
+    if (Build.VERSION.SDK_INT >= 37) {
+        // Rich structured 3-metric strip on Android 17+
+        val metricStyle = NotificationCompat.MetricStyle()
+            .addMetric("Dose", "4 mL")
+            .addMetric("K+", "12 ppm")
+            .addMetric("Light", "6.5h")
+        builder.setStyle(metricStyle)
+    } else {
+        // Graceful fallback for Android 10 (API 29) – Android 16 (API 36)
+        builder.setStyle(
+            NotificationCompat.BigTextStyle()
+                .bigText("Dose: 4 mL • K+: 12 ppm • Light: 6.5h\nDose 4 mL liquid Potassium (K) after lights ramp up. Helps prevent pinholes on Java Fern and Anubias leaves.")
+        )
+    }
+
+    NotificationManagerCompat.from(context).notify(1001, builder.build())
+}
+
+// AquaTrack — Actionable + RemoteInput (Android 10–17 / API 29–37)
+fun showActionableReminder(context: Context) {
+    val remoteInput = RemoteInput.Builder("KEY_TANK_NOTE")
+        .setLabel("Add tank note...")
+        .build()
+
+    val noteAction = NotificationCompat.Action.Builder(
+        R.drawable.ic_note, "+ Note", notePendingIntent
+    ).addRemoteInput(remoteInput).build()
+
+    val notification = NotificationCompat.Builder(context, "aquatrack_feeding")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Daily Feed Fish")
+        .setContentText("Feed Fish • Every day")
+        .setStyle(NotificationCompat.BigTextStyle().bigText("Time for the morning pinch of community flakes and sinking pellets. Check that all bottom feeders are active."))
+        .addAction(R.drawable.ic_check, "✓ Complete", completePendingIntent)
+        .addAction(R.drawable.ic_snooze, "⏰ +1d", snoozePendingIntent)
+        .addAction(noteAction)
+        .setColor(Color.parseColor("#2EF2A1"))
+        .build()
+
+    NotificationManagerCompat.from(context).notify(1003, notification)
+}
+
+// AquaTrack — ProgressStyle Live Update (Android 16+ / API 36+)
+// Includes status bar chip & Android 10–15 fallback
+fun showLiveProgress(context: Context, step: Int = 1) {
+    val builder = NotificationCompat.Builder(context, "aquatrack_testing")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Water Test")
+        .setContentText("Sample • 25%")
+        .setOngoing(step < 4)
+
+    if (Build.VERSION.SDK_INT >= 36) {
+        val progressStyle = NotificationCompat.ProgressStyle()
+            .setProgress(step * 25)
+            .setProgressSegments(listOf(
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#2EF2A1")),
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#00E699")),
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#1D4548")),
+                NotificationCompat.ProgressStyle.Segment(25).setColor(Color.parseColor("#0E282A"))
+            ))
+        builder
+            .setStyle(progressStyle)
+            .setRequestPromotedOngoing(true) // Enables status bar Live Update chip
+    } else {
+        // Standard progress bar fallback for Android 10–15 (API 29–35)
+        builder.setProgress(100, step * 25, false)
+    }
+
+    NotificationManagerCompat.from(context).notify(1002, builder.build())
+}
+
+// AquaTrack — Actionable + RemoteInput (Android 10–17 / API 29–37)
+fun showActionableReminder(context: Context) {
+    val remoteInput = RemoteInput.Builder("KEY_TANK_NOTE")
+        .setLabel("Add tank note...")
+        .build()
+
+    val noteAction = NotificationCompat.Action.Builder(
+        R.drawable.ic_note, "+ Note", notePendingIntent
+    ).addRemoteInput(remoteInput).build()
+
+    val notification = NotificationCompat.Builder(context, "aquatrack_filter")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Polishing Pad Replacement")
+        .setContentText("Filter Clean • Every 30 days")
+        .setStyle(NotificationCompat.BigTextStyle().bigText("Replace fine filter floss/polishing pad to restore canister flow. Rinse biological rings in old tank water only."))
+        .addAction(R.drawable.ic_check, "✓ Complete", completePendingIntent)
+        .addAction(R.drawable.ic_snooze, "⏰ +1d", snoozePendingIntent)
+        .addAction(noteAction)
+        .setColor(Color.parseColor("#2EF2A1"))
+        .build()
+
+    NotificationManagerCompat.from(context).notify(1003, notification)
+}
+
+// AquaTrack — Actionable + RemoteInput (Android 10–17 / API 29–37)
+fun showActionableReminder(context: Context) {
+    val remoteInput = RemoteInput.Builder("KEY_TANK_NOTE")
+        .setLabel("Add tank note...")
+        .build()
+
+    val noteAction = NotificationCompat.Action.Builder(
+        R.drawable.ic_note, "+ Note", notePendingIntent
+    ).addRemoteInput(remoteInput).build()
+
+    val notification = NotificationCompat.Builder(context, "aquatrack_plants")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Trim Stem Plants")
+        .setContentText("Plant Trim • Weekly scape care")
+        .setStyle(NotificationCompat.BigTextStyle().bigText("Trim Rotala and Ludwigia stems 2 inches below the waterline to encourage denser mid-ground growth."))
+        .addAction(R.drawable.ic_check, "✓ Complete", completePendingIntent)
+        .addAction(R.drawable.ic_snooze, "⏰ +1d", snoozePendingIntent)
+        .addAction(noteAction)
+        .setColor(Color.parseColor("#2EF2A1"))
+        .build()
+
+    NotificationManagerCompat.from(context).notify(1003, notification)
+}
+
+// AquaTrack — MetricStyle (Android 17 / API 37+) with Android 10–16 fallback
+// Requires androidx.core:core-ktx:1.19.0+
+fun showwaterchangeNotification(context: Context) {
+    val builder = NotificationCompat.Builder(context, "aquatrack_water_change")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Water Change")
+        .setContentText("35% WC • Nitrate (NO₃)-scaled")
+        .setColor(Color.parseColor("#2EF2A1"))
+        .setAutoCancel(true)
+
+    if (Build.VERSION.SDK_INT >= 37) {
+        // Rich structured 3-metric strip on Android 17+
+        val metricStyle = NotificationCompat.MetricStyle()
+            .addMetric("NO₃", "35 ppm")
+            .addMetric("Temp", "76°F")
+            .addMetric("pH", "6.8")
+        builder.setStyle(metricStyle)
+    } else {
+        // Graceful fallback for Android 10 (API 29) – Android 16 (API 36)
+        builder.setStyle(
+            NotificationCompat.BigTextStyle()
+                .bigText("NO₃: 35 ppm • Temp: 76°F • pH: 6.8\nEstimated 14 gal swap recommended based on your last Nitrate (NO₃) reading of 35 ppm. Tap Complete once refilled and dechlorinated.")
+        )
+    }
+
+    NotificationManagerCompat.from(context).notify(1001, builder.build())
+}
+
+// AquaTrack — Actionable + RemoteInput (Android 10–17 / API 29–37)
+fun showActionableReminder(context: Context) {
+    val remoteInput = RemoteInput.Builder("KEY_TANK_NOTE")
+        .setLabel("Add tank note...")
+        .build()
+
+    val noteAction = NotificationCompat.Action.Builder(
+        R.drawable.ic_note, "+ Note", notePendingIntent
+    ).addRemoteInput(remoteInput).build()
+
+    val notification = NotificationCompat.Builder(context, "aquatrack_feeding")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Daily Feed Fish")
+        .setContentText("Feed Fish • Every day")
+        .setStyle(NotificationCompat.BigTextStyle().bigText("Time for the morning pinch of community flakes and sinking pellets. Check that all bottom feeders are active."))
+        .addAction(R.drawable.ic_check, "✓ Complete", completePendingIntent)
+        .addAction(R.drawable.ic_snooze, "⏰ +1d", snoozePendingIntent)
+        .addAction(noteAction)
+        .setColor(Color.parseColor("#2EF2A1"))
+        .build()
+
+    NotificationManagerCompat.from(context).notify(1003, notification)
+}
+
+// AquaTrack — MetricStyle (Android 17 / API 37+) with Android 10–16 fallback
+// Requires androidx.core:core-ktx:1.19.0+
+fun showfertilizerNotification(context: Context) {
+    val builder = NotificationCompat.Builder(context, "aquatrack_dosing")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Add Potassium")
+        .setContentText("Fertilizer Dose • Every 3 days")
+        .setColor(Color.parseColor("#2EF2A1"))
+        .setAutoCancel(true)
+
+    if (Build.VERSION.SDK_INT >= 37) {
+        // Rich structured 3-metric strip on Android 17+
+        val metricStyle = NotificationCompat.MetricStyle()
+            .addMetric("Dose", "4 mL")
+            .addMetric("K+", "12 ppm")
+            .addMetric("Light", "6.5h")
+        builder.setStyle(metricStyle)
+    } else {
+        // Graceful fallback for Android 10 (API 29) – Android 16 (API 36)
+        builder.setStyle(
+            NotificationCompat.BigTextStyle()
+                .bigText("Dose: 4 mL • K+: 12 ppm • Light: 6.5h\nDose 4 mL liquid Potassium (K) after lights ramp up. Helps prevent pinholes on Java Fern and Anubias leaves.")
+        )
+    }
+
+    NotificationManagerCompat.from(context).notify(1001, builder.build())
+}
+// AquaTrack — MetricStyle (Android 17 / API 37+) with Android 10–16 fallback
+// Requires androidx.core:core-ktx:1.19.0+
+fun showwatertestNotification(context: Context) {
+    val builder = NotificationCompat.Builder(context, "aquatrack_testing")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Water Test")
+        .setContentText("NO₃, pH, Temp check")
+        .setColor(Color.parseColor("#2EF2A1"))
+        .setAutoCancel(true)
+
+    if (Build.VERSION.SDK_INT >= 37) {
+        // Rich structured 3-metric strip on Android 17+
+        val metricStyle = NotificationCompat.MetricStyle()
+            .addMetric("NH₃", "0 ppm")
+            .addMetric("NO₂", "0 ppm")
+            .addMetric("NO₃", "35 ppm")
+        builder.setStyle(metricStyle)
+    } else {
+        // Graceful fallback for Android 10 (API 29) – Android 16 (API 36)
+        builder.setStyle(
+            NotificationCompat.BigTextStyle()
+                .bigText("NH₃: 0 ppm • NO₂: 0 ppm • NO₃: 35 ppm\nRun your API Master Test Kit check for Nitrate, pH, and verify heater temperature matches 76°F target.")
+        )
+    }
+
+    NotificationManagerCompat.from(context).notify(1001, builder.build())
+}
+// AquaTrack — Actionable + RemoteInput (Android 10–17 / API 29–37)
+fun showActionableReminder(context: Context) {
+    val remoteInput = RemoteInput.Builder("KEY_TANK_NOTE")
+        .setLabel("Add tank note...")
+        .build()
+
+    val noteAction = NotificationCompat.Action.Builder(
+        R.drawable.ic_note, "+ Note", notePendingIntent
+    ).addRemoteInput(remoteInput).build()
+
+    val notification = NotificationCompat.Builder(context, "aquatrack_filter")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Polishing Pad Replacement")
+        .setContentText("Filter Clean • Every 30 days")
+        .setStyle(NotificationCompat.BigTextStyle().bigText("Replace fine filter floss/polishing pad to restore canister flow. Rinse biological rings in old tank water only."))
+        .addAction(R.drawable.ic_check, "✓ Complete", completePendingIntent)
+        .addAction(R.drawable.ic_snooze, "⏰ +1d", snoozePendingIntent)
+        .addAction(noteAction)
+        .setColor(Color.parseColor("#2EF2A1"))
+        .build()
+
+    NotificationManagerCompat.from(context).notify(1003, notification)
+}
+
+// AquaTrack — Actionable + RemoteInput (Android 10–17 / API 29–37)
+fun showActionableReminder(context: Context) {
+    val remoteInput = RemoteInput.Builder("KEY_TANK_NOTE")
+        .setLabel("Add tank note...")
+        .build()
+
+    val noteAction = NotificationCompat.Action.Builder(
+        R.drawable.ic_note, "+ Note", notePendingIntent
+    ).addRemoteInput(remoteInput).build()
+
+    val notification = NotificationCompat.Builder(context, "aquatrack_plants")
+        .setSmallIcon(R.drawable.ic_aquatrack_drop)
+        .setContentTitle("Trim Stem Plants")
+        .setContentText("Plant Trim • Weekly scape care")
+        .setStyle(NotificationCompat.BigTextStyle().bigText("Trim Rotala and Ludwigia stems 2 inches below the waterline to encourage denser mid-ground growth."))
+        .addAction(R.drawable.ic_check, "✓ Complete", completePendingIntent)
+        .addAction(R.drawable.ic_snooze, "⏰ +1d", snoozePendingIntent)
+        .addAction(noteAction)
+        .setColor(Color.parseColor("#2EF2A1"))
+        .build()
+
+    NotificationManagerCompat.from(context).notify(1003, notification)
+}

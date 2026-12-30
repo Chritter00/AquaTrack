@@ -8,9 +8,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -182,6 +185,7 @@ fun OnboardingWizard(
     val defaultPreset = TankSizePreset.GALLON_20_LONG
     var tankName by remember { mutableStateOf("") }
     var waterType by remember { mutableStateOf(WaterType.FRESHWATER) }
+    var isPlanted by remember { mutableStateOf(false) }
     var selectedPreset by remember { mutableStateOf(defaultPreset) }
     var lengthText by remember { mutableStateOf((defaultPreset.lengthIn ?: 30.0).toString()) }
     var widthText by remember { mutableStateOf((defaultPreset.widthIn ?: 12.0).toString()) }
@@ -349,11 +353,11 @@ fun OnboardingWizard(
         }
 
         val isFreshwater = waterType == WaterType.FRESHWATER
-        val isPlanted = isFreshwater && (!hardwareSkipped && co2Choice != Co2ChoiceOption.NOT_INJECTED)
-        val hasCo2 = isFreshwater && !hardwareSkipped && co2Choice == Co2ChoiceOption.PRESSURIZED
+        val effectiveIsPlanted = isFreshwater && isPlanted
+        val hasCo2 = effectiveIsPlanted && !hardwareSkipped && co2Choice == Co2ChoiceOption.PRESSURIZED
         val normalizedFlags = normalizeTankPlantFlags(
             waterType = waterType,
-            isPlanted = isPlanted,
+            isPlanted = effectiveIsPlanted,
             hasCo2 = hasCo2,
             isWalstadMethod = false,
             lightHoursPerDay = if (hardwareSkipped) 8f else lightHours
@@ -361,7 +365,7 @@ fun OnboardingWizard(
 
         val notesParts = buildList {
             add(tankStage.noteText)
-            if (isFreshwater && !hardwareSkipped && co2Choice == Co2ChoiceOption.LIQUID_CARBON) {
+            if (effectiveIsPlanted && !hardwareSkipped && co2Choice == Co2ChoiceOption.LIQUID_CARBON) {
                 add("CO₂: Liquid carbon dosing")
             }
         }
@@ -537,6 +541,7 @@ fun OnboardingWizard(
                         tankName = tankName,
                         tankNameError = tankNameError,
                         waterType = waterType,
+                        isPlanted = isPlanted,
                         selectedPreset = selectedPreset,
                         lengthText = lengthText,
                         widthText = widthText,
@@ -554,7 +559,23 @@ fun OnboardingWizard(
                                 tankNameError = null
                             }
                         },
-                        onWaterTypeChange = { waterType = it },
+                        onWaterTypeChange = { option ->
+                            waterType = option
+                            if (option != WaterType.FRESHWATER) {
+                                isPlanted = false
+                                co2Choice = Co2ChoiceOption.NOT_INJECTED
+                            }
+                        },
+                        onIsPlantedChange = { checked ->
+                            isPlanted = checked
+                            if (checked) {
+                                if (lightHours <= 0f) {
+                                    lightHours = 8f
+                                }
+                            } else {
+                                co2Choice = Co2ChoiceOption.NOT_INJECTED
+                            }
+                        },
                         onSelectPreset = { preset ->
                             if (!preset.isCustom &&
                                 preset.lengthIn != null &&
@@ -642,6 +663,7 @@ fun OnboardingWizard(
 
                     2 -> StepHardwareBoost(
                         waterType = waterType,
+                        isPlanted = isPlanted,
                         selectedFilter = selectedFilter,
                         filterCatalog = filterCatalog,
                         co2Choice = co2Choice,
@@ -1099,6 +1121,7 @@ private fun StepFirstTank(
     tankName: String,
     tankNameError: String?,
     waterType: WaterType,
+    isPlanted: Boolean,
     selectedPreset: TankSizePreset,
     lengthText: String,
     widthText: String,
@@ -1112,6 +1135,7 @@ private fun StepFirstTank(
     tankStage: TankStageOption,
     onTankNameChange: (String) -> Unit,
     onWaterTypeChange: (WaterType) -> Unit,
+    onIsPlantedChange: (Boolean) -> Unit,
     onSelectPreset: (TankSizePreset) -> Unit,
     onToggleDimensionsEditor: () -> Unit,
     onLengthChange: (String) -> Unit,
@@ -1182,6 +1206,33 @@ private fun StepFirstTank(
             namePlaceholder = "e.g., Living Room 20G"
         )
 
+        AnimatedVisibility(
+            visible = waterType == WaterType.FRESHWATER,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Planted Tank", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Enable live plant settings like light photoperiod, CO₂, and Walstad Method",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = isPlanted,
+                    onCheckedChange = onIsPlantedChange
+                )
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Current Stage",
@@ -1231,6 +1282,7 @@ private fun StepFirstTank(
 @Composable
 private fun StepHardwareBoost(
     waterType: WaterType,
+    isPlanted: Boolean,
     selectedFilter: TankFiltrationEntity?,
     filterCatalog: List<FilterCatalogItem>,
     co2Choice: Co2ChoiceOption,
@@ -1372,35 +1424,35 @@ private fun StepHardwareBoost(
         }
 
         // Lighting & CO₂
-        Card(
-            colors = CardDefaults.cardColors(containerColor = OceanSlate),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (waterType == WaterType.FRESHWATER && isPlanted) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = OceanSlate),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WbSunny,
-                        contentDescription = null,
-                        tint = AquaPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = if (waterType == WaterType.FRESHWATER) "Lighting & CO₂" else "Daily Lighting",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WbSunny,
+                            contentDescription = null,
+                            tint = AquaPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Lighting & CO₂",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
 
-                if (waterType == WaterType.FRESHWATER) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1417,30 +1469,30 @@ private fun StepHardwareBoost(
                             )
                         }
                     }
-                }
 
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Daily photoperiod",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = "${lightHours.roundToInt()} hrs/day",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AquaPrimary,
-                            fontWeight = FontWeight.SemiBold
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Daily photoperiod",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "${lightHours.roundToInt()} hrs/day",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = AquaPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Slider(
+                            value = lightHours,
+                            onValueChange = { onLightHoursChange(it.roundToInt().toFloat()) },
+                            valueRange = 4f..14f,
+                            steps = 9
                         )
                     }
-                    Slider(
-                        value = lightHours,
-                        onValueChange = { onLightHoursChange(it.roundToInt().toFloat()) },
-                        valueRange = 4f..14f,
-                        steps = 9
-                    )
                 }
             }
         }

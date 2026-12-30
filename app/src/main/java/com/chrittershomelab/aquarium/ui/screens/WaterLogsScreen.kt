@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -80,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,14 +89,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.WaterChemistryLabels
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.ui.components.EmptyTankPlaceholder
 import com.chrittershomelab.aquarium.ui.components.TankSelectorBar
+import com.chrittershomelab.aquarium.ui.components.WaterChangeFormBottomSheet
 import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
 import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
 import com.chrittershomelab.aquarium.ui.components.WaterChemistryTargetsCard
@@ -141,7 +146,6 @@ fun WaterLogsScreen(
     tanks: List<TankEntity>,
     onSelectTank: (Long) -> Unit,
     onAddTankClick: () -> Unit,
-    onEditTankClick: (TankEntity) -> Unit,
     onAddWaterLog: (Double, Double, Double, Double, Double, String, Double?, Double?, Double?, Double?) -> Unit,
     onUpdateWaterLog: (
         original: WaterLogEntity,
@@ -158,6 +162,9 @@ fun WaterLogsScreen(
         phosphatePpm: Double?
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onDeleteWaterLog: (WaterLogEntity) -> Unit,
+    onAddWaterChange: (timestamp: Long, percentChanged: Int, gallonsChanged: Double, additives: String, notes: String, resetReminderId: Long?) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateWaterChange: (original: WaterChangeEntity, timestamp: Long, percentChanged: Int, gallonsChanged: Double, additives: String, notes: String) -> Unit = { _, _, _, _, _, _ -> },
+    onDeleteWaterChange: (WaterChangeEntity) -> Unit = {},
     onConsumeSnackbar: () -> Unit = {},
     contentPadding: PaddingValues,
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
@@ -168,6 +175,10 @@ fun WaterLogsScreen(
     var addSheetFocusParam by remember { mutableStateOf<WaterParameterKey?>(null) }
     var editingLog by remember { mutableStateOf<WaterLogEntity?>(null) }
     var logPendingDelete by remember { mutableStateOf<WaterLogEntity?>(null) }
+    var showAddWaterChangeSheet by remember { mutableStateOf(false) }
+    var editingWaterChange by remember { mutableStateOf<WaterChangeEntity?>(null) }
+    var waterChangePendingDelete by remember { mutableStateOf<WaterChangeEntity?>(null) }
+    var historyFilter by remember { mutableStateOf(WaterHistoryFilter.ALL) }
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
@@ -198,26 +209,59 @@ fun WaterLogsScreen(
                     .padding(top = contentPadding.calculateTopPadding())
                     .statusBarsPadding()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text("Water Logs", style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            text = "Track pH, temperature, ammonia, nitrite, and nitrate trends",
+                            text = "Track tests, trends, and water changes",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (uiState.tank != null) {
-                        Button(onClick = { showAddSheet = true }) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Log Test")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { showAddSheet = true },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Log Test", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { showAddWaterChangeSheet = true },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                border = BorderStroke(1.dp, Color(0xFF26C6DA).copy(alpha = 0.55f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WaterDrop,
+                                    contentDescription = null,
+                                    tint = Color(0xFF4DD0E1),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Water Change",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFF4DD0E1),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -254,9 +298,7 @@ fun WaterLogsScreen(
                 TankSelectorBar(
                     tanks = tanks,
                     selectedTank = uiState.tank,
-                    onSelectTank = onSelectTank,
-                    onAddTankClick = onAddTankClick,
-                    onEditTankClick = onEditTankClick
+                    onSelectTank = onSelectTank
                 )
             }
 
@@ -281,25 +323,58 @@ fun WaterLogsScreen(
             }
 
             item {
-                WaterTrendSparklineCard(logs = uiState.logs)
-            }
-
-            item {
-                Text(
-                    text = "Test History (${uiState.logs.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 4.dp)
+                WaterTrendSparklineCard(
+                    logs = uiState.logs,
+                    waterChanges = uiState.waterChanges
                 )
             }
 
-            if (uiState.logs.isEmpty()) {
+            item {
+                val filterRowItems = listOf(
+                    WaterHistoryFilter.ALL to "All (${uiState.logs.size + uiState.waterChanges.size})",
+                    WaterHistoryFilter.TESTS to "Water Tests (${uiState.logs.size})",
+                    WaterHistoryFilter.WATER_CHANGES to "Water Changes (${uiState.waterChanges.size})"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    filterRowItems.forEach { (filter, label) ->
+                        FilterChip(
+                            selected = historyFilter == filter,
+                            onClick = { historyFilter = filter },
+                            label = { Text(label, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+
+            val timelineItems: List<WaterHistoryEntry> = when (historyFilter) {
+                WaterHistoryFilter.ALL -> {
+                    (uiState.logs.map { WaterHistoryEntry.Test(it) } +
+                        uiState.waterChanges.map { WaterHistoryEntry.Change(it) })
+                        .sortedByDescending { it.sortTimestamp }
+                }
+                WaterHistoryFilter.TESTS -> uiState.logs.map { WaterHistoryEntry.Test(it) }
+                WaterHistoryFilter.WATER_CHANGES -> uiState.waterChanges.map { WaterHistoryEntry.Change(it) }
+            }
+
+            if (timelineItems.isEmpty()) {
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Text(
-                            text = "Tap \"Log Test\" to record your first water parameter reading.",
+                            text = when (historyFilter) {
+                                WaterHistoryFilter.ALL -> "Tap \"Log Test\" or \"Water Change\" to start tracking this tank."
+                                WaterHistoryFilter.TESTS -> "Tap \"Log Test\" to record your first water parameter reading."
+                                WaterHistoryFilter.WATER_CHANGES -> "Tap \"Water Change\" to log your first water change."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -307,13 +382,24 @@ fun WaterLogsScreen(
                     }
                 }
             } else {
-                items(uiState.logs, key = { it.id }) { log ->
-                    WaterLogCard(
-                        log = log,
-                        hardnessUnit = hardnessUnit,
-                        onEdit = { editingLog = log },
-                        onDelete = { logPendingDelete = log }
-                    )
+                items(timelineItems, key = { it.itemKey }) { entry ->
+                    when (entry) {
+                        is WaterHistoryEntry.Test -> {
+                            WaterLogCard(
+                                log = entry.log,
+                                hardnessUnit = hardnessUnit,
+                                onEdit = { editingLog = entry.log },
+                                onDelete = { logPendingDelete = entry.log }
+                            )
+                        }
+                        is WaterHistoryEntry.Change -> {
+                            WaterChangeCard(
+                                change = entry.change,
+                                onEdit = { editingWaterChange = entry.change },
+                                onDelete = { waterChangePendingDelete = entry.change }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -400,10 +486,201 @@ fun WaterLogsScreen(
             }
         )
     }
+
+    if (showAddWaterChangeSheet) {
+        val activeWcReminder = uiState.activeWaterChangeReminder
+        WaterChangeFormBottomSheet(
+            tankGallons = uiState.tank?.gallons ?: 0.0,
+            editingChange = null,
+            suggestedPercent = uiState.suggestedWaterChangePercent,
+            suggestedNitratePpm = uiState.latestLog?.nitratePpm,
+            initialAdditives = uiState.lastWaterChangeAdditives,
+            resetReminderLabel = activeWcReminder?.let { "Resets \"${it.title}\" next due date" },
+            onDismiss = { showAddWaterChangeSheet = false },
+            onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, resetReminder ->
+                onAddWaterChange(
+                    timestamp,
+                    percentChanged,
+                    gallonsChanged,
+                    additives,
+                    notes,
+                    if (resetReminder) activeWcReminder?.id else null
+                )
+                showAddWaterChangeSheet = false
+            }
+        )
+    }
+
+    editingWaterChange?.let { targetChange ->
+        WaterChangeFormBottomSheet(
+            tankGallons = uiState.tank?.gallons ?: 0.0,
+            editingChange = targetChange,
+            onDismiss = { editingWaterChange = null },
+            onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, _ ->
+                onUpdateWaterChange(targetChange, timestamp, percentChanged, gallonsChanged, additives, notes)
+                editingWaterChange = null
+            }
+        )
+    }
+
+    waterChangePendingDelete?.let { targetChange ->
+        AlertDialog(
+            onDismissRequest = { waterChangePendingDelete = null },
+            title = { Text("Delete water change?") },
+            text = {
+                Text("Remove the ${targetChange.percentChanged}% water change recorded on ${formatShortDateTime(targetChange.timestamp)}? This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteWaterChange(targetChange)
+                        waterChangePendingDelete = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { waterChangePendingDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+private enum class WaterHistoryFilter {
+    ALL,
+    TESTS,
+    WATER_CHANGES
+}
+
+private sealed class WaterHistoryEntry(val itemKey: String, val sortTimestamp: Long) {
+    data class Test(val log: WaterLogEntity) : WaterHistoryEntry("test_${log.id}", log.timestampMillis)
+    data class Change(val change: WaterChangeEntity) : WaterHistoryEntry("wc_${change.id}", change.timestamp)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WaterChangeCard(
+    change: WaterChangeEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val wcAccent = Color(0xFF4DD0E1)
+    val wcBgTint = Color(0xFF004D56).copy(alpha = 0.22f)
+    val additiveSummary = remember(change.additives) {
+        change.additives
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(", ")
+    }
+    val summaryLine = remember(change.percentChanged, change.gallonsChanged, additiveSummary) {
+        buildString {
+            append("${change.percentChanged}% · ${String.format(Locale.US, "%.1f", change.gallonsChanged)} gal")
+            if (additiveSummary.isNotEmpty()) {
+                append(" · ")
+                append(additiveSummary)
+            }
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, wcAccent.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(wcBgTint)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = wcAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, wcAccent.copy(alpha = 0.35f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = "Water change",
+                            tint = wcAccent,
+                            modifier = Modifier
+                                .padding(7.dp)
+                                .size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Water Change • ${formatShortDateTime(change.timestamp)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = summaryLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = wcAccent,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Edit water change log",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete water change log",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (change.notes.isNotBlank()) {
+                Text(
+                    text = change.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun WaterTrendSparklineCard(logs: List<WaterLogEntity>) {
+private fun WaterTrendSparklineCard(
+    logs: List<WaterLogEntity>,
+    waterChanges: List<WaterChangeEntity> = emptyList()
+) {
     var selectedParam by remember { mutableStateOf(TrendParameter.PH) }
     val chronologicalLogs = remember(logs) { logs.sortedBy { it.timestampMillis } }
     val values = remember(chronologicalLogs, selectedParam) {
@@ -567,6 +844,39 @@ private fun WaterTrendSparklineCard(logs: List<WaterLogEntity>) {
                             )
                         }
 
+                        // Overlay water change markers on the Nitrate (NO3) trend view
+                        if (selectedParam == TrendParameter.NITRATE && waterChanges.isNotEmpty()) {
+                            val firstTime = chronologicalLogs.first().timestampMillis
+                            val lastTime = chronologicalLogs.last().timestampMillis
+                            val timeSpan = (lastTime - firstTime).coerceAtLeast(1L)
+                            val wcColor = Color(0xFF4DD0E1)
+                            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f)
+                            waterChanges
+                                .filter { it.timestamp in firstTime..lastTime }
+                                .forEach { wc ->
+                                    val xFraction = ((wc.timestamp - firstTime).toFloat() / timeSpan.toFloat())
+                                        .coerceIn(0f, 1f)
+                                    val x = hPad + chartW * xFraction
+                                    drawLine(
+                                        color = wcColor.copy(alpha = 0.55f),
+                                        start = Offset(x, vPad),
+                                        end = Offset(x, vPad + chartH),
+                                        strokeWidth = 1.5.dp.toPx(),
+                                        pathEffect = dashEffect
+                                    )
+                                    drawCircle(
+                                        color = surfaceDotHole,
+                                        radius = 4.dp.toPx(),
+                                        center = Offset(x, vPad + 2.dp.toPx())
+                                    )
+                                    drawCircle(
+                                        color = wcColor,
+                                        radius = 2.75.dp.toPx(),
+                                        center = Offset(x, vPad + 2.dp.toPx())
+                                    )
+                                }
+                        }
+
                         val yRange = (yMax - yMin).coerceAtLeast(1e-6)
                         val points = values.mapIndexed { index, value ->
                             val x = hPad + chartW * (index.toFloat() / (values.size - 1).toFloat())
@@ -661,6 +971,32 @@ private fun WaterTrendSparklineCard(logs: List<WaterLogEntity>) {
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    if (selectedParam == TrendParameter.NITRATE) {
+                        val firstTime = chronologicalLogs.first().timestampMillis
+                        val lastTime = chronologicalLogs.last().timestampMillis
+                        val visibleWcCount = waterChanges.count { it.timestamp in firstTime..lastTime }
+                        if (visibleWcCount > 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WaterDrop,
+                                    contentDescription = null,
+                                    tint = Color(0xFF4DD0E1),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "$visibleWcCount water change${if (visibleWcCount == 1) "" else "s"} marked",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF4DD0E1)
+                                )
+                            }
+                        }
                     }
                 }
             }

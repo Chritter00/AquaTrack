@@ -55,6 +55,45 @@ data class WaterChangeVolumeRange(
             resolve(reminder.waterChangeMinPercent, reminder.waterChangeMaxPercent)
 
         /**
+         * Suggests a water change percentage based on the latest NO3 reading vs tank max target.
+         * Returns null when NO3 is comfortably below the threshold so the UI keeps the neutral default.
+         */
+        fun suggestFromNitrate(
+            latestNitratePpm: Double?,
+            maxNitratePpm: Double?
+        ): Int? {
+            val no3 = latestNitratePpm ?: return null
+            val maxNo3 = (maxNitratePpm ?: 40.0).coerceAtLeast(10.0)
+            return when {
+                no3 >= maxNo3 * 1.5 -> 50
+                no3 >= maxNo3 -> 35
+                no3 >= maxNo3 * 0.75 -> 25
+                else -> null
+            }
+        }
+
+        /**
+         * Resolves the pre-filled water change percentage for a reminder.
+         * For NO3-scaled reminders, prefers the nitrate-suggested percentage (clamped to the
+         * reminder's configured range if applicable) or falls back to the range's effective percent.
+         */
+        fun resolveTargetPercent(
+            reminder: MaintenanceReminderEntity,
+            latestNitratePpm: Double? = null,
+            maxNitratePpm: Double? = null
+        ): Int {
+            val range = resolve(reminder)
+            if (reminder.adjustForNitrates) {
+                val suggested = suggestFromNitrate(latestNitratePpm, maxNitratePpm)
+                if (suggested != null) {
+                    return suggested.coerceIn(range.minPercent, maxOf(range.maxPercent, suggested))
+                }
+                return range.effectivePercent(adjustForNitrates = true).roundToInt().coerceIn(1, 100)
+            }
+            return range.minPercent.coerceIn(1, 100)
+        }
+
+        /**
          * Parses user input such as "40", "40%", "35-45", "35–45%", or "35 to 45".
          * Blank input returns [DEFAULT] (35–45%). Invalid input returns null.
          */
@@ -191,7 +230,9 @@ object OverstockingCoverageEvaluator {
             }
         }
 
-        val activeWcReminders = reminders.filter { it.enabled && it.type == ReminderType.WATER_CHANGE }
+        val activeWcReminders = reminders.filter {
+            it.enabled && it.type == ReminderType.WATER_CHANGE && it.isRepeating && it.intervalDays > 0
+        }
         val scoredReminders = activeWcReminders.map { reminder ->
             val range = WaterChangeVolumeRange.resolve(reminder)
             val effectivePct = range.effectivePercent(reminder.adjustForNitrates)

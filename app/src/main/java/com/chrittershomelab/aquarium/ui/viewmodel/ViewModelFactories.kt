@@ -33,6 +33,7 @@ object AquaTrackViewModelFactories {
         initializer {
             DashboardViewModel(
                 repository = container.repository,
+                preferences = container.preferences,
                 selectedTankIdFlow = container.selectedTankId,
                 isExperiencedKeeperFlow = container.isExperiencedKeeper,
                 tankBannerStatesFlow = container.tankBannerStates,
@@ -72,7 +73,11 @@ object AquaTrackViewModelFactories {
 
     fun waterLogsFactory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
         initializer {
-            WaterLogsViewModel(container.repository, container.selectedTankId)
+            WaterLogsViewModel(
+                repository = container.repository,
+                selectedTankIdFlow = container.selectedTankId,
+                preferences = container.preferences
+            )
         }
     }
 
@@ -81,6 +86,7 @@ object AquaTrackViewModelFactories {
             RemindersViewModel(
                 repository = container.repository,
                 selectedTankIdFlow = container.selectedTankId,
+                isExperiencedKeeperFlow = container.isExperiencedKeeper,
                 calendarSyncManager = container.calendarSyncManager,
                 preferences = container.preferences
             )

@@ -42,15 +42,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import com.chrittershomelab.aquarium.AppContainer
+import com.chrittershomelab.aquarium.data.local.entity.MaintenanceReminderEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
+import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.reminders.GuidedMaintenanceStepStore
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.BuildConfig
 import com.chrittershomelab.aquarium.ui.components.AppUpdateBanner
 import com.chrittershomelab.aquarium.ui.components.BackupAndSettingsSheet
 import com.chrittershomelab.aquarium.ui.components.TankEditorDialog
+import com.chrittershomelab.aquarium.ui.components.WaterChangeFormBottomSheet
 import com.chrittershomelab.aquarium.ui.components.WhatsNewDialog
 import com.chrittershomelab.aquarium.ui.onboarding.LocalSpotlightTargetRegistry
 import com.chrittershomelab.aquarium.ui.onboarding.OnboardingWizard
@@ -60,6 +70,7 @@ import com.chrittershomelab.aquarium.ui.onboarding.SpotlightTourOverlay
 import com.chrittershomelab.aquarium.ui.onboarding.spotlightTarget
 import com.chrittershomelab.aquarium.ui.screens.BioloadScreen
 import com.chrittershomelab.aquarium.ui.screens.DashboardScreen
+import com.chrittershomelab.aquarium.ui.screens.GuidedMaintenanceScreen
 import com.chrittershomelab.aquarium.ui.screens.RemindersScreen
 import com.chrittershomelab.aquarium.ui.screens.SpeciesCatalogScreen
 import com.chrittershomelab.aquarium.ui.screens.WaterLogsScreen
@@ -70,6 +81,13 @@ import com.chrittershomelab.aquarium.ui.viewmodel.MainViewModel
 import com.chrittershomelab.aquarium.ui.viewmodel.RemindersViewModel
 import com.chrittershomelab.aquarium.ui.viewmodel.SpeciesCatalogViewModel
 import com.chrittershomelab.aquarium.ui.viewmodel.WaterLogsViewModel
+
+private const val CARE_ROUTE_LIST = "care_list"
+private const val CARE_ROUTE_GUIDED_PATTERN =
+    "guided_maintenance/{reminderId}/{tankId}?stepIndex={stepIndex}"
+
+private fun guidedMaintenanceRoute(reminderId: Long, tankId: Long, stepIndex: Int = 0): String =
+    "guided_maintenance/$reminderId/$tankId?stepIndex=${stepIndex.coerceIn(0, 3)}"
 
 enum class AquaTrackDestination(
     val route: String,
@@ -92,11 +110,15 @@ fun AquaTrackRoot(
     container: AppContainer,
     initialTabKey: String? = null,
     initialTankId: Long? = null,
+    initialReminderId: Long? = null,
+    initialStepIndex: Int? = null,
+    openGuidedOnLaunch: Boolean = false,
+    onConsumeOpenGuided: () -> Unit = {},
     openUpdateSettingsOnLaunch: Boolean = false,
     onConsumeOpenUpdateSettings: () -> Unit = {}
 ) {
     val destinations = AquaTrackDestination.entries
-    val initialPage = if (initialTabKey == ReminderNotificationHelper.TAB_REMINDERS) {
+    val initialPage = if (openGuidedOnLaunch || initialTabKey == ReminderNotificationHelper.TAB_REMINDERS) {
         AquaTrackDestination.REMINDERS.ordinal
     } else {
         AquaTrackDestination.DASHBOARD.ordinal
@@ -105,6 +127,10 @@ fun AquaTrackRoot(
         initialPage = initialPage,
         pageCount = { destinations.size }
     )
+    val careNavController = rememberNavController()
+    val careBackStackEntry by careNavController.currentBackStackEntryAsState()
+    val isInGuidedMaintenance = pagerState.currentPage == AquaTrackDestination.REMINDERS.ordinal &&
+        careBackStackEntry?.destination?.route?.startsWith("guided_maintenance/") == true
     val coroutineScope = rememberCoroutineScope()
     val mainViewModel: MainViewModel = viewModel(factory = AquaTrackViewModelFactories.mainFactory(container))
     val dashboardViewModel: DashboardViewModel = viewModel(factory = AquaTrackViewModelFactories.dashboardFactory(container))
@@ -141,6 +167,9 @@ fun AquaTrackRoot(
     var editTankFiltrations by remember { mutableStateOf<List<TankFiltrationEntity>>(emptyList()) }
     var activeFullScreenRoute by remember { mutableStateOf<AquaTrackFullScreenRoute?>(null) }
     var showSpotlightTour by remember { mutableStateOf(false) }
+    var guidedWaterChangeLogRequest by remember {
+        mutableStateOf<Triple<MaintenanceReminderEntity?, Int, Double>?>(null)
+    }
     val spotlightRegistry = remember { SpotlightTargetRegistry() }
 
     LaunchedEffect(tankBeingEdited) {
@@ -184,11 +213,21 @@ fun AquaTrackRoot(
         }
     }
 
-    LaunchedEffect(initialTabKey, initialTankId) {
+    LaunchedEffect(initialTabKey, initialTankId, openGuidedOnLaunch, initialReminderId, initialStepIndex) {
         if (initialTankId != null && initialTankId > 0L) {
             mainViewModel.selectTank(initialTankId)
         }
-        if (initialTabKey == ReminderNotificationHelper.TAB_REMINDERS) {
+        if (openGuidedOnLaunch) {
+            val targetTankId = initialTankId ?: tanks.firstOrNull()?.id ?: container.selectedTankId.value ?: 1L
+            val targetReminderId = initialReminderId ?: 0L
+            val targetStep = (initialStepIndex ?: 0).coerceIn(0, 3)
+            pagerState.scrollToPage(AquaTrackDestination.REMINDERS.ordinal)
+            careNavController.navigate(guidedMaintenanceRoute(targetReminderId, targetTankId, targetStep)) {
+                launchSingleTop = true
+                popUpTo(CARE_ROUTE_LIST) { inclusive = false }
+            }
+            onConsumeOpenGuided()
+        } else if (initialTabKey == ReminderNotificationHelper.TAB_REMINDERS) {
             pagerState.animateScrollToPage(AquaTrackDestination.REMINDERS.ordinal)
         }
     }
@@ -248,6 +287,7 @@ fun AquaTrackRoot(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
+            if (!isInGuidedMaintenance) {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -289,6 +329,7 @@ fun AquaTrackRoot(
                         )
                     )
                 }
+            }
             }
         }
     ) { rawInnerPadding ->
@@ -351,6 +392,8 @@ fun AquaTrackRoot(
                         },
                         onOpenRemindersTab = { navigateToTab(AquaTrackDestination.REMINDERS) },
                         onCompleteReminder = dashboardViewModel::markReminderComplete,
+                        onLogWaterChange = dashboardViewModel::logWaterChange,
+                        onConsumeSnackbar = dashboardViewModel::consumeSnackbar,
                         onUpdateStockQuantity = { item, qty ->
                             dashboardViewModel.updateStockQuantity(item.stock, qty)
                         },
@@ -379,7 +422,6 @@ fun AquaTrackRoot(
                     tanks = tanks,
                     onSelectTank = mainViewModel::selectTank,
                     onAddTankClick = { showCreateTankDialog = true },
-                    onEditTankClick = { tankBeingEdited = it },
                     onAddFilter = bioloadViewModel::addSandboxFilter,
                     onReplaceFilter = bioloadViewModel::replaceSandboxFilter,
                     onToggleFilter = bioloadViewModel::toggleSandboxFilter,
@@ -456,7 +498,6 @@ fun AquaTrackRoot(
                     tanks = tanks,
                     onSelectTank = mainViewModel::selectTank,
                     onAddTankClick = { showCreateTankDialog = true },
-                    onEditTankClick = { tankBeingEdited = it },
                     onAddWaterLog = { ph, tempF, nh3, no2, no3, notes, gh, kh, tds, po4 ->
                         waterLogsViewModel.addWaterLog(
                             ph = ph,
@@ -488,6 +529,9 @@ fun AquaTrackRoot(
                         )
                     },
                     onDeleteWaterLog = waterLogsViewModel::deleteWaterLog,
+                    onAddWaterChange = waterLogsViewModel::addWaterChange,
+                    onUpdateWaterChange = waterLogsViewModel::updateWaterChange,
+                    onDeleteWaterChange = waterLogsViewModel::deleteWaterChange,
                     onConsumeSnackbar = waterLogsViewModel::consumeSnackbar,
                     contentPadding = innerPadding,
                     hardnessUnit = hardnessUnit,
@@ -498,24 +542,122 @@ fun AquaTrackRoot(
 
                 AquaTrackDestination.REMINDERS -> {
                 val uiState by remindersViewModel.uiState.collectAsStateWithLifecycle()
-                RemindersScreen(
-                    uiState = uiState,
-                    onSelectTank = mainViewModel::selectTank,
-                    onAddTankClick = { showCreateTankDialog = true },
-                    onEditTankClick = { tankBeingEdited = it },
-                    onSetShowAllTanks = remindersViewModel::setShowAllTanks,
-                    onSaveReminder = remindersViewModel::saveReminder,
-                    onToggleEnabled = remindersViewModel::toggleEnabled,
-                    onDeleteReminder = remindersViewModel::deleteReminder,
-                    onMarkComplete = remindersViewModel::markComplete,
-                    onSnoozeReminder = remindersViewModel::snoozeReminder,
-                    onUndoCompletion = remindersViewModel::undoCompletion,
-                    onSetCalendarSyncEnabled = remindersViewModel::setCalendarSyncEnabled,
-                    onSelectTargetCalendar = remindersViewModel::selectTargetCalendar,
-                    onRefreshCalendars = remindersViewModel::refreshAvailableCalendars,
-                    onConsumeSnackbar = remindersViewModel::consumeSnackbar,
-                    contentPadding = innerPadding
-                )
+                NavHost(
+                    navController = careNavController,
+                    startDestination = CARE_ROUTE_LIST,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    composable(CARE_ROUTE_LIST) {
+                        RemindersScreen(
+                            uiState = uiState,
+                            onAddTankClick = { showCreateTankDialog = true },
+                            onSetShowAllTanks = remindersViewModel::setShowAllTanks,
+                            onSaveReminder = remindersViewModel::saveReminder,
+                            onToggleEnabled = remindersViewModel::toggleEnabled,
+                            onDeleteReminder = remindersViewModel::deleteReminder,
+                            onMarkComplete = remindersViewModel::markComplete,
+                            onCompleteWaterChangeReminder = remindersViewModel::completeWaterChangeReminder,
+                            getLastWaterChangeAdditives = remindersViewModel::getLastWaterChangeAdditives,
+                            onSnoozeReminder = remindersViewModel::snoozeReminder,
+                            onUndoCompletion = remindersViewModel::undoCompletion,
+                            onStartGuide = { reminder ->
+                                careNavController.navigate(
+                                    guidedMaintenanceRoute(
+                                        reminderId = reminder.id,
+                                        tankId = reminder.tankId,
+                                        stepIndex = 0
+                                    )
+                                ) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenSettings = { activeFullScreenRoute = AquaTrackFullScreenRoute.SETTINGS },
+                            onDismissCalendarSyncNotice = remindersViewModel::markCalendarSyncNoticeSeen,
+                            onConsumeSnackbar = remindersViewModel::consumeSnackbar,
+                            contentPadding = innerPadding
+                        )
+                    }
+                    composable(
+                        route = CARE_ROUTE_GUIDED_PATTERN,
+                        arguments = listOf(
+                            navArgument("reminderId") { type = NavType.LongType },
+                            navArgument("tankId") { type = NavType.LongType },
+                            navArgument("stepIndex") {
+                                type = NavType.IntType
+                                defaultValue = 0
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val gReminderId = backStackEntry.arguments?.getLong("reminderId") ?: 0L
+                        val gTankId = backStackEntry.arguments?.getLong("tankId") ?: 0L
+                        val gStepIndex = backStackEntry.arguments?.getInt("stepIndex") ?: 0
+                        val allReminders by remember(container) {
+                            container.repository.observeAllReminders()
+                        }.collectAsStateWithLifecycle(initialValue = emptyList())
+                        val filtrations by remember(container, gTankId) {
+                            container.repository.observeFiltrationsForTank(gTankId)
+                        }.collectAsStateWithLifecycle(initialValue = emptyList())
+                        val stockItems by remember(container, gTankId) {
+                            container.repository.observeStockForTank(gTankId)
+                        }.collectAsStateWithLifecycle(initialValue = emptyList())
+                        val latestWaterLog by remember(container, gTankId) {
+                            container.repository.observeLatestWaterLog(gTankId)
+                        }.collectAsStateWithLifecycle(initialValue = null)
+
+                        val reminder = allReminders.firstOrNull { it.id == gReminderId }
+                            ?: uiState.reminders.firstOrNull { it.id == gReminderId }
+                        val tank = tanks.firstOrNull { it.id == gTankId }
+                            ?: uiState.tanks.firstOrNull { it.id == gTankId }
+
+                        GuidedMaintenanceScreen(
+                            reminderId = gReminderId,
+                            tankId = gTankId,
+                            initialStepIndex = gStepIndex,
+                            reminder = reminder,
+                            tank = tank,
+                            filtrations = filtrations,
+                            stockItems = stockItems,
+                            latestWaterLog = latestWaterLog,
+                            isExperiencedKeeper = isExperiencedKeeper,
+                            onBack = {
+                                if (!careNavController.popBackStack()) {
+                                    navigateToTab(AquaTrackDestination.REMINDERS)
+                                }
+                            },
+                            onLaunchWaterTestGuide = { targetTankId ->
+                                val waterTestReminderId = allReminders
+                                    .firstOrNull { it.tankId == targetTankId && it.type == ReminderType.WATER_TEST }
+                                    ?.id ?: 0L
+                                careNavController.navigate(
+                                    guidedMaintenanceRoute(
+                                        reminderId = waterTestReminderId,
+                                        tankId = targetTankId,
+                                        stepIndex = 0
+                                    )
+                                ) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onCompleteWaterChange = { targetReminder, resolvedPercent, tankGallons ->
+                                guidedWaterChangeLogRequest = Triple(targetReminder, resolvedPercent, tankGallons)
+                            },
+                            onOpenWaterTestLog = { targetTankId, targetReminder ->
+                                if (targetReminder != null) {
+                                    GuidedMaintenanceStepStore.clearStep(container.appContext, targetReminder.id)
+                                    ReminderNotificationHelper.clearReminderNotification(
+                                        container.appContext,
+                                        targetReminder.id
+                                    )
+                                }
+                                mainViewModel.selectTank(targetTankId)
+                                careNavController.popBackStack(CARE_ROUTE_LIST, inclusive = false)
+                                navigateToTab(AquaTrackDestination.WATER_LOGS)
+                                mainViewModel.requestOpenWaterLogForm()
+                            },
+                            contentPadding = innerPadding
+                        )
+                    }
+                }
                 }
                 }
             }
@@ -568,6 +710,7 @@ fun AquaTrackRoot(
     if (activeFullScreenRoute == AquaTrackFullScreenRoute.SETTINGS) {
         val devSyncManager = container.devSyncManager
         val devSyncState = devSyncManager.uiState.collectAsStateWithLifecycle().value
+        val remindersUiStateForSettings by remindersViewModel.uiState.collectAsStateWithLifecycle()
         BackupAndSettingsSheet(
             state = backupSettingsState,
             updateState = updateState,
@@ -584,6 +727,8 @@ fun AquaTrackRoot(
             onSelectTemperatureUnit = mainViewModel::setTemperatureUnit,
             onSelectHardnessUnit = mainViewModel::setHardnessUnit,
             onToggleExperiencedKeeper = mainViewModel::setExperiencedKeeper,
+            onSelectWaterChangeNotificationStyle = mainViewModel::setWaterChangeNotificationStyle,
+            onSelectWaterTestNotificationStyle = mainViewModel::setWaterTestNotificationStyle,
             onReplayAppTour = {
                 activeFullScreenRoute = null
                 navigateToTab(AquaTrackDestination.DASHBOARD)
@@ -631,6 +776,54 @@ fun AquaTrackRoot(
             },
             onDevSyncRestoreFromExport = {
                 coroutineScope.launch { devSyncManager.restoreFromExport() }
+            },
+            calendarSyncState = remindersUiStateForSettings.calendarSync,
+            onSetCalendarSyncEnabled = remindersViewModel::setCalendarSyncEnabled,
+            onSelectTargetCalendar = remindersViewModel::selectTargetCalendar,
+            onRefreshCalendars = remindersViewModel::refreshAvailableCalendars
+        )
+    }
+
+    guidedWaterChangeLogRequest?.let { (targetReminder, resolvedPercent, tankGallons) ->
+        val reminderTank = targetReminder?.let { r -> tanks.firstOrNull { it.id == r.tankId } }
+        WaterChangeFormBottomSheet(
+            tankGallons = tankGallons,
+            editingChange = null,
+            initialPercent = resolvedPercent,
+            initialAdditives = targetReminder?.let { remindersViewModel.getLastWaterChangeAdditives(it.tankId) }
+                ?: "Prime",
+            title = "Log Water Change",
+            subtitle = if (targetReminder != null) {
+                "Completes \"${targetReminder.title}\" • ${reminderTank?.name ?: "Aquarium"}"
+            } else {
+                "Guided Water Change"
+            },
+            saveButtonLabel = "Save & Complete",
+            onDismiss = { guidedWaterChangeLogRequest = null },
+            onSave = { timestamp, percentChanged, gallonsChanged, additives, notes, _ ->
+                if (targetReminder != null) {
+                    GuidedMaintenanceStepStore.clearStep(container.appContext, targetReminder.id)
+                    ReminderNotificationHelper.clearReminderNotification(container.appContext, targetReminder.id)
+                    remindersViewModel.completeWaterChangeReminder(
+                        reminder = targetReminder,
+                        timestamp = timestamp,
+                        percentChanged = percentChanged,
+                        gallonsChanged = gallonsChanged,
+                        additives = additives,
+                        notes = notes
+                    )
+                } else {
+                    waterLogsViewModel.addWaterChange(
+                        timestamp = timestamp,
+                        percentChanged = percentChanged,
+                        gallonsChanged = gallonsChanged,
+                        additives = additives,
+                        notes = notes,
+                        resetReminderId = null
+                    )
+                }
+                guidedWaterChangeLogRequest = null
+                careNavController.popBackStack(CARE_ROUTE_LIST, inclusive = false)
             }
         )
     }
@@ -638,7 +831,8 @@ fun AquaTrackRoot(
     whatsNewDialog?.let { state ->
         WhatsNewDialog(
             state = state,
-            onDismiss = { container.appUpdateManager.dismissWhatsNew() }
+            onDismiss = { container.appUpdateManager.dismissWhatsNew() },
+            onRefresh = { container.appUpdateManager.refreshChangelog() }
         )
     }
 }
