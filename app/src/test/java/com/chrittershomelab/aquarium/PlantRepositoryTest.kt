@@ -253,4 +253,47 @@ class PlantRepositoryTest {
         assertEquals("gamma-delta", results.first().slug)
         assertEquals("Alpha Beta", results.first().displayCommonName)
     }
+
+    @Test
+    fun dwarfAquariumLilyAliasesResolveWithoutDuplicatingCatalogEntry() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val plantsFile = resolveAssetFile(PlantRepository.ASSET_FILE_NAME)
+        val aliasesFile = resolveAssetFile(PlantRepository.ALIASES_ASSET_FILE_NAME)
+
+        val repo = PlantRepository(
+            assetOpener = { plantsFile.inputStream() },
+            aliasAssetOpener = { aliasesFile.inputStream() },
+            ioDispatcher = dispatcher
+        )
+
+        val queries = listOf(
+            "Dwarf Aquarium Lily",
+            "Dwarf Lily",
+            "Dwarf Water Lily",
+            "Nymphaea stellata",
+            "Nymphaea nouchali"
+        )
+        for (query in queries) {
+            val results = repo.search(query)
+            assertTrue("Expected results for '$query'", results.isNotEmpty())
+            val first = results.first()
+            assertEquals("Expected nymphaea-nouchali-sri-lanka for '$query'", "nymphaea-nouchali-sri-lanka", first.slug)
+            assertEquals("Nymphaea nouchali", first.scientificName)
+            assertEquals("Dwarf Aquarium Lily", first.displayCommonName)
+        }
+
+        val matchingEntries = repo.getAll().filter { it.slug == "nymphaea-nouchali-sri-lanka" }
+        assertEquals(1, matchingEntries.size)
+
+        val lily = matchingEntries.single()
+        assertEquals("Easy", lily.difficulty)
+        assertEquals("Fast", lily.growthRate)
+        assertEquals("Rosette", lily.habit)
+        assertEquals("Medium", lily.light)
+        assertEquals("Helps", lily.co2Added)
+        assertEquals("0–10", lily.heightCm)
+        assertEquals("18–30", lily.tempC)
+        assertEquals("5–8", lily.ph)
+        assertEquals("2–14", lily.kh)
+    }
 }

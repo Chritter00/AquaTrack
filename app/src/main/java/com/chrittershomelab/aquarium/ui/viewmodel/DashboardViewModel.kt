@@ -21,6 +21,7 @@ import com.chrittershomelab.aquarium.domain.TankSummaryFormatter
 import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
 import com.chrittershomelab.aquarium.domain.model.BioloadBreakdown
 import com.chrittershomelab.aquarium.domain.model.ReminderType
+import com.chrittershomelab.aquarium.ui.components.EasterEggEventBus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -64,6 +65,15 @@ class DashboardViewModel(
 ) : ViewModel() {
 
     private val snackbarMessageFlow = MutableStateFlow<String?>(null)
+
+    init {
+        val now = System.currentTimeMillis()
+        val lastOpened = preferences.getLastOpenedAtMillis()
+        if (lastOpened > 0L && now - lastOpened >= SEVEN_DAYS_MILLIS) {
+            EasterEggEventBus.postToast(EasterEggEventBus.WELCOME_ABOARD_MESSAGE)
+        }
+        preferences.setLastOpenedAtMillis(now)
+    }
 
     private val tankDataFlow = selectedTankIdFlow
         .flatMapLatest { tankId ->
@@ -171,6 +181,13 @@ class DashboardViewModel(
             } else {
                 "Logged $percentChanged% water change"
             }
+            if (!preferences.hasShown100WaterChangesBubbles()) {
+                val totalChanges = repository.getTotalWaterChangeCount()
+                if (totalChanges == 100) {
+                    preferences.set100WaterChangesBubblesShown(true)
+                    EasterEggEventBus.triggerMilestoneBubbles("100th water change logged!")
+                }
+            }
         }
     }
 
@@ -208,5 +225,9 @@ class DashboardViewModel(
             latestWaterLog = state.latestWaterLog,
             upcomingReminders = state.upcomingReminders
         )
+    }
+
+    private companion object {
+        const val SEVEN_DAYS_MILLIS = 7L * 86_400_000L
     }
 }

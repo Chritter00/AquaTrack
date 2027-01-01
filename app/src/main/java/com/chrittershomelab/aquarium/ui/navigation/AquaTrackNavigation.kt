@@ -35,8 +35,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.widget.Toast
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,10 +60,17 @@ import com.chrittershomelab.aquarium.reminders.GuidedMaintenanceStepStore
 import com.chrittershomelab.aquarium.reminders.ReminderNotificationHelper
 import com.chrittershomelab.aquarium.BuildConfig
 import com.chrittershomelab.aquarium.ui.components.AppUpdateBanner
+import com.chrittershomelab.aquarium.admin.AdminTankApiClient
+import com.chrittershomelab.aquarium.admin.AdminTankExplorerScreen
 import com.chrittershomelab.aquarium.ui.components.BackupAndSettingsSheet
+import com.chrittershomelab.aquarium.ui.components.EasterEggEventBus
+import com.chrittershomelab.aquarium.ui.components.FishFoodDropOverlay
+import com.chrittershomelab.aquarium.ui.components.MilestoneBubblesOverlay
+import com.chrittershomelab.aquarium.ui.components.MoonlightAmbientOverlay
 import com.chrittershomelab.aquarium.ui.components.TankEditorDialog
 import com.chrittershomelab.aquarium.ui.components.WaterChangeFormBottomSheet
 import com.chrittershomelab.aquarium.ui.components.WhatsNewDialog
+import com.chrittershomelab.aquarium.ui.components.isMoonlightHourNow
 import com.chrittershomelab.aquarium.ui.onboarding.LocalSpotlightTargetRegistry
 import com.chrittershomelab.aquarium.ui.onboarding.OnboardingWizard
 import com.chrittershomelab.aquarium.ui.onboarding.SpotlightTargetId
@@ -102,7 +111,8 @@ enum class AquaTrackDestination(
 }
 
 enum class AquaTrackFullScreenRoute(val route: String) {
-    SETTINGS("settings")
+    SETTINGS("settings"),
+    ADMIN_TANK_EXPLORER("admin_tank_explorer")
 }
 
 @Composable
@@ -148,6 +158,22 @@ fun AquaTrackRoot(
     val waterChangeMethod by mainViewModel.waterChangeMethod.collectAsStateWithLifecycle()
     val isExperiencedKeeper by mainViewModel.isExperiencedKeeper.collectAsStateWithLifecycle()
     val localAlertsEnabled by mainViewModel.localAlertsEnabled.collectAsStateWithLifecycle()
+    val moonlightModeEnabled by mainViewModel.moonlightModeEnabled.collectAsStateWithLifecycle()
+    val moonlightSwitchUnlocked by mainViewModel.moonlightSwitchUnlocked.collectAsStateWithLifecycle()
+    val bubbleMilestoneEvent by EasterEggEventBus.bubbleEvent.collectAsStateWithLifecycle()
+    val foodDropTrigger by EasterEggEventBus.foodDropTrigger.collectAsStateWithLifecycle()
+    val easterEggToast by EasterEggEventBus.toastMessage.collectAsStateWithLifecycle()
+    val navContext = LocalContext.current
+    val isMoonlightActive = remember(moonlightModeEnabled) {
+        moonlightModeEnabled || isMoonlightHourNow()
+    }
+    LaunchedEffect(easterEggToast) {
+        val msg = easterEggToast
+        if (msg != null) {
+            Toast.makeText(navContext, msg, Toast.LENGTH_SHORT).show()
+            EasterEggEventBus.consumeToast()
+        }
+    }
     val backupSettingsState by mainViewModel.backupSettingsState.collectAsStateWithLifecycle()
     val bioloadStateForCatalog by bioloadViewModel.uiState.collectAsStateWithLifecycle()
     val prefetchProgress by mainViewModel.prefetchProgress.collectAsStateWithLifecycle()
@@ -440,7 +466,8 @@ fun AquaTrackRoot(
                         onConsumeScrollToResidents = mainViewModel::consumeScrollHomeToResidents,
                         contentPadding = innerPadding,
                         hardnessUnit = hardnessUnit,
-                        waterChangeMethod = waterChangeMethod
+                        waterChangeMethod = waterChangeMethod,
+                        soundEnabled = localAlertsEnabled
                     )
                 }
 
@@ -697,6 +724,16 @@ fun AquaTrackRoot(
         }
     }
 
+    MoonlightAmbientOverlay(active = isMoonlightActive)
+    FishFoodDropOverlay(
+        triggerId = foodDropTrigger,
+        onFinished = EasterEggEventBus::clearFoodDrop
+    )
+    MilestoneBubblesOverlay(
+        event = bubbleMilestoneEvent,
+        onFinished = EasterEggEventBus::clearBubbleEvent
+    )
+
     SpotlightTourOverlay(
         visible = showSpotlightTour,
         registry = spotlightRegistry,
@@ -752,6 +789,13 @@ fun AquaTrackRoot(
         val devSyncManager = container.devSyncManager
         val devSyncState = devSyncManager.uiState.collectAsStateWithLifecycle().value
         val remindersUiStateForSettings by remindersViewModel.uiState.collectAsStateWithLifecycle()
+        val adminApiClient = remember { AdminTankApiClient() }
+        var isAdmin by remember { mutableStateOf(false) }
+        val activeAdminServerUrl = devSyncState.serverUrl
+        val activeAdminApiKey = devSyncState.apiKey
+        LaunchedEffect(activeAdminServerUrl, activeAdminApiKey) {
+            isAdmin = adminApiClient.checkIsAdmin(activeAdminServerUrl, activeAdminApiKey)
+        }
         BackupAndSettingsSheet(
             state = backupSettingsState,
             updateState = updateState,
@@ -822,7 +866,27 @@ fun AquaTrackRoot(
             calendarSyncState = remindersUiStateForSettings.calendarSync,
             onSetCalendarSyncEnabled = remindersViewModel::setCalendarSyncEnabled,
             onSelectTargetCalendar = remindersViewModel::selectTargetCalendar,
-            onRefreshCalendars = remindersViewModel::refreshAvailableCalendars
+            onRefreshCalendars = remindersViewModel::refreshAvailableCalendars,
+            moonlightSwitchUnlocked = moonlightSwitchUnlocked,
+            moonlightModeEnabled = moonlightModeEnabled,
+            soundEnabled = localAlertsEnabled,
+            onUnlockMoonlightSwitch = mainViewModel::unlockMoonlightSwitch,
+            onToggleMoonlightMode = mainViewModel::setMoonlightModeEnabled,
+            isAdmin = isAdmin,
+            onOpenAdminTankExplorer = {
+                if (isAdmin) {
+                    activeFullScreenRoute = AquaTrackFullScreenRoute.ADMIN_TANK_EXPLORER
+                }
+            }
+        )
+    }
+
+    if (activeFullScreenRoute == AquaTrackFullScreenRoute.ADMIN_TANK_EXPLORER) {
+        val devSyncState = container.devSyncManager.uiState.collectAsStateWithLifecycle().value
+        AdminTankExplorerScreen(
+            serverUrl = devSyncState.serverUrl,
+            apiKey = devSyncState.apiKey,
+            onClose = { activeFullScreenRoute = AquaTrackFullScreenRoute.SETTINGS }
         )
     }
 

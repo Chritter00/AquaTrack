@@ -13,6 +13,7 @@ import com.chrittershomelab.aquarium.domain.TankParameterRecommendations
 import com.chrittershomelab.aquarium.domain.WaterChangeVolumeRange
 import com.chrittershomelab.aquarium.domain.model.ReminderType
 import com.chrittershomelab.aquarium.domain.model.TankStage
+import com.chrittershomelab.aquarium.ui.components.EasterEggEventBus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -136,6 +137,14 @@ class WaterLogsViewModel(
                     phosphatePpm = phosphatePpm?.coerceAtLeast(0.0)
                 )
             )
+            if (ammoniaPpm > 0.0 || nitritePpm > 0.0) {
+                EasterEggEventBus.postDeadZoneWarningOnce("water_log_$tankId")
+            } else if (ammoniaPpm == 0.0 && nitritePpm == 0.0 &&
+                preferences != null && !preferences.hasShownCycleCompleteBubbles(tankId)
+            ) {
+                preferences.setCycleCompleteBubblesShown(tankId, true)
+                EasterEggEventBus.triggerMilestoneBubbles("Cycle complete! NH₃ & NO₂ at 0 ppm")
+            }
         }
     }
 
@@ -170,6 +179,9 @@ class WaterLogsViewModel(
                     updatedAtMillis = System.currentTimeMillis()
                 )
             )
+            if (ammoniaPpm > 0.0 || nitritePpm > 0.0) {
+                EasterEggEventBus.postDeadZoneWarningOnce("water_log_${original.tankId}")
+            }
             snackbarMessageFlow.value = "Test updated"
         }
     }
@@ -203,6 +215,13 @@ class WaterLogsViewModel(
                 "Water change logged • reminder reset"
             } else {
                 "Water change logged"
+            }
+            if (preferences != null && !preferences.hasShown100WaterChangesBubbles()) {
+                val totalChanges = repository.getTotalWaterChangeCount()
+                if (totalChanges == 100) {
+                    preferences.set100WaterChangesBubblesShown(true)
+                    EasterEggEventBus.triggerMilestoneBubbles("100th water change logged!")
+                }
             }
         }
     }

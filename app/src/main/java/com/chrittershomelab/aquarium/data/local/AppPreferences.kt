@@ -280,6 +280,41 @@ class AppPreferences(context: Context) {
         prefs.edit { putString(KEY_WATER_TEST_NOTIFICATION_STYLE, style.storageKey) }
     }
 
+    fun isMoonlightModeEnabled(): Boolean =
+        prefs.getBoolean(KEY_MOONLIGHT_MODE_ENABLED, false)
+
+    fun setMoonlightModeEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_MOONLIGHT_MODE_ENABLED, enabled) }
+    }
+
+    fun isMoonlightSwitchUnlocked(): Boolean =
+        prefs.getBoolean(KEY_MOONLIGHT_SWITCH_UNLOCKED, false)
+
+    fun setMoonlightSwitchUnlocked(unlocked: Boolean) {
+        prefs.edit { putBoolean(KEY_MOONLIGHT_SWITCH_UNLOCKED, unlocked) }
+    }
+
+    fun hasShownCycleCompleteBubbles(tankId: Long): Boolean =
+        prefs.getBoolean("$KEY_CYCLE_COMPLETE_BUBBLES_PREFIX$tankId", false)
+
+    fun setCycleCompleteBubblesShown(tankId: Long, shown: Boolean = true) {
+        prefs.edit { putBoolean("$KEY_CYCLE_COMPLETE_BUBBLES_PREFIX$tankId", shown) }
+    }
+
+    fun hasShown100WaterChangesBubbles(): Boolean =
+        prefs.getBoolean(KEY_100_WATER_CHANGES_BUBBLES_SHOWN, false)
+
+    fun set100WaterChangesBubblesShown(shown: Boolean = true) {
+        prefs.edit { putBoolean(KEY_100_WATER_CHANGES_BUBBLES_SHOWN, shown) }
+    }
+
+    fun getLastOpenedAtMillis(): Long =
+        prefs.getLong(KEY_LAST_OPENED_AT_MILLIS, 0L)
+
+    fun setLastOpenedAtMillis(timestampMillis: Long) {
+        prefs.edit { putLong(KEY_LAST_OPENED_AT_MILLIS, timestampMillis) }
+    }
+
     companion object {
         const val PREFS_NAME = "aquatrack_prefs"
         const val KEY_HAS_COMPLETED_ONBOARDING = "has_completed_onboarding"
@@ -307,5 +342,10 @@ class AppPreferences(context: Context) {
         const val KEY_BACKFILLED_LEGACY_WATER_CHANGES = "backfilled_legacy_water_changes_v1"
         const val KEY_WATER_CHANGE_NOTIFICATION_STYLE = "water_change_notification_style"
         const val KEY_WATER_TEST_NOTIFICATION_STYLE = "water_test_notification_style"
+        const val KEY_MOONLIGHT_MODE_ENABLED = "easter_egg_moonlight_mode_enabled"
+        const val KEY_MOONLIGHT_SWITCH_UNLOCKED = "easter_egg_moonlight_switch_unlocked"
+        const val KEY_CYCLE_COMPLETE_BUBBLES_PREFIX = "easter_egg_cycle_bubbles_tank_"
+        const val KEY_100_WATER_CHANGES_BUBBLES_SHOWN = "easter_egg_100_wc_bubbles_shown"
+        const val KEY_LAST_OPENED_AT_MILLIS = "last_opened_at_millis"
     }
 }

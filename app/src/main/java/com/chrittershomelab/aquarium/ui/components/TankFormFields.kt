@@ -443,6 +443,15 @@ fun TankFormFields(
                         }
                     }
 
+                    val parsedGallons = gallonsText.toDoubleOrNull()
+                    if (parsedGallons != null && parsedGallons > 1000.0) {
+                        Text(
+                            text = "Sufficient clearance for Seamoth docking.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     if (hasDimensionError) {
                         Text(
                             text = "Enter positive values for L, W, H, and gallons.",

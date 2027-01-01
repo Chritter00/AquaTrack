@@ -25,6 +25,7 @@ import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.reminders.ConfigurableNotificationStyle
 import com.chrittershomelab.aquarium.domain.WaterParameterKey
 import com.chrittershomelab.aquarium.domain.dismissWaterChangeBanner
+import com.chrittershomelab.aquarium.ui.components.EasterEggEventBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -92,6 +93,22 @@ class MainViewModel(
     val isExperiencedKeeper: StateFlow<Boolean> = isExperiencedKeeperFlow.asStateFlow()
 
     val localAlertsEnabled: StateFlow<Boolean> = localAlertsEnabledFlow.asStateFlow()
+
+    private val _moonlightModeEnabled = MutableStateFlow(preferences.isMoonlightModeEnabled())
+    val moonlightModeEnabled: StateFlow<Boolean> = _moonlightModeEnabled.asStateFlow()
+
+    private val _moonlightSwitchUnlocked = MutableStateFlow(preferences.isMoonlightSwitchUnlocked())
+    val moonlightSwitchUnlocked: StateFlow<Boolean> = _moonlightSwitchUnlocked.asStateFlow()
+
+    fun setMoonlightModeEnabled(enabled: Boolean) {
+        preferences.setMoonlightModeEnabled(enabled)
+        _moonlightModeEnabled.value = enabled
+    }
+
+    fun unlockMoonlightSwitch() {
+        preferences.setMoonlightSwitchUnlocked(true)
+        _moonlightSwitchUnlocked.value = true
+    }
 
     val prefetchProgress: StateFlow<PhotoPrefetchProgress> = photoRepository.prefetchProgress
 
@@ -207,6 +224,7 @@ class MainViewModel(
         filtrations: List<TankFiltrationEntity>,
         photoDraft: TankPhotoEditDraft? = null
     ) {
+        val isNewTank = tank.id == 0L
         viewModelScope.launch {
             val savedId = repository.saveTankWithFiltrations(tank, filtrations)
             if (photoDraft != null && (photoDraft.removed || photoDraft.pendingSourceKey != null || photoDraft.pendingDisplayKey != null)) {
@@ -228,6 +246,12 @@ class MainViewModel(
             }
             selectedTankIdFlow.value = savedId
             preferences.setSelectedTankId(savedId)
+            if (isNewTank) {
+                val totalTanks = repository.getTotalTankCount()
+                if (totalTanks == 5 || totalTanks == 10) {
+                    EasterEggEventBus.postToast("Multiple Tank Syndrome (MTS) detected. We won't tell anyone.")
+                }
+            }
         }
     }
 

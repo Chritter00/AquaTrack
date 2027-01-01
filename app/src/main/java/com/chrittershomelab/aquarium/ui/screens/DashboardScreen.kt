@@ -1,13 +1,23 @@
 package com.chrittershomelab.aquarium.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -67,18 +77,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.positionInRoot
+import com.chrittershomelab.aquarium.ui.components.EasterEggAudio
+import com.chrittershomelab.aquarium.ui.components.EasterEggEventBus
+import com.chrittershomelab.aquarium.ui.components.GlassRippleOverlay
+import com.chrittershomelab.aquarium.ui.components.RapidTapDetector
+import com.chrittershomelab.aquarium.ui.components.rememberBioloadOverreactionLabel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -175,7 +195,8 @@ fun DashboardScreen(
     onConsumeScrollToResidents: () -> Unit = {},
     contentPadding: PaddingValues,
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
-    waterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS
+    waterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS,
+    soundEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -221,6 +242,15 @@ fun DashboardScreen(
         }
     }
 
+    LaunchedEffect(uiState.tank?.id, uiState.activeWaterChangeReminder?.nextDueMillis) {
+        val tankId = uiState.tank?.id ?: return@LaunchedEffect
+        val reminder = uiState.activeWaterChangeReminder ?: return@LaunchedEffect
+        val overdueMillis = System.currentTimeMillis() - reminder.nextDueMillis
+        if (reminder.enabled && overdueMillis >= 7L * 86_400_000L) {
+            EasterEggEventBus.postDeadZoneWarningOnce("wc_overdue_$tankId")
+        }
+    }
+
     val handleConflictClick: (List<ParameterConflict>) -> Unit = { conflicts ->
         val names = conflicts.flatMap {
             listOf(it.lowMaxSpecies.commonName, it.highMinSpecies.commonName)
@@ -235,10 +265,44 @@ fun DashboardScreen(
         }
     }
 
+    val tapGlassDetector = remember { RapidTapDetector(requiredTaps = 3, windowMillis = 600L) }
+    var rippleTriggerId by remember { mutableLongStateOf(0L) }
+    var rippleOrigin by remember { mutableStateOf(Offset.Zero) }
+    var isFishScattering by remember { mutableStateOf(false) }
+    var fishRevealTriggerId by remember { mutableLongStateOf(0L) }
+    var isFishVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(rippleTriggerId) {
+        if (rippleTriggerId != 0L) {
+            isFishScattering = true
+            kotlinx.coroutines.delay(1200L)
+            isFishScattering = false
+        }
+    }
+
+    LaunchedEffect(fishRevealTriggerId) {
+        if (fishRevealTriggerId != 0L) {
+            isFishVisible = true
+            kotlinx.coroutines.delay(2500L)
+            isFishVisible = false
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .pointerInput(soundEnabled) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    if (tapGlassDetector.registerTap()) {
+                        rippleOrigin = down.position
+                        rippleTriggerId = System.nanoTime()
+                        fishRevealTriggerId = rippleTriggerId
+                        scope.launch { EasterEggAudio.playGlassTap(soundEnabled) }
+                    }
+                }
+            }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Pinned opaque top header so scrolled content never overlaps the status bar or title
@@ -254,6 +318,11 @@ fun DashboardScreen(
                 ) {
                     DashboardTopHeader(
                         overdueCount = uiState.overdueCount,
+                        isFishVisible = isFishVisible,
+                        fishRevealTriggerId = fishRevealTriggerId,
+                        isScattering = isFishScattering,
+                        soundEnabled = soundEnabled,
+                        onHeaderTapped = { fishRevealTriggerId = System.nanoTime() },
                         onOpenNotifications = onOpenRemindersTab,
                         onOpenSettings = onOpenSettingsSheet
                     )
@@ -399,6 +468,11 @@ fun DashboardScreen(
             }
         }
 
+        GlassRippleOverlay(
+            triggerId = rippleTriggerId,
+            origin = rippleOrigin
+        )
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -496,26 +570,147 @@ fun DashboardScreen(
 @Composable
 private fun DashboardTopHeader(
     overdueCount: Int,
+    isFishVisible: Boolean = false,
+    fishRevealTriggerId: Long = 0L,
+    isScattering: Boolean = false,
+    soundEnabled: Boolean = true,
+    onHeaderTapped: () -> Unit = {},
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val context = LocalContext.current
     val statuses = AquaTrackThemeTokens.statusColors
+    val logoTapDetector = remember { RapidTapDetector(requiredTaps = 7, windowMillis = 3000L) }
+
+    // Hidden by default (alpha = 0f, scale = 0f). Pops in with 0 -> 1.1 -> 1 bounce on tap.
+    val popScale = remember { Animatable(0f) }
+    val popAlpha by animateFloatAsState(
+        targetValue = if (isFishVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (isFishVisible) 220 else 380,
+            easing = FastOutSlowInEasing
+        ),
+        label = "fishPopAlpha"
+    )
+    val swimProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(isFishVisible, fishRevealTriggerId) {
+        if (isFishVisible) {
+            popScale.animateTo(
+                targetValue = 1.1f,
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+            )
+            popScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f)
+            )
+        } else {
+            popScale.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    LaunchedEffect(isFishVisible, fishRevealTriggerId) {
+        if (isFishVisible) {
+            swimProgress.snapTo(0f)
+            swimProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 2500, easing = LinearEasing)
+            )
+        }
+    }
+
+    val scatterOffsetLeft by animateDpAsState(
+        targetValue = if (isScattering) (-12).dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 260f),
+        label = "fishScatterLeft"
+    )
+    val scatterOffsetRight by animateDpAsState(
+        targetValue = if (isScattering) 36.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 260f),
+        label = "fishScatterRight"
+    )
+    val swimBobY = kotlin.math.sin(swimProgress.value * kotlin.math.PI * 3.0).toFloat() * 3.5f
+    val swimDriftX = kotlin.math.sin(swimProgress.value * kotlin.math.PI * 2.0).toFloat() * 4f
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                onClick = onHeaderTapped
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "AquaTrack",
+        Row(
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "AquaTrack",
+                modifier = Modifier.clickable(
+                    interactionSource = null,
+                    indication = null
+                ) {
+                    onHeaderTapped()
+                    if (logoTapDetector.registerTap()) {
+                        EasterEggAudio.playFishFoodShaking(context, soundEnabled)
+                        EasterEggEventBus.triggerFoodDrop()
+                    }
+                },
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            // Zero-width overlay anchor so appearing/disappearing fish never shift layout.
+            if (popAlpha > 0.005f || popScale.value > 0.005f) {
+                Box(
+                    modifier = Modifier.size(0.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    val density = LocalDensity.current
+                    val leftScatterPx = with(density) { scatterOffsetLeft.toPx() }
+                    val rightScatterPx = with(density) { scatterOffsetRight.toPx() }
+                    val baseGapPx = with(density) { 10.dp.toPx() }
+                    val secondGapPx = with(density) { 28.dp.toPx() }
+                    Icon(
+                        imageVector = Icons.Rounded.SetMeal,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer {
+                                alpha = popAlpha
+                                scaleX = popScale.value
+                                scaleY = popScale.value
+                                translationX = baseGapPx + leftScatterPx + swimDriftX
+                                translationY = (if (isScattering) -10f else -2f) + swimBobY
+                            }
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.SetMeal,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.64f),
+                        modifier = Modifier
+                            .size(13.dp)
+                            .graphicsLayer {
+                                alpha = popAlpha
+                                scaleX = popScale.value
+                                scaleY = popScale.value
+                                translationX = secondGapPx + rightScatterPx - swimDriftX
+                                translationY = (if (isScattering) 10f else 4f) - swimBobY * 0.8f
+                            }
+                    )
+                }
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -577,8 +772,14 @@ private fun BioloadSnapshotCard(
     val visualState = remember(bioload, isExperiencedKeeper) {
         bioload.toVisualState(isExperiencedAcknowledged = isExperiencedKeeper)
     }
+    var overreactionTapTrigger by remember { mutableIntStateOf(0) }
+    val cheekyLabel = rememberBioloadOverreactionLabel(
+        netBioloadPercent = bioload.netBioloadPercent,
+        tapTrigger = overreactionTapTrigger
+    )
+    var dismissCheeky by remember(bioload.netBioloadPercent) { mutableStateOf(false) }
     val palette = bioloadVisualStatePalette(visualState)
-    val badgeText = visualState.statusLabel
+    val badgeText = if (!dismissCheeky && cheekyLabel != null) cheekyLabel else visualState.statusLabel
     val statuses = AquaTrackThemeTokens.statusColors
     val enabledFilters = filtrations.filter { it.enabled }
     val isUnderFiltered = !tank.isWalstadMethod && (
@@ -632,7 +833,25 @@ private fun BioloadSnapshotCard(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        StatusBadge(text = badgeText, palette = palette)
+                        Box(
+                            modifier = if (bioload.netBioloadPercent > 200) {
+                                Modifier.clickable(
+                                    interactionSource = null,
+                                    indication = null
+                                ) {
+                                    if (!dismissCheeky && cheekyLabel != null) {
+                                        dismissCheeky = true
+                                    } else {
+                                        dismissCheeky = false
+                                        overreactionTapTrigger++
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        ) {
+                            StatusBadge(text = badgeText, palette = palette)
+                        }
                     }
                 }
                 Text(

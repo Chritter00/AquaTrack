@@ -2,6 +2,7 @@ package com.chrittershomelab.aquarium.ui.screens
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +96,7 @@ import com.chrittershomelab.aquarium.ui.components.bioloadVisualStatePalette
 import com.chrittershomelab.aquarium.ui.components.copyToClipboard
 import com.chrittershomelab.aquarium.ui.components.formatEffectiveVolumeLabel
 import com.chrittershomelab.aquarium.ui.components.formatSpecNumber
+import com.chrittershomelab.aquarium.ui.components.rememberBioloadOverreactionLabel
 import com.chrittershomelab.aquarium.ui.components.toVisualState
 import com.chrittershomelab.aquarium.ui.components.turnoverRateColor
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
@@ -509,8 +511,14 @@ private fun BioloadBreakdownCard(
     val visualState = remember(breakdown, isExperiencedKeeper) {
         breakdown.toVisualState(isExperiencedAcknowledged = isExperiencedKeeper)
     }
+    var overreactionTapTrigger by remember { mutableIntStateOf(0) }
+    val cheekyLabel = rememberBioloadOverreactionLabel(
+        netBioloadPercent = breakdown.netBioloadPercent,
+        tapTrigger = overreactionTapTrigger
+    )
+    var dismissCheeky by remember(breakdown.netBioloadPercent) { mutableStateOf(false) }
     val palette = bioloadVisualStatePalette(visualState)
-    val badgeText = visualState.statusLabel
+    val badgeText = if (!dismissCheeky && cheekyLabel != null) cheekyLabel else visualState.statusLabel
     val statuses = AquaTrackThemeTokens.statusColors
     val cardBorderColor = palette.accent.copy(alpha = 0.55f)
 
@@ -551,7 +559,25 @@ private fun BioloadBreakdownCard(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        StatusBadge(text = badgeText, palette = palette)
+                        Box(
+                            modifier = if (breakdown.netBioloadPercent > 200) {
+                                Modifier.clickable(
+                                    interactionSource = null,
+                                    indication = null
+                                ) {
+                                    if (!dismissCheeky && cheekyLabel != null) {
+                                        dismissCheeky = true
+                                    } else {
+                                        dismissCheeky = false
+                                        overreactionTapTrigger++
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        ) {
+                            StatusBadge(text = badgeText, palette = palette)
+                        }
                     }
                 }
                 Text(

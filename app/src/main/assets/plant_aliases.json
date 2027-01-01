@@ -481,5 +481,17 @@
       "placement": "Floating",
       "isFloater": true
     }
+  },
+  {
+    "id": "nymphaea-nouchali-sri-lanka",
+    "commonName": "Dwarf Aquarium Lily",
+    "scientificName": "Nymphaea nouchali",
+    "aliases": [
+      "dwarf aquarium lily",
+      "dwarf lily",
+      "dwarf water lily",
+      "nymphaea stellata"
+    ],
+    "isStandalone": false
   }
 ]

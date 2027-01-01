@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -117,6 +118,11 @@ fun WhatsNewDialog(
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
+        val versionTapDetector = remember { RapidTapDetector(requiredTaps = 5, windowMillis = 3000L) }
+        var showDevTankBadge by remember { mutableStateOf(false) }
+        var splashTriggerId by remember { mutableLongStateOf(0L) }
+
+        Box(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -131,18 +137,54 @@ fun WhatsNewDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = dialogTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = dialogTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            AnimatedVisibility(visible = showDevTankBadge) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color(0xFF0A4F42),
+                                    border = BorderStroke(1.dp, Color(0xFF2EE6B8).copy(alpha = 0.7f))
+                                ) {
+                                    Text(
+                                        text = "Developer's Tank",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFA6FFE4),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
                         if (!dialogSubtitle.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = dialogSubtitle,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable(
+                                    interactionSource = null,
+                                    indication = null
+                                ) {
+                                    if (versionTapDetector.registerTap()) {
+                                        showDevTankBadge = !showDevTankBadge
+                                        splashTriggerId = System.nanoTime()
+                                        if (showDevTankBadge) {
+                                            Toast.makeText(
+                                                context,
+                                                "This aquarium is now the property of Alterra Corporation. Please log your debt.",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
@@ -318,6 +360,12 @@ fun WhatsNewDialog(
                     Text(if (isPostUpdate) "Got It" else "Close")
                 }
             }
+
+            ChangelogSplashOverlay(
+                triggerId = splashTriggerId,
+                modifier = Modifier.matchParentSize()
+            )
+        }
         }
     }
 

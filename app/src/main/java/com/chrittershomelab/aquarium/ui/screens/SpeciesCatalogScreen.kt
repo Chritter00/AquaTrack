@@ -142,7 +142,9 @@ import com.chrittershomelab.aquarium.ui.components.SpeciesCompatibilityBadge
 import com.chrittershomelab.aquarium.ui.components.SpeciesThumbnail
 import com.chrittershomelab.aquarium.ui.components.StatusBadge
 import com.chrittershomelab.aquarium.ui.components.AquaScrollDownIndicator
+import com.chrittershomelab.aquarium.ui.components.SearchEasterEggCard
 import com.chrittershomelab.aquarium.ui.components.aquaVerticalScrollbar
+import com.chrittershomelab.aquarium.ui.components.matchSearchEasterEgg
 import com.chrittershomelab.aquarium.ui.theme.AquaTrackThemeTokens
 import com.chrittershomelab.aquarium.ui.viewmodel.ExternalImportDialogState
 import com.chrittershomelab.aquarium.ui.viewmodel.FishBaseEntryDraft
@@ -200,6 +202,7 @@ fun SpeciesCatalogScreen(
     onConsumePendingEditSpecies: () -> Unit = {}
 ) {
     var speciesForAddDialog by remember { mutableStateOf<SpeciesEntity?>(null) }
+    var dismissedEasterEggQuery by remember { mutableStateOf<String?>(null) }
     var showCustomSpeciesDialog by remember { mutableStateOf(false) }
     var showAddSpeciesMenu by remember { mutableStateOf(false) }
     var isSelectionMode by remember { mutableStateOf(false) }
@@ -479,6 +482,22 @@ fun SpeciesCatalogScreen(
             }
 
             val trimmedQuery = uiState.searchQuery.trim()
+            val matchedEasterEgg = matchSearchEasterEgg(trimmedQuery)
+            val activeEasterEgg = matchedEasterEgg?.takeIf {
+                dismissedEasterEggQuery?.equals(trimmedQuery, ignoreCase = true) != true
+            }
+            if (activeEasterEgg != null) {
+                item(key = "easter_egg_${activeEasterEgg.name}") {
+                    SearchEasterEggCard(
+                        type = activeEasterEgg,
+                        onDismiss = { dismissedEasterEggQuery = trimmedQuery },
+                        onJumpToSpecies = { scientificName ->
+                            dismissedEasterEggQuery = null
+                            onSearchQueryChange(scientificName)
+                        }
+                    )
+                }
+            }
             val fishBaseCompatibleCategory =
                 uiState.selectedCategory == null || uiState.selectedCategory == SpeciesCategory.FISH
             val plantsCompatibleCategory =

@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.13-alpha (2026-12-31)
+
+### New Features
+- **Admin Tank Explorer:** Admins can browse a read-only directory of user tanks, species, and water logs.
+
+### Improvements
+- **Plant Search Aliases:** Added common names for Dwarf Aquarium Lily without creating duplicate catalog entries.
+- **Docker Server & Web UI:** Updated the self-hosted sync backend and web interface with admin tank browsing endpoints.
+
+<details><summary>Technical Details</summary>
+
+- **Admin Tank Explorer (Read-Only):** Added `AdminTankApiClient`, `AdminTankModels`, and `AdminTankExplorerScreen` wired through `BackupAndSettingsSheet` and `AquaTrackNavigation`, using read-only `GET /api/admin/tanks` and `GET /api/admin/tanks/:id` endpoints authenticated via `x-api-key`.
+- **Plant Catalog Aliases:** Added `nymphaea-nouchali-sri-lanka` aliases (`dwarf aquarium lily`, `dwarf lily`, `dwarf water lily`, `nymphaea stellata`) to `app/src/main/assets/plant_aliases.json` with unit test coverage in `PlantRepositoryTest`.
+- **Docker / Self-Hosted Sync:** Updated `X:\Docker\aquatrack\server.js` (including `requireAdminReadOnly` routes for `/api/admin/tanks` and `/api/admin/tanks/:id`) and `X:\Docker\aquatrack\public\index.html`.
+- **Release Build:** Version bumped to `0.13-alpha` (`versionCode = 12`). R8 minification and resource shrinking remain intentionally disabled.
+
+</details>
+
 ## v0.12-alpha (2026-12-30)
 
 ### New Features

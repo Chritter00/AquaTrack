@@ -105,6 +105,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -114,6 +115,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.chrittershomelab.aquarium.BuildConfig
+import com.chrittershomelab.aquarium.R
 import com.chrittershomelab.aquarium.data.remote.PhotoPrefetchProgress
 import com.chrittershomelab.aquarium.data.sync.DevSyncUiState
 import com.chrittershomelab.aquarium.domain.HardnessUnit
@@ -183,7 +185,14 @@ fun BackupAndSettingsSheet(
     calendarSyncState: CalendarSyncUiState = CalendarSyncUiState(),
     onSetCalendarSyncEnabled: (Boolean) -> Unit = {},
     onSelectTargetCalendar: (Long) -> Unit = {},
-    onRefreshCalendars: () -> Unit = {}
+    onRefreshCalendars: () -> Unit = {},
+    moonlightSwitchUnlocked: Boolean = false,
+    moonlightModeEnabled: Boolean = false,
+    soundEnabled: Boolean = true,
+    onUnlockMoonlightSwitch: () -> Unit = {},
+    onToggleMoonlightMode: (Boolean) -> Unit = {},
+    isAdmin: Boolean = false,
+    onOpenAdminTankExplorer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -759,6 +768,40 @@ fun BackupAndSettingsSheet(
                     onSyncNow = onDevSyncNow,
                     onRestoreFromExport = onDevSyncRestoreFromExport
                 )
+            }
+
+            if (isAdmin) {
+                Card(
+                    onClick = onOpenAdminTankExplorer,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Admin: User Tanks",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Read-only directory of all users' tanks, species, and water logs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Admin: User Tanks",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             // JSON Backup & Restore
@@ -1487,6 +1530,89 @@ fun BackupAndSettingsSheet(
                         }
                     }
                 }
+            }
+
+            // Hidden Moonlight Mode switch (revealed by tapping the Settings footer 5 times)
+            AnimatedVisibility(visible = moonlightSwitchUnlocked) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0E2142)),
+                    border = BorderStroke(1.dp, Color(0xFF4F7CFF).copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Moonlight Mode",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFE6F0FF)
+                            )
+                            Text(
+                                text = "Subtle deep-blue night LED tint (auto-active 12:00 AM – 4:00 AM).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB8CEFF)
+                            )
+                        }
+                        Switch(
+                            checked = moonlightModeEnabled,
+                            onCheckedChange = onToggleMoonlightMode
+                        )
+                    }
+                }
+            }
+
+            val footerTapDetector = remember { RapidTapDetector(requiredTaps = 5, windowMillis = 3000L) }
+            val footerLogoTapDetector = remember { RapidTapDetector(requiredTaps = 7, windowMillis = 3000L) }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(interactionSource = null, indication = null) {
+                        if (footerTapDetector.registerTap()) {
+                            onUnlockMoonlightSwitch()
+                            localActionFeedback = if (moonlightSwitchUnlocked) {
+                                "Moonlight Mode controls already unlocked."
+                            } else {
+                                "Moonlight Mode switch unlocked."
+                            }
+                        }
+                    }
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_aquatrack_drop),
+                    contentDescription = "AquaTrack logo",
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable(interactionSource = null, indication = null) {
+                            if (footerLogoTapDetector.registerTap()) {
+                                EasterEggAudio.playFishFoodShaking(context, soundEnabled)
+                                EasterEggEventBus.triggerFoodDrop()
+                            }
+                        }
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "AquaTrack v${updateState.currentVersionName} • Built for aquarists",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                )
             }
             }
         }

@@ -304,6 +304,9 @@ interface WaterChangeDao {
     @Query("SELECT * FROM water_changes ORDER BY tankId ASC, timestamp DESC")
     suspend fun getAllWaterChanges(): List<WaterChangeEntity>
 
+    @Query("SELECT COUNT(*) FROM water_changes")
+    suspend fun countAll(): Int
+
     @Query("SELECT * FROM water_changes WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): WaterChangeEntity?
 

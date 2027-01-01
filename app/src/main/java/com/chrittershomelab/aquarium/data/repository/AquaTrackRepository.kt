@@ -177,6 +177,10 @@ class AquaTrackRepository(
 
     suspend fun getAllTanks(): List<TankEntity> = tankDao.getAllTanks()
 
+    suspend fun getTotalTankCount(): Int = tankDao.count()
+
+    suspend fun getTotalWaterChangeCount(): Int = waterChangeDao.countAll()
+
     suspend fun saveTank(tank: TankEntity): Long {
         return if (tank.id == 0L) {
             tankDao.insert(tank)
