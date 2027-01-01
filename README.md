@@ -9,7 +9,7 @@ AquaTrack helps fish keepers plan tank setups, track inhabitants and plants sepa
 
 
 
-## 📊 Development Status: v0.13-alpha (~35% Complete — Early Alpha)
+## 📊 Development Status: v0.14-alpha (~35% Complete — Early Alpha)
 
 | Tank Type | Status |
 | :--- | :--- |
@@ -36,7 +36,7 @@ You can run the optional AquaTrack backup & sync backend locally using the publi
 
 ```bash
 # Pull the versioned release or latest image
-docker pull ghcr.io/chritter00/aquatrack:v0.13-alpha
+docker pull ghcr.io/chritter00/aquatrack:v0.14-alpha
 # or:
 docker pull ghcr.io/chritter00/aquatrack:latest
 
@@ -50,7 +50,7 @@ docker run -d \
   -e ADMIN_PASSWORD=change-me \
   -e ALLOW_REGISTRATION=true \
   -v /path/to/aquatrack-data:/app/data \
-  ghcr.io/chritter00/aquatrack:v0.13-alpha
+  ghcr.io/chritter00/aquatrack:v0.14-alpha
 ```
 
 Optional environment variables `LOCAL_URL` and `REMOTE_URL` can also be set to pre-fill the "Connect Your Phone App" setup guide in the web UI.
@@ -63,7 +63,7 @@ Optional environment variables `LOCAL_URL` and `REMOTE_URL` can also be set to p
 
 ## 📦 Installation
 
-This app is distributed via direct APK builds attached to GitHub Releases rather than the Play Store. Download the latest APK (`v0.13-alpha`) from the Releases tab and install it on your Android device (Android 10 / API 29+).
+This app is distributed via direct APK builds attached to GitHub Releases rather than the Play Store. Download the latest APK (`v0.14-alpha`) from the Releases tab and install it on your Android device (Android 10 / API 29+).
 
 ## 🤝 Credits & Acknowledgments
 

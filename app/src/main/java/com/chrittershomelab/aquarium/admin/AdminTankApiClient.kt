@@ -1,10 +1,13 @@
 package com.chrittershomelab.aquarium.admin
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.IOException
+import java.net.ProtocolException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -16,9 +19,9 @@ class AdminTankApiClient {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(6, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val json: Json = Json {
@@ -43,11 +46,7 @@ class AdminTankApiClient {
             .callTimeout(6, TimeUnit.SECONDS)
             .build()
 
-        val request = Request.Builder()
-            .url("$normalizedUrl/api/admin/tanks")
-            .header(HEADER_API_KEY, trimmedKey)
-            .get()
-            .build()
+        val request = buildGetRequest("$normalizedUrl/api/admin/tanks", trimmedKey)
 
         try {
             probeClient.newCall(request).execute().use { response ->
@@ -71,25 +70,9 @@ class AdminTankApiClient {
                 return@withContext Result.failure(IllegalStateException("Server URL or API key not configured."))
             }
 
-            val request = Request.Builder()
-                .url("$normalizedUrl/api/admin/tanks")
-                .header(HEADER_API_KEY, trimmedKey)
-                .get()
-                .build()
-
-            try {
-                client.newCall(request).execute().use { response ->
-                    val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            IllegalStateException("HTTP ${response.code}: unable to load admin tank list.")
-                        )
-                    }
-                    val parsed = json.decodeFromString(AdminTankListResponse.serializer(), body)
-                    Result.success(parsed.tanks)
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            val request = buildGetRequest("$normalizedUrl/api/admin/tanks", trimmedKey)
+            executeGetWithSingleRetry(request, "unable to load admin tank list.") { body ->
+                json.decodeFromString(AdminTankListResponse.serializer(), body).tanks
             }
         }
 
@@ -113,26 +96,55 @@ class AdminTankApiClient {
         }
 
         val encodedId = URLEncoder.encode(targetId, "UTF-8").replace("+", "%20")
-        val request = Request.Builder()
-            .url("$normalizedUrl/api/admin/tanks/$encodedId")
-            .header(HEADER_API_KEY, trimmedKey)
+        val request = buildGetRequest("$normalizedUrl/api/admin/tanks/$encodedId", trimmedKey)
+        executeGetWithSingleRetry(request, "unable to load tank details.") { body ->
+            json.decodeFromString(AdminTankDetailResponse.serializer(), body).tank
+        }
+    }
+
+    private fun buildGetRequest(url: String, apiKey: String): Request =
+        Request.Builder()
+            .url(url)
+            .header(HEADER_API_KEY, apiKey)
+            .header("Connection", "close")
             .get()
             .build()
 
-        try {
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        IllegalStateException("HTTP ${response.code}: unable to load tank details.")
-                    )
+    private suspend fun <T> executeGetWithSingleRetry(
+        request: Request,
+        errorSuffix: String,
+        parse: (String) -> T
+    ): Result<T> {
+        var lastError: Exception? = null
+        for (attempt in 0..1) {
+            try {
+                return client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        Result.failure(
+                            IllegalStateException("HTTP ${response.code}: $errorSuffix")
+                        )
+                    } else {
+                        Result.success(parse(body))
+                    }
                 }
-                val parsed = json.decodeFromString(AdminTankDetailResponse.serializer(), body)
-                Result.success(parsed.tank)
+            } catch (e: ProtocolException) {
+                lastError = e
+                if (attempt == 0) {
+                    delay(180L)
+                    continue
+                }
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt == 0) {
+                    delay(180L)
+                    continue
+                }
+            } catch (e: Exception) {
+                return Result.failure(e)
             }
-        } catch (e: Exception) {
-            Result.failure(e)
         }
+        return Result.failure(lastError ?: IOException("Network error: $errorSuffix"))
     }
 
     private fun normalizeBaseUrl(raw: String): String = raw.trim().trimEnd('/')

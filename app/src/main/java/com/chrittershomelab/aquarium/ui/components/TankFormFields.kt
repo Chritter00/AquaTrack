@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,8 +47,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -61,12 +64,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
 import com.chrittershomelab.aquarium.data.local.TankPhotoTransformMath
 import com.chrittershomelab.aquarium.domain.model.TankSizePreset
 import com.chrittershomelab.aquarium.domain.model.TankStage
 import com.chrittershomelab.aquarium.domain.model.WaterType
 import com.chrittershomelab.aquarium.ui.theme.AquaPrimary
 import com.chrittershomelab.aquarium.ui.theme.AquaPrimaryContainer
+import com.chrittershomelab.aquarium.ui.theme.OceanAbyss
 import com.chrittershomelab.aquarium.ui.theme.OceanSlate
 import java.io.File
 import java.util.Locale
@@ -140,12 +145,23 @@ fun TankFormFields(
     ) {
         // Tank Photo section
         Text("Tank Photo", style = MaterialTheme.typography.labelLarge)
-        Box(
-            modifier = Modifier
+        val previewAspectRatio = remember(currentDisplayFile?.absolutePath, photoUpdatedAt) {
+            TankPhotoStorage.readImageAspectRatio(currentDisplayFile)
+        }
+        val isPortraitPhoto = TankPhotoTransformMath.isPortraitAspect(previewAspectRatio)
+        val previewContainerModifier = if (isPortraitPhoto) {
+            Modifier
+                .fillMaxWidth()
+                .height(260.dp)
+        } else {
+            Modifier
                 .fillMaxWidth()
                 .aspectRatio(TankPhotoTransformMath.CROP_ASPECT_RATIO)
+        }
+        Box(
+            modifier = previewContainerModifier
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .background(if (isPortraitPhoto) OceanAbyss else MaterialTheme.colorScheme.surfaceContainerLow)
                 .border(
                     1.dp,
                     MaterialTheme.colorScheme.outlineVariant,
@@ -158,17 +174,36 @@ fun TankFormFields(
                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
                 }
                 currentDisplayFile != null -> {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(currentDisplayFile)
-                            .memoryCacheKey("${currentDisplayFile.absolutePath}_$photoUpdatedAt")
-                            .diskCacheKey("${currentDisplayFile.absolutePath}_$photoUpdatedAt")
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = "Tank banner photo preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    val imageRequest = ImageRequest.Builder(context)
+                        .data(currentDisplayFile)
+                        .memoryCacheKey("${currentDisplayFile.absolutePath}_$photoUpdatedAt")
+                        .diskCacheKey("${currentDisplayFile.absolutePath}_$photoUpdatedAt")
+                        .crossfade(true)
+                        .build()
+                    if (isPortraitPhoto) {
+                        // Subtle dimmed backdrop so portrait framing fills the card width cleanly
+                        AsyncImage(
+                            model = imageRequest,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.24f)
+                        )
+                        AsyncImage(
+                            model = imageRequest,
+                            contentDescription = "Tank banner photo preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AsyncImage(
+                            model = imageRequest,
+                            contentDescription = "Tank banner photo preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
                 else -> {
                     Column(
@@ -191,24 +226,32 @@ fun TankFormFields(
                 }
             }
         }
+        val hasAdjustButton = currentSourceFile != null
+        val hasRemoveButton = currentDisplayFile != null || currentSourceFile != null
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 onClick = onPickPhotoClick,
                 enabled = !isImportingPhoto,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = if (currentDisplayFile != null) "Change" else "Pick Photo",
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            if (currentSourceFile != null) {
+            if (hasAdjustButton) {
                 OutlinedButton(
                     onClick = onAdjustPhotoClick,
-                    enabled = !isImportingPhoto
+                    enabled = !isImportingPhoto,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CropRotate,
@@ -216,13 +259,19 @@ fun TankFormFields(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Adjust", maxLines = 1)
+                    Text(
+                        text = "Adjust",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-            if (currentDisplayFile != null || currentSourceFile != null) {
+            if (hasRemoveButton) {
                 IconButton(
                     onClick = onRemovePhotoClick,
-                    enabled = !isImportingPhoto
+                    enabled = !isImportingPhoto,
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,

@@ -599,7 +599,9 @@ enum class SearchEasterEggType {
     ZELDA,
     PEEPER,
     REAPER,
-    CUDDLEFISH
+    CUDDLEFISH,
+    CHRISTOPHER,
+    MELISSA
 }
 
 fun matchSearchEasterEgg(query: String): SearchEasterEggType? {
@@ -612,6 +614,8 @@ fun matchSearchEasterEgg(query: String): SearchEasterEggType? {
         "peeper" -> SearchEasterEggType.PEEPER
         "reaper" -> SearchEasterEggType.REAPER
         "cuddlefish" -> SearchEasterEggType.CUDDLEFISH
+        "christopher", "chritter" -> SearchEasterEggType.CHRISTOPHER
+        "melissa", "mel" -> SearchEasterEggType.MELISSA
         else -> null
     }
 }
@@ -665,6 +669,16 @@ fun SearchEasterEggCard(
         )
 
         SearchEasterEggType.CUDDLEFISH -> CuddlefishEasterEggCard(
+            onDismiss = onDismiss,
+            modifier = modifier
+        )
+
+        SearchEasterEggType.CHRISTOPHER -> ChristopherEasterEggCard(
+            onDismiss = onDismiss,
+            modifier = modifier
+        )
+
+        SearchEasterEggType.MELISSA -> MelissaEasterEggCard(
             onDismiss = onDismiss,
             modifier = modifier
         )
@@ -1169,6 +1183,170 @@ private fun CuddlefishEasterEggCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Text(
+                text = "UI preview only • Not added to local database or sync.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChristopherEasterEggCard(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F3545)),
+        border = BorderStroke(1.dp, Color(0xFF5CD6E8).copy(alpha = 0.7f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color(0xFF5CD6E8),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Christopher (The Developer)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFE6F4F6)
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Text(
+                text = "Homo sapiens • Lead Bug Creator & Tank Tinkerer",
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                color = Color(0xFFB5F2FF)
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF114B56).copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, Color(0xFF5CD6E8).copy(alpha = 0.6f))
+            ) {
+                Text(
+                    text = "Dev Easter Egg",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFB5F2FF),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            Text(
+                text = "I built this entire app for you to track your fish, and yet here you are searching for the developer. What a weirdo.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFE6F4F6)
+            )
+            Text(
+                text = "UI preview only • Not added to local database or sync.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MelissaEasterEggCard(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF16382E)),
+        border = BorderStroke(1.dp, Color(0xFF2EE6B8).copy(alpha = 0.65f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Waves,
+                        contentDescription = null,
+                        tint = Color(0xFF2EE6B8),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Melissa",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFE6F4F6)
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Text(
+                text = "Homo sapiens • Apprentice Aquarist & Environmental Advocate",
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                color = Color(0xFFA6FFE4)
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF0A4F42).copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, Color(0xFF2EE6B8).copy(alpha = 0.6f))
+            ) {
+                Text(
+                    text = "UI-Only",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFA6FFE4),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            Text(
+                text = "She is still learning under my supervision—and if you're reading this, you should care about the environment and actually do your pet research before buying fish!",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFE6F4F6)
+            )
             Text(
                 text = "UI preview only • Not added to local database or sync.",
                 style = MaterialTheme.typography.labelSmall,

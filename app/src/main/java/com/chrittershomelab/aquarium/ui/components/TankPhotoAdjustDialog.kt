@@ -8,10 +8,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,12 +22,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CropLandscape
+import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,10 +66,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.chrittershomelab.aquarium.data.local.TankPhotoAspectOption
 import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
 import com.chrittershomelab.aquarium.data.local.TankPhotoTransform
 import com.chrittershomelab.aquarium.data.local.TankPhotoTransformMath
 import com.chrittershomelab.aquarium.ui.theme.AquaPrimary
+import com.chrittershomelab.aquarium.ui.theme.AquaPrimaryContainer
 import com.chrittershomelab.aquarium.ui.theme.DeepOutline
 import com.chrittershomelab.aquarium.ui.theme.FoamWhite
 import com.chrittershomelab.aquarium.ui.theme.MistTeal
@@ -85,22 +91,29 @@ fun TankPhotoAdjustDialog(
     sourceFile: File,
     outputDisplayKey: String,
     initialTransform: TankPhotoTransform,
+    initialAspectRatio: Float = TankPhotoTransformMath.CROP_ASPECT_RATIO,
     onDismiss: () -> Unit,
     onSaved: (displayFileName: String, updatedTransform: TankPhotoTransform, updatedAt: Long) -> Unit
 ) {
     val context = LocalContext.current
+    val initialOption = remember(initialAspectRatio) {
+        TankPhotoAspectOption.closestTo(initialAspectRatio)
+    }
     PhotoAdjustDialog(
         sourceFile = sourceFile,
         title = "Adjust Tank Photo",
-        aspectRatio = TankPhotoTransformMath.CROP_ASPECT_RATIO,
+        aspectRatio = initialOption.aspectRatio,
+        aspectOptions = TankPhotoAspectOption.entries,
         initialTransform = initialTransform,
         onDismiss = onDismiss,
-        onSaveTransform = { finalTransform ->
+        onSaveTransform = { _ -> null },
+        onSaveTransformWithAspect = { finalTransform, chosenAspectRatio ->
             val baked = TankPhotoStorage.bakeDisplayPhoto(
                 context = context,
                 sourceFile = sourceFile,
                 outputKey = outputDisplayKey,
-                transform = finalTransform
+                transform = finalTransform,
+                aspectRatio = chosenAspectRatio
             )
             if (baked != null) {
                 onSaved(baked.name, finalTransform, System.currentTimeMillis())
@@ -118,13 +131,19 @@ fun PhotoAdjustDialog(
     title: String,
     aspectRatio: Float,
     initialTransform: TankPhotoTransform = TankPhotoTransform(),
+    aspectOptions: List<TankPhotoAspectOption> = emptyList(),
     onDismiss: () -> Unit,
-    onSaveTransform: suspend (transform: TankPhotoTransform) -> String?
+    onSaveTransform: suspend (transform: TankPhotoTransform) -> String?,
+    onSaveTransformWithAspect: (suspend (transform: TankPhotoTransform, aspectRatio: Float) -> String?)? = null
 ) {
     val scope = rememberCoroutineScope()
 
     val (initBaseDeg, initStraightenDeg) = remember(initialTransform.rotationDeg) {
         TankPhotoTransformMath.decomposeRotation(initialTransform.rotationDeg)
+    }
+
+    var selectedAspectRatio by remember(aspectRatio, sourceFile.absolutePath) {
+        mutableFloatStateOf(aspectRatio)
     }
 
     var previewBitmap by remember(sourceFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
@@ -218,7 +237,11 @@ fun PhotoAdjustDialog(
                                 rotationDeg = totalRotationDeg
                             )
                             scope.launch {
-                                val error = onSaveTransform(finalTransform)
+                                val error = if (onSaveTransformWithAspect != null) {
+                                    onSaveTransformWithAspect(finalTransform, selectedAspectRatio)
+                                } else {
+                                    onSaveTransform(finalTransform)
+                                }
                                 isSaving = false
                                 if (error != null) {
                                     loadError = error
@@ -243,48 +266,59 @@ fun PhotoAdjustDialog(
                     }
                 }
 
-                // Center Crop Frame (aspect ratio matched to destination)
-                Column(
+                // Center Crop Frame (aspect ratio matched to destination, bounded for both landscape & portrait)
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .weight(1f)
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(aspectRatio)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(OceanDeep)
-                            .border(1.5.dp, AquaPrimary.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
-                            .clipToBounds()
-                            .onSizeChanged { cropSizePx = it }
-                            .pointerInput(previewBitmap, cropSizePx, totalRotationDeg) {
-                                val bmp = previewBitmap ?: return@pointerInput
-                                if (cropSizePx.width <= 0 || cropSizePx.height <= 0) return@pointerInput
-                                detectTransformGestures { _, pan, gestureZoom, _ ->
-                                    val updatedZoom = (zoom * gestureZoom)
-                                        .coerceIn(TankPhotoTransformMath.MIN_ZOOM, TankPhotoTransformMath.MAX_ZOOM)
-                                    zoom = updatedZoom
-                                    val (nextX, nextY) = TankPhotoTransformMath.applyScreenDrag(
-                                        currentPanX = panX,
-                                        currentPanY = panY,
-                                        dragX = pan.x,
-                                        dragY = pan.y,
-                                        imageWidth = bmp.width.toFloat(),
-                                        imageHeight = bmp.height.toFloat(),
-                                        cropWidth = cropSizePx.width.toFloat(),
-                                        cropHeight = cropSizePx.height.toFloat(),
-                                        rotationDeg = totalRotationDeg,
-                                        zoom = updatedZoom
-                                    )
-                                    panX = nextX
-                                    panY = nextY
-                                }
-                            },
-                        contentAlignment = Alignment.Center
+                    val captionReserve = 28.dp
+                    val availW = maxWidth
+                    val availH = (maxHeight - captionReserve).coerceAtLeast(120.dp)
+                    val safeAspect = selectedAspectRatio.coerceAtLeast(0.2f)
+                    val frameW = if (availW / availH > safeAspect) availH * safeAspect else availW
+                    val frameH = frameW / safeAspect
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .width(frameW)
+                                .height(frameH)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(OceanDeep)
+                                .border(1.5.dp, AquaPrimary.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                                .clipToBounds()
+                                .onSizeChanged { cropSizePx = it }
+                                .pointerInput(previewBitmap, cropSizePx, totalRotationDeg) {
+                                    val bmp = previewBitmap ?: return@pointerInput
+                                    if (cropSizePx.width <= 0 || cropSizePx.height <= 0) return@pointerInput
+                                    detectTransformGestures { _, pan, gestureZoom, _ ->
+                                        val updatedZoom = (zoom * gestureZoom)
+                                            .coerceIn(TankPhotoTransformMath.MIN_ZOOM, TankPhotoTransformMath.MAX_ZOOM)
+                                        zoom = updatedZoom
+                                        val (nextX, nextY) = TankPhotoTransformMath.applyScreenDrag(
+                                            currentPanX = panX,
+                                            currentPanY = panY,
+                                            dragX = pan.x,
+                                            dragY = pan.y,
+                                            imageWidth = bmp.width.toFloat(),
+                                            imageHeight = bmp.height.toFloat(),
+                                            cropWidth = cropSizePx.width.toFloat(),
+                                            cropHeight = cropSizePx.height.toFloat(),
+                                            rotationDeg = totalRotationDeg,
+                                            zoom = updatedZoom
+                                        )
+                                        panX = nextX
+                                        panY = nextY
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
                         val bmp = previewBitmap
                         when {
                             isLoading -> {
@@ -342,6 +376,7 @@ fun PhotoAdjustDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MistTeal
                     )
+                    }
                 }
 
                 // Bottom Controls Panel
@@ -357,6 +392,68 @@ fun PhotoAdjustDialog(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        if (aspectOptions.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Frame",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = FoamWhite
+                                )
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
+                                ) {
+                                    aspectOptions.forEach { option ->
+                                        val isSelected = abs(selectedAspectRatio - option.aspectRatio) < 0.05f
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                selectedAspectRatio = option.aspectRatio
+                                                // Re-clamp pan inside the new frame without jarring jumps
+                                                panX = panX.coerceIn(-1f, 1f)
+                                                panY = panY.coerceIn(-1f, 1f)
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (option.isPortrait) {
+                                                        Icons.Rounded.CropPortrait
+                                                    } else {
+                                                        Icons.Rounded.CropLandscape
+                                                    },
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = option.label,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = AquaPrimaryContainer,
+                                                selectedLabelColor = FoamWhite,
+                                                selectedLeadingIconColor = AquaPrimary,
+                                                labelColor = MistTeal,
+                                                iconColor = MistTeal
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = isSelected,
+                                                borderColor = DeepOutline,
+                                                selectedBorderColor = AquaPrimary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

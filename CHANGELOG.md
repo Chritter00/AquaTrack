@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.14-alpha (2026-12-31)
+
+### New Features
+- **Tank Photo Aspect Ratio:** Choose portrait or landscape framing when adjusting tank photos.
+- **Admin Explorer Filtering:** Sort and filter tanks by All, Public, or Private visibility.
+- **Admin Water Trends:** View mini trend charts and color-coded status pills in tank details.
+
+### Improvements
+- **Portrait Tank Banners:** Show full portrait tank photos over a soft dimmed backdrop.
+- **Admin Explorer Details:** Added tank thumbnails, species filters, freshness badges, and request retries.
+- **Sync Server & Web UI:** Updated the self-hosted sync backend and web interface.
+
+<details><summary>Technical Details</summary>
+
+- **Admin Tank Explorer:** Added sorting, visibility filter chips, `LastTestedBadge`, `AdminTrendsMiniChartRow`, `StatusParamPill`, species filter chips, and thumbnails in `AdminTankExplorerScreen`, plus expanded fields in `AdminTankModels` and single-retry `Connection: close` GET handling in `AdminTankApiClient`.
+- **Tank Photo Framing:** Added portrait/landscape aspect selection in `TankPhotoAdjustDialog` backed by `TankPhotoTransformMath` helpers and `TankPhotoStorage.readImageAspectRatio`, with portrait-aware banner rendering in `AquaTrackComponents`, `TankFormFields`, `TankEditorDialog`, and `OnboardingWizard`.
+- **Sync Client Header:** Added `X-AquaTrack-Client: android` request header interceptor in `SyncApiClient`.
+- **Docker / Self-Hosted Sync:** Updated `X:\Docker\aquatrack\server.js` and `X:\Docker\aquatrack\public\index.html`.
+- **Release Build:** Version bumped to `0.14-alpha` (`versionCode = 13`). R8 minification and resource shrinking remain intentionally disabled.
+
+</details>
+
 ## v0.13-alpha (2026-12-31)
 
 ### New Features

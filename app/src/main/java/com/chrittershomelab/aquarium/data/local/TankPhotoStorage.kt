@@ -41,6 +41,27 @@ data class TankPhotoEditDraft(
     val removed: Boolean = false
 )
 
+enum class TankPhotoAspectOption(
+    val label: String,
+    val aspectRatio: Float
+) {
+    LANDSCAPE_16_9("16:9", 16f / 9f),
+    LANDSCAPE_4_3("4:3", 4f / 3f),
+    PORTRAIT_3_4("3:4", 3f / 4f);
+
+    val isPortrait: Boolean
+        get() = aspectRatio < 1f
+
+    companion object {
+        fun closestTo(aspectRatio: Float?): TankPhotoAspectOption {
+            if (aspectRatio == null || !aspectRatio.isFinite() || aspectRatio <= 0f) {
+                return LANDSCAPE_16_9
+            }
+            return entries.minByOrNull { abs(it.aspectRatio - aspectRatio) } ?: LANDSCAPE_16_9
+        }
+    }
+}
+
 /**
  * Pure geometry helper shared between the live Compose preview and the JPEG baker
  * so the saved display image matches the crop editor accurately at any angle or zoom.
@@ -58,11 +79,23 @@ data class TankPhotoEditDraft(
  */
 object TankPhotoTransformMath {
     const val CROP_ASPECT_RATIO = 16f / 9f
+    const val PORTRAIT_CROP_ASPECT_RATIO = 3f / 4f
+    const val PORTRAIT_THRESHOLD = 0.95f
     const val MIN_ZOOM = 1f
     const val MAX_ZOOM = 5f
     const val MIN_STRAIGHTEN_DEG = -15f
     const val MAX_STRAIGHTEN_DEG = 15f
     const val STRAIGHTEN_SNAP_THRESHOLD_DEG = 0.35f
+
+    /** Returns true when an image's width/height ratio represents a portrait (taller-than-wide) photo. */
+    fun isPortraitAspect(aspectRatio: Float?): Boolean {
+        return aspectRatio != null && aspectRatio.isFinite() && aspectRatio > 0f && aspectRatio < PORTRAIT_THRESHOLD
+    }
+
+    /** Picks a sensible default crop aspect ratio for a newly imported tank photo. */
+    fun defaultAspectForImage(imageAspectRatio: Float?): Float {
+        return if (isPortraitAspect(imageAspectRatio)) PORTRAIT_CROP_ASPECT_RATIO else CROP_ASPECT_RATIO
+    }
 
     /** Bounding extents of the crop box expressed in the image's rotated local frame. */
     fun requiredImageExtents(
@@ -321,22 +354,43 @@ object TankPhotoStorage {
     }
 
     /**
-     * Bakes the given source file + transform into `<outputKey>_display.jpg` (16:9, max 1600px wide).
+     * Bakes the given source file + transform into `<outputKey>_display.jpg`
+     * using the provided crop [aspectRatio] (defaults to 16:9 landscape).
      */
     suspend fun bakeDisplayPhoto(
         context: Context,
         sourceFile: File,
         outputKey: String,
-        transform: TankPhotoTransform
+        transform: TankPhotoTransform,
+        aspectRatio: Float = TankPhotoTransformMath.CROP_ASPECT_RATIO
     ): File? = bakeCroppedPhotoToFile(
         sourceFile = sourceFile,
         destination = displayFile(context, outputKey),
         transform = transform,
-        aspectRatio = TankPhotoTransformMath.CROP_ASPECT_RATIO,
+        aspectRatio = aspectRatio,
         maxDimension = MAX_DISPLAY_WIDTH,
         minDimension = 960,
         quality = DISPLAY_JPEG_QUALITY
     )
+
+    /**
+     * Reads only the image bounds (no pixel allocation) and returns width / height,
+     * or null if the file does not exist or cannot be decoded.
+     */
+    fun readImageAspectRatio(file: File?): Float? {
+        if (file == null || !file.exists() || file.length() <= 0L) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                bounds.outWidth.toFloat() / bounds.outHeight.toFloat()
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     /**
      * Renders and exports a cropped, zoomed, straightened, and rotated JPEG bitmap

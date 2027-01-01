@@ -572,7 +572,7 @@ fun SpeciesCatalogScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                } else {
+                } else if (activeEasterEgg == null) {
                     item(key = "catalog_empty") {
                         SpeciesEmptyStateCard(
                             searchQuery = uiState.searchQuery,

@@ -98,6 +98,7 @@ import androidx.core.content.ContextCompat
 import com.chrittershomelab.aquarium.data.local.TankPhotoEditDraft
 import com.chrittershomelab.aquarium.data.local.TankPhotoStorage
 import com.chrittershomelab.aquarium.data.local.TankPhotoTransform
+import com.chrittershomelab.aquarium.data.local.TankPhotoTransformMath
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.domain.HardnessUnit
@@ -280,11 +281,15 @@ fun OnboardingWizard(
                 photoErrorText = "Could not decode the selected image. Try another photo."
                 return@launch
             }
+            val initialAspect = TankPhotoTransformMath.defaultAspectForImage(
+                TankPhotoStorage.readImageAspectRatio(importedSource)
+            )
             val bakedDisplay = TankPhotoStorage.bakeDisplayPhoto(
                 context = context,
                 sourceFile = importedSource,
                 outputKey = newSourceKey,
-                transform = TankPhotoTransform()
+                transform = TankPhotoTransform(),
+                aspectRatio = initialAspect
             )
             val previousDraft = photoDraft
             if (previousDraft.pendingSourceKey != null || previousDraft.pendingDisplayKey != null) {
@@ -1016,6 +1021,10 @@ fun OnboardingWizard(
 
     if (showPhotoAdjustDialog && currentSourceFile != null) {
         val outputDisplayKey = photoDraft.pendingSourceKey ?: "${stagingKeyBase}_adj_${System.currentTimeMillis()}"
+        val initialAdjustAspect = TankPhotoStorage.readImageAspectRatio(currentDisplayFile)
+            ?: TankPhotoTransformMath.defaultAspectForImage(
+                TankPhotoStorage.readImageAspectRatio(currentSourceFile)
+            )
         TankPhotoAdjustDialog(
             sourceFile = currentSourceFile,
             outputDisplayKey = outputDisplayKey,
@@ -1025,6 +1034,7 @@ fun OnboardingWizard(
                 zoom = photoDraft.zoom,
                 rotationDeg = photoDraft.rotationDeg
             ),
+            initialAspectRatio = initialAdjustAspect,
             onDismiss = { showPhotoAdjustDialog = false },
             onSaved = { displayFileName, updatedTransform, updatedAt ->
                 photoDraft = photoDraft.copy(

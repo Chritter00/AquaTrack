@@ -264,11 +264,15 @@ fun TankEditorDialog(
                 errorText = "Could not decode the selected image. Try another photo."
                 return@launch
             }
+            val initialAspect = TankPhotoTransformMath.defaultAspectForImage(
+                TankPhotoStorage.readImageAspectRatio(importedSource)
+            )
             val bakedDisplay = TankPhotoStorage.bakeDisplayPhoto(
                 context = context,
                 sourceFile = importedSource,
                 outputKey = newSourceKey,
-                transform = TankPhotoTransform()
+                transform = TankPhotoTransform(),
+                aspectRatio = initialAspect
             )
             val previousDraft = photoDraft
             if (previousDraft.pendingSourceKey != null || previousDraft.pendingDisplayKey != null) {
@@ -1044,6 +1048,10 @@ fun TankEditorDialog(
 
     if (showPhotoAdjustDialog && currentSourceFile != null) {
         val outputDisplayKey = photoDraft.pendingSourceKey ?: "${stagingKeyBase}_adj_${System.currentTimeMillis()}"
+        val initialAdjustAspect = TankPhotoStorage.readImageAspectRatio(currentDisplayFile)
+            ?: TankPhotoTransformMath.defaultAspectForImage(
+                TankPhotoStorage.readImageAspectRatio(currentSourceFile)
+            )
         TankPhotoAdjustDialog(
             sourceFile = currentSourceFile,
             outputDisplayKey = outputDisplayKey,
@@ -1053,6 +1061,7 @@ fun TankEditorDialog(
                 zoom = photoDraft.zoom,
                 rotationDeg = photoDraft.rotationDeg
             ),
+            initialAspectRatio = initialAdjustAspect,
             onDismiss = { showPhotoAdjustDialog = false },
             onSaved = { displayFileName, updatedTransform, updatedAt ->
                 photoDraft = photoDraft.copy(

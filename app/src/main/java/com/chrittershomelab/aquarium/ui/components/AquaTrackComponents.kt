@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -382,29 +383,62 @@ fun TankSelectorBar(
 
         if (showTankBanner && selectedTank != null) {
             if (bannerFile != null) {
-                Box(
-                    modifier = Modifier
+                val bannerAspectRatio = remember(bannerFile.absolutePath, selectedTank.photoUpdatedAt) {
+                    TankPhotoStorage.readImageAspectRatio(bannerFile)
+                }
+                val isPortraitBanner = TankPhotoTransformMath.isPortraitAspect(bannerAspectRatio)
+                val bannerModifier = if (isPortraitBanner) {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                        .height(320.dp)
+                } else {
+                    Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                         .aspectRatio(TankPhotoTransformMath.CROP_ASPECT_RATIO)
+                }
+                val bannerRequest = ImageRequest.Builder(context)
+                    .data(bannerFile)
+                    .memoryCacheKey("${bannerFile.absolutePath}_${selectedTank.photoUpdatedAt}")
+                    .diskCacheKey("${bannerFile.absolutePath}_${selectedTank.photoUpdatedAt}")
+                    .crossfade(true)
+                    .build()
+                Box(
+                    modifier = bannerModifier
                         .clip(RoundedCornerShape(14.dp))
+                        .background(if (isPortraitBanner) OceanAbyss else Color.Transparent)
                         .border(
                             1.dp,
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                             RoundedCornerShape(14.dp)
-                        )
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(bannerFile)
-                            .memoryCacheKey("${bannerFile.absolutePath}_${selectedTank.photoUpdatedAt}")
-                            .diskCacheKey("${bannerFile.absolutePath}_${selectedTank.photoUpdatedAt}")
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = "${selectedTank.name} photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (isPortraitBanner) {
+                        // Dimmed ambient fill behind portrait tank photo so the full height is shown
+                        AsyncImage(
+                            model = bannerRequest,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.24f)
+                        )
+                        AsyncImage(
+                            model = bannerRequest,
+                            contentDescription = "${selectedTank.name} photo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AsyncImage(
+                            model = bannerRequest,
+                            contentDescription = "${selectedTank.name} photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     // Subtle dark gradient scrim at bottom/edges for visual depth & legibility
                     Box(
                         modifier = Modifier

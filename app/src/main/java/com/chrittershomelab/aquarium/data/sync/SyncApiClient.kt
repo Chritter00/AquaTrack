@@ -37,6 +37,12 @@ class SyncApiClient(
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        .addInterceptor { chain ->
+            val request = chain.request().newBuilder()
+                .header(HEADER_CLIENT, CLIENT_ANDROID)
+                .build()
+            chain.proceed(request)
+        }
         .build()
 
     private val json: Json = Json {
@@ -831,6 +837,8 @@ class SyncApiClient(
     companion object {
         const val TAG = "AquaTrackSync"
         const val HEADER_API_KEY = "x-api-key"
+        const val HEADER_CLIENT = "X-AquaTrack-Client"
+        const val CLIENT_ANDROID = "android"
         const val LOCAL_PING_TIMEOUT_MS = 3_000L
         const val REMOTE_PING_TIMEOUT_MS = 5_000L
     }
