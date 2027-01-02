@@ -919,7 +919,7 @@ private fun ZeldaEasterEggCard(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Zelda — Land Pit Bull",
+                        text = "Zelda",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFE6F4F6)
@@ -934,6 +934,12 @@ private fun ZeldaEasterEggCard(
                     )
                 }
             }
+            Text(
+                text = "Canis lupus familiaris • Land Pit Bull",
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                color = Color(0xFFB7F8B7)
+            )
             Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = Color(0xFF591821).copy(alpha = 0.85f),
@@ -953,7 +959,7 @@ private fun ZeldaEasterEggCard(
                 color = Color(0xFFB7F8B7)
             )
             Text(
-                text = "UI preview only • Not stored in SQLite or synced.",
+                text = "UI preview only • Not added to local database or sync.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
             )

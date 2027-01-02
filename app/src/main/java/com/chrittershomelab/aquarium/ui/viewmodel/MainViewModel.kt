@@ -510,6 +510,7 @@ class MainViewModel(
                             "${summary.filtrationsImported} filter(s), " +
                             "${summary.stockItemsImported} stock item(s), " +
                             "${summary.waterLogsImported} water log(s), " +
+                            "${summary.waterChangesImported} water change(s), " +
                             "${summary.remindersImported} reminder(s)."
                     )
                 }

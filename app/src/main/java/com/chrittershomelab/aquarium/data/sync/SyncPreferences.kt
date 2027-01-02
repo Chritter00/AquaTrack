@@ -93,14 +93,22 @@ class SyncPreferences(context: Context) {
         }
     }
 
-    fun getApiKey(): String {
-        val stored = prefs.getString(KEY_API_KEY, DEFAULT_API_KEY)?.trim()
-        return if (stored.isNullOrEmpty()) DEFAULT_API_KEY else stored
-    }
+    fun getApiKey(): String =
+        prefs.getString(KEY_API_KEY, DEFAULT_API_KEY)?.trim().orEmpty()
 
     fun setApiKey(apiKey: String) {
         val trimmed = apiKey.trim()
-        prefs.edit { putString(KEY_API_KEY, trimmed.ifEmpty { DEFAULT_API_KEY }) }
+        prefs.edit { putString(KEY_API_KEY, trimmed) }
+    }
+
+    fun hasConfiguredApiKey(): Boolean =
+        isApiKeyConfigured(prefs.getString(KEY_API_KEY, null).orEmpty())
+
+    fun isSetupPromptDismissed(): Boolean =
+        prefs.getBoolean(KEY_SETUP_PROMPT_DISMISSED, false)
+
+    fun setSetupPromptDismissed(dismissed: Boolean) {
+        prefs.edit { putBoolean(KEY_SETUP_PROMPT_DISMISSED, dismissed) }
     }
 
     fun getLastSyncTimestamp(): Long =
@@ -135,10 +143,10 @@ class SyncPreferences(context: Context) {
 
     companion object {
         const val PREFS_NAME = "aquatrack_dev_sync_prefs"
-        const val DEFAULT_LOCAL_SERVER_URL = "http://192.168.1.50:8112"
+        const val DEFAULT_LOCAL_SERVER_URL = ""
         const val DEFAULT_REMOTE_SERVER_URL = ""
         const val DEFAULT_SERVER_URL = DEFAULT_LOCAL_SERVER_URL
-        const val DEFAULT_API_KEY = "aquatrack"
+        const val DEFAULT_API_KEY = ""
 
         const val KEY_SERVER_URL = "sync_server_url"
         const val KEY_LOCAL_SERVER_URL = "sync_local_server_url"
@@ -150,6 +158,13 @@ class SyncPreferences(context: Context) {
         const val KEY_LAST_PULL_TIMESTAMP = "last_pull_timestamp"
         const val KEY_HAS_UNSYNCED_CHANGES = "has_unsynced_changes"
         const val KEY_PHOTO_UPLOAD_PREFIX = "tank_photo_uploaded_at_"
+        const val KEY_SETUP_PROMPT_DISMISSED = "sync_setup_prompt_dismissed"
+
+        /**
+         * Returns true when [apiKey] is non-blank.
+         */
+        fun isApiKeyConfigured(apiKey: String): Boolean =
+            apiKey.trim().isNotEmpty()
 
         /**
          * Trims whitespace and strips any trailing slashes before appending `/api/...`.

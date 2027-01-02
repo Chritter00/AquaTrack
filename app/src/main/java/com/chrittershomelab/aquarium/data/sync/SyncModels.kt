@@ -208,4 +208,10 @@ data class DevSyncUiState(
         get() = activeServerUrl
             ?: if (isOnHomeWifi && localServerUrl.isNotBlank()) localServerUrl
             else remoteServerUrl.ifBlank { localServerUrl }
+
+    /**
+     * True when the user has entered and saved a non-blank API key.
+     */
+    val isApiKeyConfigured: Boolean
+        get() = SyncPreferences.isApiKeyConfigured(apiKey)
 }

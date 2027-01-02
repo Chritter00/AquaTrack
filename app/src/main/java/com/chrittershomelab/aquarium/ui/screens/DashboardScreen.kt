@@ -91,6 +91,7 @@ import com.chrittershomelab.aquarium.ui.components.EasterEggAudio
 import com.chrittershomelab.aquarium.ui.components.EasterEggEventBus
 import com.chrittershomelab.aquarium.ui.components.GlassRippleOverlay
 import com.chrittershomelab.aquarium.ui.components.RapidTapDetector
+import com.chrittershomelab.aquarium.ui.components.SyncSetupGuideBanner
 import com.chrittershomelab.aquarium.ui.components.rememberBioloadOverreactionLabel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -196,7 +197,9 @@ fun DashboardScreen(
     contentPadding: PaddingValues,
     hardnessUnit: HardnessUnit = HardnessUnit.DEGREE_D,
     waterChangeMethod: WaterChangeMethod = WaterChangeMethod.BUCKETS,
-    soundEnabled: Boolean = true
+    soundEnabled: Boolean = true,
+    showSyncSetupPrompt: Boolean = false,
+    onDismissSyncSetupPrompt: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -368,6 +371,15 @@ fun DashboardScreen(
                         showTankBanner = true,
                         latestTempF = uiState.latestWaterLog?.tempF
                     )
+                }
+
+                if (showSyncSetupPrompt) {
+                    item(key = "sync_setup_guide_banner") {
+                        SyncSetupGuideBanner(
+                            onOpenSyncSettings = onOpenSettingsSheet,
+                            onDismiss = onDismissSyncSetupPrompt
+                        )
+                    }
                 }
 
                 val tank = uiState.tank

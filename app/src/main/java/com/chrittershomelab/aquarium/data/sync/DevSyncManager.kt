@@ -635,7 +635,7 @@ class DevSyncManager(
     }
 
     private fun resolveRequiredApiKey(): String {
-        val currentKey = _uiState.value.apiKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
+        val currentKey = _uiState.value.apiKey.trim()
         preferences.setApiKey(currentKey)
         return currentKey
     }

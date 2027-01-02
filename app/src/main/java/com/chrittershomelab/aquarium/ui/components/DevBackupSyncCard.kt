@@ -23,15 +23,20 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Sync
@@ -327,6 +332,75 @@ fun DevBackupSyncCard(
                 )
             }
 
+            if (!state.isApiKeyConfigured) {
+                var showSetupGuideDialog by remember { mutableStateOf(false) }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "API Key not configured",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Add your AquaTrack Web UI API key under Server & connection settings below to sync your tanks.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = { showSetupGuideDialog = true },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "How to Get an Account & API Key",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                if (showSetupGuideDialog) {
+                    SyncSetupGuideDialog(
+                        onDismiss = { showSetupGuideDialog = false },
+                        onOpenSyncSettings = {
+                            showSetupGuideDialog = false
+                            showServerSettings = true
+                        },
+                        actionButtonLabel = "Open Server Settings"
+                    )
+                }
+            }
+
             HorizontalDivider(modifier = Modifier.padding(top = 2.dp))
 
             Row(
@@ -531,7 +605,7 @@ fun DevSyncServerSettingsFields(
             value = state.localServerUrl,
             onValueChange = onLocalServerUrlChange,
             label = { Text("Local Server Address") },
-            placeholder = { Text("http://192.168.1.50:8112") },
+            placeholder = { Text("http://192.168.1.X:8112") },
             singleLine = true,
             enabled = !state.isBusy,
             modifier = Modifier
@@ -600,7 +674,7 @@ fun DevSyncServerSettingsFields(
             value = state.remoteServerUrl,
             onValueChange = onRemoteServerUrlChange,
             label = { Text("Remote Server Address") },
-            placeholder = { Text("https://aquatrack.example.com") },
+            placeholder = { Text("https://aquatrack.yourdomain.com") },
             supportingText = {
                 Text("Used on mobile data or any Wi-Fi other than the saved home network.")
             },
@@ -852,4 +926,233 @@ private fun Modifier.bringIntoViewOnFocus(): Modifier {
                 }
             }
         }
+}
+
+/**
+ * Dismissible onboarding banner shown on the Dashboard only when no API key is configured.
+ * Suppressed completely once a real API key is saved in sync settings.
+ */
+@Composable
+fun SyncSetupGuideBanner(
+    onOpenSyncSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showGuideDialog by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+        ),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(7.dp)
+                                .size(18.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Set Up AquaTrack Sync",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "No API key is configured yet. Link your web account to back up and sync your tanks.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss setup prompt",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = { showGuideDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "How to Get an Account & API Key",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = onOpenSyncSettings,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+
+    if (showGuideDialog) {
+        SyncSetupGuideDialog(
+            onDismiss = { showGuideDialog = false },
+            onOpenSyncSettings = {
+                showGuideDialog = false
+                onOpenSyncSettings()
+            }
+        )
+    }
+}
+
+/**
+ * Step-by-step dialog explaining how new users request an AquaTrack Web UI account,
+ * create an API key, and link the Android app.
+ */
+@Composable
+fun SyncSetupGuideDialog(
+    onDismiss: () -> Unit,
+    onOpenSyncSettings: () -> Unit,
+    actionButtonLabel: String = "Go to Sync Settings"
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Key,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Set Up Account & API Key",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SetupGuideStep(
+                    number = "1",
+                    title = "Get an Account",
+                    body = "Open your self-hosted AquaTrack Web UI URL in a browser and sign in. If you're joining someone else's server and public registration is disabled, contact your server admin for an account."
+                )
+                SetupGuideStep(
+                    number = "2",
+                    title = "Get an API Key",
+                    body = "Sign in to the web UI, open the \"Connect Your Phone App\" setup modal, choose either \"Generate a short 8-digit key\" or \"Create my own custom key\", then copy the API key."
+                )
+                SetupGuideStep(
+                    number = "3",
+                    title = "Link the App",
+                    body = "Open Settings → Data & Sync → Backup & Sync → Server & connection settings. Enter the Remote Server Address (and Local Server Address / Home Wi-Fi SSID if using local Wi-Fi), paste the API Key, tap \"Test Both Connections\", then tap \"Sync Now\"."
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onOpenSyncSettings) {
+                Text(actionButtonLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun SetupGuideStep(
+    number: String,
+    title: String,
+    body: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+            modifier = Modifier.size(24.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = number,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }

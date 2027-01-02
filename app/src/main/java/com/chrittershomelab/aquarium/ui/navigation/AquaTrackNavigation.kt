@@ -266,16 +266,14 @@ fun AquaTrackRoot(
         }
     }
 
-    if (!hasCompletedOnboarding && !tanksLoaded) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        )
-        return
-    }
-
-    if (!hasCompletedOnboarding && tanks.isEmpty()) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!hasCompletedOnboarding && !tanksLoaded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            )
+        } else if (!hasCompletedOnboarding && tanks.isEmpty()) {
         val devSyncManager = container.devSyncManager
         val devSyncState = devSyncManager.uiState.collectAsStateWithLifecycle().value
         OnboardingWizard(
@@ -328,15 +326,13 @@ fun AquaTrackRoot(
                 }
             }
         )
-        return
-    }
+        } else {
 
     CompositionLocalProvider(
         LocalSpotlightTargetRegistry provides spotlightRegistry,
         com.chrittershomelab.aquarium.ui.theme.LocalVolumeUnit provides volumeUnit,
         com.chrittershomelab.aquarium.ui.theme.LocalTemperatureUnit provides temperatureUnit
     ) {
-    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -428,6 +424,15 @@ fun AquaTrackRoot(
                 when (destinations[page]) {
                 AquaTrackDestination.DASHBOARD -> {
                     val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+                    val dashSyncState by container.devSyncManager.uiState.collectAsStateWithLifecycle()
+                    val appContext = LocalContext.current
+                    val syncPrefs = remember(appContext) {
+                        com.chrittershomelab.aquarium.data.sync.SyncPreferences(appContext)
+                    }
+                    var syncSetupDismissed by remember {
+                        mutableStateOf(syncPrefs.isSetupPromptDismissed())
+                    }
+                    val showSyncSetupPrompt = !dashSyncState.isApiKeyConfigured && !syncSetupDismissed
                     DashboardScreen(
                         uiState = uiState,
                         tanks = tanks,
@@ -467,7 +472,12 @@ fun AquaTrackRoot(
                         contentPadding = innerPadding,
                         hardnessUnit = hardnessUnit,
                         waterChangeMethod = waterChangeMethod,
-                        soundEnabled = localAlertsEnabled
+                        soundEnabled = localAlertsEnabled,
+                        showSyncSetupPrompt = showSyncSetupPrompt,
+                        onDismissSyncSetupPrompt = {
+                            syncSetupDismissed = true
+                            syncPrefs.setSetupPromptDismissed(true)
+                        }
                     )
                 }
 
@@ -724,43 +734,6 @@ fun AquaTrackRoot(
         }
     }
 
-    MoonlightAmbientOverlay(active = isMoonlightActive)
-    FishFoodDropOverlay(
-        triggerId = foodDropTrigger,
-        onFinished = EasterEggEventBus::clearFoodDrop
-    )
-    MilestoneBubblesOverlay(
-        event = bubbleMilestoneEvent,
-        onFinished = EasterEggEventBus::clearBubbleEvent
-    )
-
-    SpotlightTourOverlay(
-        visible = showSpotlightTour,
-        registry = spotlightRegistry,
-        onStepChanged = { stop ->
-            val targetTab = when (stop.targetId) {
-                SpotlightTargetId.HOME_DASHBOARD,
-                SpotlightTargetId.SETTINGS_ICON -> AquaTrackDestination.DASHBOARD
-                SpotlightTargetId.BIOLOAD_TAB -> AquaTrackDestination.BIOLOAD
-                SpotlightTargetId.SPECIES_TAB -> AquaTrackDestination.SPECIES
-                SpotlightTargetId.WATER_TAB -> AquaTrackDestination.WATER_LOGS
-                SpotlightTargetId.CARE_TAB -> AquaTrackDestination.REMINDERS
-            }
-            val targetIndex = targetTab.ordinal.coerceIn(0, destinations.lastIndex)
-            if (targetIndex != AquaTrackDestination.SPECIES.ordinal &&
-                mainViewModel.returnToHomeAfterEdit.value
-            ) {
-                mainViewModel.cancelPendingEditFlow()
-            }
-            if (pagerState.currentPage != targetIndex || pagerState.isScrollInProgress) {
-                pagerState.animateScrollToPage(targetIndex)
-            }
-        },
-        onFinishOrSkip = { showSpotlightTour = false }
-    )
-    }
-    }
-
     if (showCreateTankDialog) {
         TankEditorDialog(
             initialTank = null,
@@ -941,4 +914,46 @@ fun AquaTrackRoot(
             onRefresh = { container.appUpdateManager.refreshChangelog() }
         )
     }
+
+        } // end CompositionLocalProvider
+        } // end else (main app content)
+
+        MoonlightAmbientOverlay(active = isMoonlightActive)
+
+        if (hasCompletedOnboarding || tanks.isNotEmpty()) {
+            FishFoodDropOverlay(
+                triggerId = foodDropTrigger,
+                onFinished = EasterEggEventBus::clearFoodDrop
+            )
+            MilestoneBubblesOverlay(
+                event = bubbleMilestoneEvent,
+                onFinished = EasterEggEventBus::clearBubbleEvent
+            )
+
+            SpotlightTourOverlay(
+                visible = showSpotlightTour,
+                registry = spotlightRegistry,
+                onStepChanged = { stop ->
+                    val targetTab = when (stop.targetId) {
+                        SpotlightTargetId.HOME_DASHBOARD,
+                        SpotlightTargetId.SETTINGS_ICON -> AquaTrackDestination.DASHBOARD
+                        SpotlightTargetId.BIOLOAD_TAB -> AquaTrackDestination.BIOLOAD
+                        SpotlightTargetId.SPECIES_TAB -> AquaTrackDestination.SPECIES
+                        SpotlightTargetId.WATER_TAB -> AquaTrackDestination.WATER_LOGS
+                        SpotlightTargetId.CARE_TAB -> AquaTrackDestination.REMINDERS
+                    }
+                    val targetIndex = targetTab.ordinal.coerceIn(0, destinations.lastIndex)
+                    if (targetIndex != AquaTrackDestination.SPECIES.ordinal &&
+                        mainViewModel.returnToHomeAfterEdit.value
+                    ) {
+                        mainViewModel.cancelPendingEditFlow()
+                    }
+                    if (pagerState.currentPage != targetIndex || pagerState.isScrollInProgress) {
+                        pagerState.animateScrollToPage(targetIndex)
+                    }
+                },
+                onFinishOrSkip = { showSpotlightTour = false }
+            )
+        }
+    } // end root Box
 }

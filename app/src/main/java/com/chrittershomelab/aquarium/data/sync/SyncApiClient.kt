@@ -166,9 +166,6 @@ class SyncApiClient(
     /**
      * Validates [apiKey] against the lightweight authenticated endpoint `GET {baseUrl}/api/media/list`
      * using the `x-api-key` header expected by push/pull/media endpoints.
-     *
-     * Does **not** fall back to [SyncPreferences.DEFAULT_API_KEY] when [apiKey] is blank so
-     * connection tests strictly reflect the key currently entered in the UI.
      */
     suspend fun verifyApiKey(
         baseUrl: String,
@@ -709,7 +706,7 @@ class SyncApiClient(
     }
 
     private fun resolveApiKey(rawKey: String): String =
-        rawKey.trim().ifEmpty { SyncPreferences.DEFAULT_API_KEY }
+        rawKey.trim()
 
     private fun validateBaseUrl(rawUrl: String): String {
         val normalized = SyncPreferences.normalizeBaseUrl(rawUrl)

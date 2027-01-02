@@ -8,6 +8,7 @@ import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockWithSpecies
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.BioloadCalculator
 import com.chrittershomelab.aquarium.domain.HardnessUnit
@@ -156,6 +157,19 @@ class BackupJsonAndSummaryTest {
                 startDateMillis = 1700500000000L
             )
         )
+        val waterChanges = listOf(
+            WaterChangeEntity(
+                id = 70L,
+                syncId = "wc-sync-70",
+                tankId = 5L,
+                timestamp = 1_700_050_000_000L,
+                percentChanged = 35,
+                gallonsChanged = 26.25,
+                additives = "Seachem Prime",
+                notes = "Vacuumed substrate",
+                reminderId = 50L
+            )
+        )
         val maintenanceLogs = listOf(
             MaintenanceLogEntity(
                 id = 60L,
@@ -174,6 +188,7 @@ class BackupJsonAndSummaryTest {
             species = species,
             stock = stock,
             waterLogs = waterLogs,
+            waterChanges = waterChanges,
             reminders = reminders,
             maintenanceLogs = maintenanceLogs,
             exportedAtMillis = 1_700_100_000_000L,
@@ -187,10 +202,28 @@ class BackupJsonAndSummaryTest {
         assertEquals(species, parsed.species)
         assertEquals(stock, parsed.stock)
         assertEquals(waterLogs, parsed.waterLogs)
+        assertEquals(waterChanges, parsed.waterChanges)
         assertEquals(reminders, parsed.reminders)
         assertEquals(maintenanceLogs, parsed.maintenanceLogs)
         assertEquals(HardnessUnit.PPM, parsed.hardnessUnit)
         assertEquals(true, parsed.isExperiencedKeeper)
+    }
+
+    @Test
+    fun parseBackupJson_backwardsCompatibleWhenWaterChangesOmitted() {
+        val legacyJson = """
+            {
+              "formatVersion": 1,
+              "tanks": [],
+              "species": [],
+              "waterLogs": [],
+              "reminders": [],
+              "maintenanceLogs": []
+            }
+        """.trimIndent()
+
+        val parsed = AquaTrackBackupManager.parseBackupJson(legacyJson)
+        assertTrue(parsed.waterChanges.isEmpty())
     }
 
     @Test

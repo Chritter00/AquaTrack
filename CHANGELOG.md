@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.15-alpha (2027-01-01)
+
+### New Features
+- **Water Change History Backups:** Local JSON backups now export and restore logged water changes.
+- **Sync Setup Banner:** Added a dismissible Dashboard card guiding users to configure self-hosted sync.
+
+### Improvements
+- **Cleaner Species Editing:** Unified the species card action into a single Edit button and photo sheet.
+- **Blank Sync Defaults:** Removed hardcoded local server URL and API key defaults for safer setup.
+- **Sync Server & Web UI:** Updated the self-hosted sync backend and web interface.
+
+### Bug Fixes
+- **Legacy Backup Compatibility:** Restoring older backups without water change records now works smoothly.
+- **App Tour Tab Switching:** Advancing the interactive tour automatically switches to the relevant tab.
+
+<details><summary>Technical Details</summary>
+
+- **Backup & Restore:** Added `waterChanges` export/import to `AquaTrackBackupManager` with `tankId`/`reminderId` remapping, `syncId` collision handling on merge, `waterChangesImported` summary count, and backwards-compatible parsing covered by `BackupJsonAndSummaryTest`.
+- **Sync Defaults & Security:** Cleared `DEFAULT_LOCAL_SERVER_URL` and `DEFAULT_API_KEY` in `SyncPreferences`, removed fallback key injection in `DevSyncManager` and `SyncApiClient`, removed hardcoded `192.168.1.50` from `network_security_config.xml`, and added `SyncSetupGuideBanner` gated by `isApiKeyConfigured` and dismissal preference.
+- **Species Catalog & Navigation:** Renamed card button to `Edit` (`PhotoVerifyPickerSheet` updated to "Edit Species" / "Change / Upload Photo") and wired automatic tab switching for tour stops in `AquaTrackNavigation`.
+- **Docker / Self-Hosted Sync:** Updated `X:\Docker\aquatrack\server.js` and `X:\Docker\aquatrack\public\index.html`.
+- **Release Build:** Version bumped to `0.15-alpha` (`versionCode = 14`). R8 minification and resource shrinking remain intentionally disabled.
+
+</details>
+
 ## v0.14-alpha (2026-12-31)
 
 ### New Features

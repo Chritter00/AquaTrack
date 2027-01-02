@@ -12,6 +12,7 @@ import com.chrittershomelab.aquarium.data.local.entity.SpeciesEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankFiltrationEntity
 import com.chrittershomelab.aquarium.data.local.entity.TankStockEntity
+import com.chrittershomelab.aquarium.data.local.entity.WaterChangeEntity
 import com.chrittershomelab.aquarium.data.local.entity.WaterLogEntity
 import com.chrittershomelab.aquarium.domain.HardnessUnit
 import com.chrittershomelab.aquarium.domain.model.Co2Requirement
@@ -51,6 +52,7 @@ data class BackupImportSummary(
     val speciesAddedOrUpdated: Int,
     val stockItemsImported: Int,
     val waterLogsImported: Int,
+    val waterChangesImported: Int = 0,
     val remindersImported: Int,
     val maintenanceLogsImported: Int
 )
@@ -73,6 +75,7 @@ class AquaTrackBackupManager(
         val species = database.speciesDao().getAllSpecies()
         val stock = database.tankStockDao().getAllStock()
         val waterLogs = database.waterLogDao().getAllLogs()
+        val waterChanges = database.waterChangeDao().getAllWaterChanges()
         val reminders = database.maintenanceReminderDao().getAllReminders()
         val maintenanceLogs = database.maintenanceReminderDao().getAllCompletionLogs()
 
@@ -82,6 +85,7 @@ class AquaTrackBackupManager(
             species = species,
             stock = stock,
             waterLogs = waterLogs,
+            waterChanges = waterChanges,
             reminders = reminders,
             maintenanceLogs = maintenanceLogs,
             exportedAtMillis = System.currentTimeMillis(),
@@ -127,6 +131,7 @@ class AquaTrackBackupManager(
                 val speciesDao = database.speciesDao()
                 val stockDao = database.tankStockDao()
                 val waterLogDao = database.waterLogDao()
+                val waterChangeDao = database.waterChangeDao()
                 val reminderDao = database.maintenanceReminderDao()
 
                 if (replaceExisting) {
@@ -134,6 +139,7 @@ class AquaTrackBackupManager(
                     existingReminders.forEach { reminderScheduler.cancelReminder(it.id) }
                     reminderDao.deleteAllCompletionLogs()
                     reminderDao.deleteAllReminders()
+                    waterChangeDao.deleteAll()
                     waterLogDao.deleteAll()
                     stockDao.deleteAll()
                     filtrationDao.deleteAll()
@@ -225,6 +231,26 @@ class AquaTrackBackupManager(
                     reminderIdMap[reminder.id] = newReminderId
                 }
 
+                var waterChangesImported = 0
+                for (wc in parsed.waterChanges) {
+                    val mappedTankId = tankIdMap[wc.tankId] ?: continue
+                    val mappedReminderId = wc.reminderId?.let { reminderIdMap[it] }
+                    val resolvedSyncId = if (!replaceExisting && waterChangeDao.getBySyncId(wc.syncId) != null) {
+                        java.util.UUID.randomUUID().toString()
+                    } else {
+                        wc.syncId
+                    }
+                    waterChangeDao.insert(
+                        wc.copy(
+                            id = 0L,
+                            syncId = resolvedSyncId,
+                            tankId = mappedTankId,
+                            reminderId = mappedReminderId
+                        )
+                    )
+                    waterChangesImported++
+                }
+
                 var maintenanceLogsImported = 0
                 for (mLog in parsed.maintenanceLogs) {
                     val mappedTankId = tankIdMap[mLog.tankId] ?: continue
@@ -245,6 +271,7 @@ class AquaTrackBackupManager(
                     speciesAddedOrUpdated = speciesTouched,
                     stockItemsImported = stockImported,
                     waterLogsImported = waterLogsImported,
+                    waterChangesImported = waterChangesImported,
                     remindersImported = reminderIdMap.size,
                     maintenanceLogsImported = maintenanceLogsImported
                 )
@@ -287,6 +314,7 @@ class AquaTrackBackupManager(
         val species: List<SpeciesEntity>,
         val stock: List<TankStockEntity>,
         val waterLogs: List<WaterLogEntity>,
+        val waterChanges: List<WaterChangeEntity> = emptyList(),
         val reminders: List<MaintenanceReminderEntity>,
         val maintenanceLogs: List<MaintenanceLogEntity>,
         val hardnessUnit: HardnessUnit? = null,
@@ -306,7 +334,8 @@ class AquaTrackBackupManager(
             maintenanceLogs: List<MaintenanceLogEntity>,
             exportedAtMillis: Long = System.currentTimeMillis(),
             hardnessUnit: HardnessUnit? = null,
-            isExperiencedKeeper: Boolean? = null
+            isExperiencedKeeper: Boolean? = null,
+            waterChanges: List<WaterChangeEntity> = emptyList()
         ): String {
             val root = buildJsonObject {
                 put("app", "AquaTrack")
@@ -460,6 +489,26 @@ class AquaTrackBackupManager(
                                     w.phosphatePpm?.let { put("phosphatePpm", it) }
                                     w.updatedAtMillis?.let { put("updatedAtMillis", it) }
                                     put("syncId", w.syncId)
+                                }
+                            )
+                        }
+                    }
+                )
+                put(
+                    "waterChanges",
+                    buildJsonArray {
+                        waterChanges.forEach { wc ->
+                            add(
+                                buildJsonObject {
+                                    put("id", wc.id)
+                                    put("syncId", wc.syncId)
+                                    put("tankId", wc.tankId)
+                                    put("timestamp", wc.timestamp)
+                                    put("percentChanged", wc.percentChanged)
+                                    put("gallonsChanged", wc.gallonsChanged)
+                                    put("additives", wc.additives)
+                                    put("notes", wc.notes)
+                                    wc.reminderId?.let { put("reminderId", it) }
                                 }
                             )
                         }
@@ -675,6 +724,22 @@ class AquaTrackBackupManager(
                 )
             }
 
+            val waterChanges = root.arrayOrEmpty("waterChanges").mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                WaterChangeEntity(
+                    id = obj.longOrDefault("id", 0L),
+                    syncId = obj.stringOrNull("syncId")?.takeIf { it.isNotBlank() }
+                        ?: java.util.UUID.randomUUID().toString(),
+                    tankId = obj.longOrDefault("tankId", 0L),
+                    timestamp = obj.longOrDefault("timestamp", System.currentTimeMillis()),
+                    percentChanged = obj.intOrDefault("percentChanged", 25).coerceIn(1, 100),
+                    gallonsChanged = obj.doubleOrDefault("gallonsChanged", 0.0).coerceAtLeast(0.0),
+                    additives = obj.stringOrNull("additives").orEmpty(),
+                    notes = obj.stringOrNull("notes").orEmpty(),
+                    reminderId = obj.longOrNull("reminderId")
+                )
+            }
+
             val reminders = root.arrayOrEmpty("reminders").mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 val title = obj.stringOrNull("title")?.trim()?.takeIf { it.isNotEmpty() }
@@ -739,6 +804,7 @@ class AquaTrackBackupManager(
                 species = species,
                 stock = stock,
                 waterLogs = waterLogs,
+                waterChanges = waterChanges,
                 reminders = reminders,
                 maintenanceLogs = maintenanceLogs,
                 hardnessUnit = hardnessUnit,
